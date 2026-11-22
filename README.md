@@ -2,6 +2,8 @@
 
 面向 Windows 的《沉星之序》（Order of the Sinking Star）非官方 3D 关卡编辑器。你可以从空白场景设计一道谜题，也可以导入原版模板，或制作串联多个小关的大地图。
 
+**简体中文** · <a href="README.en.md"><kbd>English</kbd></a>
+
 **当前版本 v0.12.4** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0124--列表试玩与按组补图) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## 下载与首次启动
