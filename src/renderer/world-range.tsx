@@ -1,3 +1,4 @@
+import {uiText, useEditorLanguage} from './language';
 import React, {useMemo} from 'react';
 import type {LevelView} from '../shared';
 import {categoryOf, type SceneDisplay} from './scene-display';
@@ -12,6 +13,7 @@ type Props = {
 };
 
 export function WorldRange({value, onChange, onOverview, presets, level}: Props) {
+ useEditorLanguage();
   const bounds = useMemo(() => {
     let min = Infinity, max = -Infinity;
     function add(z: number) {
@@ -38,19 +40,19 @@ export function WorldRange({value, onChange, onOverview, presets, level}: Props)
     }
   }
 
-  return <div className="s-native-range09" aria-label={onOverview ? '大世界显示高度范围' : '小关显示高度范围'}>
-    <select aria-label="高度显示方式" title="筛选画布显示的高度层" value={value.mode} onChange={e => choose(e.target.value)}>
-      <option value="all">全部高度</option>
-      {value.mode === 'current' && <option value="current">当前高度</option>}
-      <option value="range">Z 范围</option>
+  return <div className="s-native-range09" aria-label={onOverview ? uiText("大世界显示高度范围") : uiText("小关显示高度范围")}>
+    <select aria-label={uiText("高度显示方式")} title={uiText("筛选画布显示的高度层")} value={value.mode} onChange={e => choose(e.target.value)}>
+      <option value="all">{uiText("全部高度")}</option>
+      {value.mode === 'current' && <option value="current">{uiText("当前高度")}</option>}
+      <option value="range">{uiText("Z 范围")}</option>
       {presets?.map(p => <option value={p.title} key={p.title}>{p.title}</option>)}
     </select>
     {value.mode === 'range' && (['min', 'max'] as const).map(key =>
-      <label key={key}>{key === 'min' ? '从' : '到'} <BufferInput label={key === 'min' ? '显示最低 Z' : '显示最高 Z'}
+      <label key={key}>{key === 'min' ? uiText("从") : uiText("到")} <BufferInput label={key === 'min' ? uiText("显示最低 Z") : uiText("显示最高 Z")}
         value={String(value[key])} step="1" onCommit={()=>{}} onPreview={text => {
           const height = Number(text);
           if (Number.isFinite(height) && value[key] !== height) onChange({...value, [key]: height});
         }}/></label>)}
-    {onOverview && <button onClick={onOverview}>完整概览</button>}
+    {onOverview && <button onClick={onOverview}>{uiText("完整概览")}</button>}
   </div>;
 }

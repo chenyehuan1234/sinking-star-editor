@@ -1,3 +1,4 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {HomeDirectory,HomePlaySource,HomeProject,HomeShareSource,LibraryAddResult,ThumbnailSource,DownloadedLevel} from '../home-types';
 import type {ShareDraft} from '../share-types';
@@ -21,6 +22,7 @@ type ManageItem={scope:'project'|'library';key:string;name:string;operation:'ren
 const pages=[['local','folder','我的工程'],['library','cube','关卡库'],['community','world','关卡社区'],['published','export','我的发布']] as const;
 
 export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:'new'|'new-level'|'open'|'native')=>void}){
+ const language=useEditorLanguage();
   const api=window.workbenchHome!;
   const [{page,communityPage},navigate]=useState<{page:Page;communityPage:'community'|'published'|null}>({page:'local',communityPage:null});
   const [entries,setEntries]=useState<HomeProject[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -97,7 +99,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const playback=playStatus&&<><p className={'hub-message'+(playError?' hub-error':'')} role={playError?'alert':'status'}>{playStatus}</p>
     <PreparationProgress progress={playProgress}/></>;
   function projectPlayButton(key:string,title:string,level?:string){
-    return <button className="hub-icon" type="button" title="临时试玩" aria-label={'临时试玩 '+title} disabled={playBusy}
+    return <button className="hub-icon" type="button" title={uiText("临时试玩")} aria-label={uiText("临时试玩 {0}", title)} disabled={playBusy}
       onClick={()=>temporaryPlay({kind:'project',key,level})}><Icon name="play"/></button>;
   }
   async function generateSharePreview(id:string,compact:boolean,draftId:string){
@@ -111,7 +113,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     if(page!=='published')setPage('community');
   }
   function publishButton(source:HomeShareSource,name:string){
-    return <button type="button" className="hub-icon hub-publish" title="发布" aria-label={'发布 '+name} disabled={busy||submittingShare} onClick={()=>void action(()=>prepareShare(source))}><Icon name="export"/></button>;
+    return <button type="button" className="hub-icon hub-publish" title={uiText("发布")} aria-label={uiText("发布 {0}", name)} disabled={busy||submittingShare} onClick={()=>void action(()=>prepareShare(source))}><Icon name="export"/></button>;
   }
   function manageItem(scope:ManageItem['scope'],item:HomeProject|DownloadedLevel,operation:ManageItem['operation']){
     setManage({scope,key:item.key,name:item.name,operation,missing:'missing' in item&&item.missing});
@@ -119,8 +121,8 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   }
   function managementButtons(scope:ManageItem['scope'],item:HomeProject|DownloadedLevel){
     return <>
-      {!('missing' in item&&item.missing)&&<button type="button" className="hub-icon" aria-label={'重命名 '+item.name} title="重命名" disabled={busy} onClick={()=>manageItem(scope,item,'rename')}><Icon name="rename"/></button>}
-      <button type="button" className="hub-icon hub-remove" aria-label={'删除 '+item.name} title="删除" disabled={busy} onClick={()=>manageItem(scope,item,'remove')}><Icon name="trash"/></button>
+      {!('missing' in item&&item.missing)&&<button type="button" className="hub-icon" aria-label={uiText("重命名 {0}", item.name)} title={uiText("重命名")} disabled={busy} onClick={()=>manageItem(scope,item,'rename')}><Icon name="rename"/></button>}
+      <button type="button" className="hub-icon hub-remove" aria-label={uiText("删除 {0}", item.name)} title={uiText("删除")} disabled={busy} onClick={()=>manageItem(scope,item,'remove')}><Icon name="trash"/></button>
     </>;
   }
   async function submitManagement(){
@@ -142,15 +144,15 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     finally{setBusy(false);}
   }
   function previewButton(key:string,level:string,title:string,source:ThumbnailSource){
-    return <button className="hub-icon" type="button" title="3D 预览" aria-label={'3D 预览 '+title} aria-haspopup="dialog" onClick={()=>setPreview({key,level,title,source})}><Icon name="cube"/></button>;
+    return <button className="hub-icon" type="button" title={uiText("3D 预览")} aria-label={uiText("3D 预览 {0}", title)} aria-haspopup="dialog" onClick={()=>setPreview({key,level,title,source})}><Icon name="cube"/></button>;
   }
   const filtered=useMemo(()=>entries.map(entry=>({entry,match:matchDirectory(directories[entry.key]?.levels??[],directories[entry.key]?.groups,query,[entry.name])})).filter(({match})=>match.rootMatch||match.count),[entries,directories,query]);
   const matches=downloads.filter(item=>(item.origin??'community')===libraryFilter&&searchKey([item.name,item.author,item.version,...item.manifest.levels.map(level=>level.title)].join(' ')).includes(searchKey(downloadQuery)));
   return <div className="hub-shell hub-desktop" hidden={!active} ref={scroller}>
-    <HubSidebar label="工作台导航" feedback={kind=>void action(()=>api.feedback(kind))}>
-      {pages.map(([id,icon,label])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{setError('');setPage(id);}}><Icon name={icon}/>{label}</button>)}
-      {submittingShare&&!communityPageOpen&&<small className="hub-nav-note" role="status">社区正在处理发布草稿…</small>}
-      {communityOnline===false&&!communityPageOpen&&<small className="hub-community-offline" role="status">社区连接失败，可以连接 VPN 后刷新。</small>}
+    <HubSidebar label={uiText("工作台导航")} feedback={kind=>void action(()=>api.feedback(kind))}>
+      {pages.map(([id,icon,label])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{setError('');setPage(id);}}><Icon name={icon}/>{uiText(label)}</button>)}
+      {submittingShare&&!communityPageOpen&&<small className="hub-nav-note" role="status">{uiText("社区正在处理发布草稿…")}</small>}
+      {communityOnline===false&&!communityPageOpen&&<small className="hub-community-offline" role="status">{uiText("社区连接失败，可以连接 VPN 后刷新。")}</small>}
     </HubSidebar>
     {active&&!communityPageOpen&&preview&&<LiveLevelPreview title={preview.title}
       load={async()=>(await api.preview(preview.key,preview.level,preview.source))?.level??null}
@@ -163,48 +165,48 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       onDraftClear={id=>{setDraft(old=>old?.id===id?null:old);void api.shareClear(id);}} onImported={item=>{setSelected(item);if(page==='local')void load();}}
       onDownloaded={()=>void api.downloads().then(setDownloads).catch(e=>setError(String(e)))} onProjects={()=>setPage('local')} onDownloads={()=>{setLibraryFilter('community');setPage('library');}}/>}
     {communityPageOpen?null:page==='library'?<section className="hub-main" aria-labelledby="level-library-title">
-      <header className="hub-header"><div><h1 id="level-library-title">关卡库</h1><p>这里保存可反复导入工程的单关和关卡组。</p></div><div className="hub-actions">
-        <button className="hub-button" onClick={()=>setPage('community')}><Icon name="world"/>浏览社区</button>
-        <button className="hub-primary" disabled={busy} onClick={()=>void action(async()=>{if(await api.libraryAddFile()){setDownloads(await api.downloads());setLibraryFilter('local');}})}><Icon name="plus"/>从文件添加</button>
+      <header className="hub-header"><div><h1 id="level-library-title">{uiText("关卡库")}</h1><p>{uiText("这里保存可反复导入工程的单关和关卡组。")}</p></div><div className="hub-actions">
+        <button className="hub-button" onClick={()=>setPage('community')}><Icon name="world"/>{uiText("浏览社区")}</button>
+        <button className="hub-primary" disabled={busy} onClick={()=>void action(async()=>{if(await api.libraryAddFile()){setDownloads(await api.downloads());setLibraryFilter('local');}})}><Icon name="plus"/>{uiText("从文件添加")}</button>
       </div></header>
-      {error&&<p className="hub-message hub-error" role="alert">{error}</p>}
+      {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
       {playback}
-      <div className="hub-filters"><div className="hub-segment" aria-label="关卡来源">{([['local','我的关卡'],['community','已下载']] as const).map(([id,label])=><button key={id} aria-pressed={libraryFilter===id} onClick={()=>setLibraryFilter(id)}>{label}</button>)}</div><label className="hub-search"><Icon name="search"/><input value={downloadQuery} onChange={e=>setDownloadQuery(e.target.value)} aria-label="搜索关卡库" placeholder="搜索关卡、作者或版本"/></label></div>
+      <div className="hub-filters"><div className="hub-segment" aria-label={uiText("关卡来源")}>{([['local','我的关卡'],['community','已下载']] as const).map(([id,label])=><button key={id} aria-pressed={libraryFilter===id} onClick={()=>setLibraryFilter(id)}>{uiText(label)}</button>)}</div><label className="hub-search"><Icon name="search"/><input value={downloadQuery} onChange={e=>setDownloadQuery(e.target.value)} aria-label={uiText("搜索关卡库")} placeholder={uiText("搜索关卡、作者或版本")}/></label></div>
       {matches.map(item=><article key={item.key} className="hub-download-row hub-card">
         <div className="hub-library-intro">
           <ProjectCover id={item.key} level="primary" revision={0} source="library" alt={item.name}/>
-          <div><strong>{item.name}</strong><small>{item.origin==='local'?'Build '+item.version:item.author+' · 版本 '+item.version} · {item.manifest.levels.length} 关</small>
+          <div><strong>{item.name}</strong><small>{item.origin==='local'?'Build '+item.version:uiText("{0} · 版本 {1}", item.author, item.version)} · {item.manifest.levels.length}{uiText(" 关")}</small>
           </div>
         </div><div className="hub-actions">
           {previewButton(item.key,'primary',item.name,'library')}
-          <button className="hub-icon" title="试玩" aria-label={'试玩 '+item.name} disabled={busy||playBusy} onClick={()=>playFromLibrary(item.key)}><Icon name="play"/></button>
-          <button className="hub-icon" title={item.manifest.scope==='level'?'编辑单关':'编辑副本'} aria-label={(item.manifest.scope==='level'?'编辑单关 ':'编辑副本 ')+item.name} disabled={busy} onClick={()=>void action(()=>api.openLibraryItem(item.key))}><Icon name="template"/></button>
+          <button className="hub-icon" title={uiText("试玩")} aria-label={uiText("试玩 {0}", item.name)} disabled={busy||playBusy} onClick={()=>playFromLibrary(item.key)}><Icon name="play"/></button>
+          <button className="hub-icon" title={item.manifest.scope==='level'?uiText("编辑单关"):uiText("编辑副本")} aria-label={(item.manifest.scope==='level'?uiText("编辑单关 "):uiText("编辑副本 "))+item.name} disabled={busy} onClick={()=>void action(()=>api.openLibraryItem(item.key))}><Icon name="template"/></button>
           {item.manifest.scope==='level'&&publishButton({kind:'library',key:item.key},item.name)}
-          <button className="hub-icon" title="另存分享包" aria-label="另存分享包" disabled={busy} onClick={()=>void action(async()=>{await api.downloadSave(item.key);})}><Icon name="save"/></button>
+          <button className="hub-icon" title={uiText("另存分享包")} aria-label={uiText("另存分享包")} disabled={busy} onClick={()=>void action(async()=>{await api.downloadSave(item.key);})}><Icon name="save"/></button>
           {managementButtons('library',item)}
-        </div>{item.manifest.levels.length>1&&<details className="hub-library-levels"><summary>展开 {item.manifest.levels.length} 关</summary>
+        </div>{item.manifest.levels.length>1&&<details className="hub-library-levels"><summary>{uiText("展开 ")}{item.manifest.levels.length}{uiText(" 关")}</summary>
           <ul>{item.manifest.levels.map(level=><li key={level.id}><span>{level.title}</span><div className="hub-actions">{previewButton(item.key,level.id,level.title,'library')}{!level.requires?.length&&publishButton({kind:'library',key:item.key,level:level.id},level.title)}</div></li>)}</ul>
         </details>}</article>)}
-      {!matches.length&&<div className="hub-empty"><Icon name="cube" size={30}/><h2>{downloadQuery?'找不到匹配的关卡':'这里还没有关卡'}</h2></div>}
+      {!matches.length&&<div className="hub-empty"><Icon name="cube" size={30}/><h2>{downloadQuery?uiText("找不到匹配的关卡"):uiText("这里还没有关卡")}</h2></div>}
     </section>
     :<section className="hub-main hub-local-projects" aria-labelledby="my-projects-title">
-      <header className="hub-header"><div><h1 id="my-projects-title">我的工程</h1><p>{entries.filter(entry=>!entry.missing).length} 个本地工程</p></div><div className="hub-actions">
-        <button className="hub-button" onClick={()=>onAction('open')}><Icon name="folder"/>打开</button>
-        <button className="hub-button" disabled={busy} onClick={()=>void action(async()=>{const item=await api.importFile();if(item){setSelected(item);await load();}})}><Icon name="import"/>导入</button>
-        <button className="hub-button" onClick={()=>onAction('new-level')}><Icon name="plus"/>新建单关</button>
-        <button className="hub-primary" onClick={()=>onAction('new')}><Icon name="plus"/>新建工程</button>
-        <div className="hub-menu"><button className="hub-icon" aria-label="更多工程操作" title="更多工程操作" aria-expanded={menu} onClick={()=>setMenu(v=>!v)}><Icon name="more"/></button>{menu&&<div className="hub-popover" onKeyDown={e=>{if(e.key==='Escape')setMenu(false);}}>
-          <button onClick={()=>{setMenu(false);void action(async()=>{if(await api.addDirectory())await load();});}}><Icon name="folder"/>添加工程目录</button>
-          <button onClick={()=>{setMenu(false);onAction('native');}}><Icon name="world"/>导入原版世界</button>
-          <button onClick={()=>{setMenu(false);void load();}}><Icon name="refresh"/>刷新工程列表</button>
+      <header className="hub-header"><div><h1 id="my-projects-title">{uiText("我的工程")}</h1><p>{entries.filter(entry=>!entry.missing).length}{uiText(" 个本地工程")}</p></div><div className="hub-actions">
+        <button className="hub-button" onClick={()=>onAction('open')}><Icon name="folder"/>{uiText("打开")}</button>
+        <button className="hub-button" disabled={busy} onClick={()=>void action(async()=>{const item=await api.importFile();if(item){setSelected(item);await load();}})}><Icon name="import"/>{uiText("导入")}</button>
+        <button className="hub-button" onClick={()=>onAction('new-level')}><Icon name="plus"/>{uiText("新建单关")}</button>
+        <button className="hub-primary" onClick={()=>onAction('new')}><Icon name="plus"/>{uiText("新建工程")}</button>
+        <div className="hub-menu"><button className="hub-icon" aria-label={uiText("更多工程操作")} title={uiText("更多工程操作")} aria-expanded={menu} onClick={()=>setMenu(v=>!v)}><Icon name="more"/></button>{menu&&<div className="hub-popover" onKeyDown={e=>{if(e.key==='Escape')setMenu(false);}}>
+          <button onClick={()=>{setMenu(false);void action(async()=>{if(await api.addDirectory())await load();});}}><Icon name="folder"/>{uiText("添加工程目录")}</button>
+          <button onClick={()=>{setMenu(false);onAction('native');}}><Icon name="world"/>{uiText("导入原版世界")}</button>
+          <button onClick={()=>{setMenu(false);void load();}}><Icon name="refresh"/>{uiText("刷新工程列表")}</button>
         </div>}</div>
       </div></header>
-      {error&&<p className="hub-message hub-error" role="alert">{error}</p>}
+      {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
       {playback}
-      {selected&&<div className="hub-card hub-row"><strong>已导入 {selected.name}</strong><button className="hub-button" onClick={()=>void action(()=>api.openImported(selected.key))}>打开工程 <Icon name="chevron"/></button><button className="hub-icon" aria-label="关闭导入提示" onClick={()=>setSelected(null)}><Icon name="close"/></button></div>}
-      <div className="hub-filters"><label className="hub-search"><Icon name="search"/><input aria-label="搜索工程、分组或关卡" placeholder="搜索工程、分组或关卡" value={query} onChange={e=>changeQuery(e.target.value)}/></label>{query&&<button className="hub-icon" aria-label="清除搜索" onClick={()=>changeQuery('')}><Icon name="close"/></button>}</div>
-      {loading&&!entries.length&&<p className="hub-message" role="status">正在读取工程…</p>}
-      {!loading&&!filtered.length&&<div className="hub-empty"><Icon name="folder" size={30}/><h2>{query?'找不到匹配的工程或关卡':'这里还没有工程'}</h2></div>}
+      {selected&&<div className="hub-card hub-row"><strong>{uiText("已导入 ")}{selected.name}</strong><button className="hub-button" onClick={()=>void action(()=>api.openImported(selected.key))}>{uiText("打开工程 ")}<Icon name="chevron"/></button><button className="hub-icon" aria-label={uiText("关闭导入提示")} onClick={()=>setSelected(null)}><Icon name="close"/></button></div>}
+      <div className="hub-filters"><label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索工程、分组或关卡")} placeholder={uiText("搜索工程、分组或关卡")} value={query} onChange={e=>changeQuery(e.target.value)}/></label>{query&&<button className="hub-icon" aria-label={uiText("清除搜索")} onClick={()=>changeQuery('')}><Icon name="close"/></button>}</div>
+      {loading&&!entries.length&&<p className="hub-message" role="status">{uiText("正在读取工程…")}</p>}
+      {!loading&&!filtered.length&&<div className="hub-empty"><Icon name="folder" size={30}/><h2>{query?uiText("找不到匹配的工程或关卡"):uiText("这里还没有工程")}</h2></div>}
       <div className="hub-projects">{filtered.map(({entry,match})=>{
         const open=query.trim()?searchOpened[entry.key]??(!match.rootMatch&&match.count>0):opened.includes(entry.key);
         const picked=picking?.key===entry.key?picking.ids:null;
@@ -212,26 +214,26 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
         return <article className="hub-project" key={entry.key}>
           <div className="hub-project-row hub-project-with-cover">
             {entry.missing?<span className="hub-cover-grid hub-cover"><Icon name="warning" size={22}/></span>:<ProjectCover id={entry.key} level={entry.cover} revision={entry.modified+revision} alt={entry.name}/>}
-            <button className="hub-row-toggle" aria-expanded={open} disabled={entry.missing} onClick={()=>expand(entry,!open)}><span className="hub-project-text"><strong>{entry.name}</strong><small>{entry.missing?'工程文件已移动或删除':`${entry.directoryPending?directories[entry.key]?.levels.length||'…':entry.count} 关 · ${new Date(entry.modified).toLocaleDateString('zh-CN')}`}{query&&!match.rootMatch&&` · ${match.count} 个匹配`}</small></span><Icon name={open?'down':'chevron'} size={16}/></button>
+            <button className="hub-row-toggle" aria-expanded={open} disabled={entry.missing} onClick={()=>expand(entry,!open)}><span className="hub-project-text"><strong>{entry.name}</strong><small>{entry.missing?uiText("工程文件已移动或删除"):uiText("{0} 关 · {1}", entry.directoryPending?directories[entry.key]?.levels.length||'…':entry.count, new Date(entry.modified).toLocaleDateString(language))}{query&&!match.rootMatch&&uiText(" · {0} 个匹配", match.count)}</small></span><Icon name={open?'down':'chevron'} size={16}/></button>
             <div className="hub-actions hub-project-actions">
-              {!entry.missing&&previewButton(entry.key,entry.singleLevel?entry.cover:'world',entry.singleLevel?entry.name:entry.name+' · 大地图','project')}
-              {!entry.missing&&projectPlayButton(entry.key,entry.singleLevel?entry.name:entry.name+' · 大地图')}
-              {!entry.missing&&<button className="hub-icon" title={entry.singleLevel?'打开单关':'打开工程'} aria-label={(entry.singleLevel?'打开单关 ':'打开工程 ')+entry.name} onClick={()=>void action(()=>api.open(entry.key))}><Icon name="folder"/></button>}
+              {!entry.missing&&previewButton(entry.key,entry.singleLevel?entry.cover:'world',entry.singleLevel?entry.name:uiText('{0} · 大地图',entry.name),'project')}
+              {!entry.missing&&projectPlayButton(entry.key,entry.singleLevel?entry.name:uiText('{0} · 大地图',entry.name))}
+              {!entry.missing&&<button className="hub-icon" title={entry.singleLevel?uiText("打开单关"):uiText("打开工程")} aria-label={(entry.singleLevel?uiText("打开单关 "):uiText("打开工程 "))+entry.name} onClick={()=>void action(()=>api.open(entry.key))}><Icon name="folder"/></button>}
               {!entry.missing&&publishButton({kind:'project',key:entry.key},entry.name)}
               {managementButtons('project',entry)}
             </div>
           </div>
-          {open&&<section className="hub-levels" aria-label={`${entry.name} 的分组和关卡`}>
+          {open&&<section className="hub-levels" aria-label={uiText("{0} 的分组和关卡", entry.name)}>
             {(picked||match.sections.length>0)&&<div className="hub-actions hub-collect">
-              {picked?<><small>已选 {picked.length} 关 · 使用已保存版本</small>
-                <button className="hub-primary" disabled={busy||!picked.length} onClick={()=>void collectLevels(entry.key,picked)}><Icon name="plus"/>{busy?'正在加入…':'加入关卡库'}</button>
-                <button className="hub-button" disabled={busy} onClick={()=>setPicking(null)}>取消选关</button></>
-                :<button className="hub-button" disabled={busy} onClick={()=>{setCollected(null);setPicking({key:entry.key,ids:[]});}}><Icon name="plus"/>选关加入关卡库</button>}
+              {picked?<><small>{uiText("已选 ")}{picked.length}{uiText(" 关 · 使用已保存版本")}</small>
+                <button className="hub-primary" disabled={busy||!picked.length} onClick={()=>void collectLevels(entry.key,picked)}><Icon name="plus"/>{busy?uiText("正在加入…"):uiText("加入关卡库")}</button>
+                <button className="hub-button" disabled={busy} onClick={()=>setPicking(null)}>{uiText("取消选关")}</button></>
+                :<button className="hub-button" disabled={busy} onClick={()=>{setCollected(null);setPicking({key:entry.key,ids:[]});}}><Icon name="plus"/>{uiText("选关加入关卡库")}</button>}
             </div>}
             {result&&<div className="hub-message" role="status">
-              <div className="hub-actions"><span>{result.saved>0?`已收录 ${result.saved} 关`:'本次没有关卡加入'}</span>
-                {result.saved>0&&<button className="hub-button" onClick={()=>{setLibraryFilter('local');setDownloadQuery('');setPage('library');}}>查看我的关卡</button>}</div>
-              {result.failed.length>0&&<ul>{result.failed.map(item=><li key={item.id}>{item.title}：{item.reason}</li>)}</ul>}
+              <div className="hub-actions"><span>{result.saved>0?uiText("已收录 {0} 关", result.saved):uiText("本次没有关卡加入")}</span>
+                {result.saved>0&&<button className="hub-button" onClick={()=>{setLibraryFilter('local');setDownloadQuery('');setPage('library');}}>{uiText("查看我的关卡")}</button>}</div>
+              {result.failed.length>0&&<ul>{result.failed.map(item=><li key={item.id}>{item.title}：{uiMessage(item.reason)}</li>)}</ul>}
             </div>}
             {match.sections.length?<GroupedLevels sections={match.sections} query={query} reveal={Boolean(query.trim()&&!match.rootMatch)} openKeys={groups[entry.key]}
               onOpenKeys={ids=>setGroups(old=>({...old,[entry.key]:ids}))} renderLevel={level=><div className="hub-level-item">
@@ -243,21 +245,21 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
                   {projectPlayButton(entry.key,level.title,level.id)}
                   {!entry.singleLevel&&publishButton({kind:'project',key:entry.key,level:level.id},level.title)}
                 </div>}
-              </div>}/>:<p className="hub-muted">{entry.directoryPending?'正在读取原版目录…':'暂无小关。'}</p>}
+              </div>}/>:<p className="hub-muted">{entry.directoryPending?uiText("正在读取原版目录…"):uiText("暂无小关。")}</p>}
           </section>}
         </article>;
       })}</div>
     </section>}
     {active&&choosingShare&&<ShareSourcePicker api={api} onClose={()=>setChoosingShare(false)} onPrepare={prepareShare}/>}
-    {active&&manage&&<HubModal title={manage.operation==='rename'?'重命名':'删除'} onClose={()=>{if(!busy)setManage(null);}}>
+    {active&&manage&&<HubModal title={manage.operation==='rename'?uiText("重命名"):uiText("删除")} onClose={()=>{if(!busy)setManage(null);}}>
       <form className="hub-manage-form" onSubmit={event=>{event.preventDefault();void submitManagement();}}>
         {manage.operation==='rename'
-          ?<label>名称<input autoFocus required maxLength={100} value={newName} disabled={busy} onChange={event=>setNewName(event.target.value)}/></label>
-          :<p>「{manage.name}」{manage.missing?'的记录将从首页移除。':manage.scope==='project'?'的工程文件将移到回收站。':'的本地副本将移到回收站。'}</p>}
-        {manageError&&<p className="hub-message hub-error" role="alert">{manageError}</p>}
+          ?<label>{uiText("名称")}<input autoFocus required maxLength={100} value={newName} disabled={busy} onChange={event=>setNewName(event.target.value)}/></label>
+          :<p>「{manage.name}」{manage.missing?uiText("的记录将从首页移除。"):manage.scope==='project'?uiText("的工程文件将移到回收站。"):uiText("的本地副本将移到回收站。")}</p>}
+        {manageError&&<p className="hub-message hub-error" role="alert">{uiMessage(manageError)}</p>}
         <div className="hub-actions">
-          <button type="button" className="hub-button" disabled={busy} onClick={()=>setManage(null)}>取消</button>
-          <button className={manage.operation==='rename'?'hub-primary':'hub-button hub-remove'} disabled={busy||manage.operation==='rename'&&!newName.trim()}>{manage.operation==='rename'?'保存名称':'确认删除'}</button>
+          <button type="button" className="hub-button" disabled={busy} onClick={()=>setManage(null)}>{uiText("取消")}</button>
+          <button className={manage.operation==='rename'?'hub-primary':'hub-button hub-remove'} disabled={busy||manage.operation==='rename'&&!newName.trim()}>{manage.operation==='rename'?uiText("保存名称"):uiText("确认删除")}</button>
         </div>
       </form>
     </HubModal>}

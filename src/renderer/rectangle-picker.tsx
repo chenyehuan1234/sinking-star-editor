@@ -1,3 +1,4 @@
+import {uiText, useEditorLanguage} from './language';
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
 import * as T from 'three';
 import type {Vec3} from '../shared';
@@ -10,6 +11,7 @@ export function RectanglePickerProvider({children}:{children:React.ReactNode}){c
 export const useRectanglePicker=()=>useContext(Context);
 export function RectanglePickButton(props:Request&{disabled?:boolean;reason?:string}){const picker=useRectanglePicker();return <button className="s-draw-rectangle" disabled={!picker||props.disabled} title={props.reason||props.description} onClick={()=>picker?.start(props)}>▱ {props.label}</button>;}
 export function RectanglePickerSurface({getScene,viewKey,blocked}:{getScene:()=>any;viewKey:string;blocked?:boolean}){
+ useEditorLanguage();
  const picker=useRectanglePicker(),active=picker?.active,live=useRef(picker);live.current=picker;
  const[area,setArea]=useState<RectArea|null>(null),[reason,setReason]=useState(''),[saving,setSaving]=useState(false),confirmRef=useRef<()=>void>(()=>{}),key=useRef(viewKey);
  useEffect(()=>{if(key.current!==viewKey){key.current=viewKey;picker?.cancel();}},[viewKey]);
@@ -30,5 +32,5 @@ export function RectanglePickerSurface({getScene,viewKey,blocked}:{getScene:()=>
   window.addEventListener('pointerdown',begin,true);window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',end,true);window.addEventListener('keydown',enter,true);window.addEventListener('pointercancel',cancel);window.addEventListener('blur',cancel);window.addEventListener('sstar:cancel-gesture',cancel);
   return()=>{alive=false;if(down&&s.renderer.domElement.hasPointerCapture(down.pointer))s.renderer.domElement.releasePointerCapture(down.pointer);down=null;delete s.rectangleSession;window.removeEventListener('pointerdown',begin,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',end,true);window.removeEventListener('keydown',enter,true);window.removeEventListener('pointercancel',cancel);window.removeEventListener('blur',cancel);window.removeEventListener('sstar:cancel-gesture',cancel);s.scene.remove(root);fill.geometry.dispose();fill.material.dispose();line.geometry.dispose();line.material.dispose();s.controls.enableRotate=rotate;s.controls.mouseButtons=buttons;s.controls.enabled=true;s.transform.enabled=true;if(selected?.parent)s.transform.attach(selected);if(s.cameraOwner()===owner)s.loadMemory(saved);s.draw();};
  },[active?.serial]);
- if(!active)return null;return <div className="s-coordinate-bar" aria-label="画布矩形框选" role="region"><strong>{active.request.label}</strong><output>{area?`起点 (${area.origin.join(', ')}) · ${area.size[0]} × ${area.size[1]} 格`:'左键拖出矩形'}</output><span>正交俯视 · 中键平移 · 滚轮缩放 · Z {active.request.z}</span><button disabled={!area||!!reason||saving} onClick={()=>confirmRef.current()}>确认范围 · Enter</button><button onClick={()=>picker?.cancel()}>取消 · Esc</button><p>{reason||active.request.description}</p></div>;
+ if(!active)return null;return <div className="s-coordinate-bar" aria-label={uiText("画布矩形框选")} role="region"><strong>{active.request.label}</strong><output>{area?uiText("起点 ({0}) · {1} × {2} 格", area.origin.join(', '), area.size[0], area.size[1]):uiText("左键拖出矩形")}</output><span>{uiText("正交俯视 · 中键平移 · 滚轮缩放 · Z ")}{active.request.z}</span><button disabled={!area||!!reason||saving} onClick={()=>confirmRef.current()}>{uiText("确认范围 · Enter")}</button><button onClick={()=>picker?.cancel()}>{uiText("取消 · Esc")}</button><p>{reason||active.request.description}</p></div>;
 }

@@ -1,3 +1,4 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
 import * as T from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -22,6 +23,7 @@ export function PointPickButton({label,value,onCommit,integer=false,xy=false,dis
 
 /** Owns pointer input while picking, independently of placement, sampling and game-camera editing. */
 export function PointPickerSurface({getScene,viewKey,blocked}:{getScene:()=>any;viewKey:string;blocked?:boolean}){
+ useEditorLanguage();
  const picker=usePointPicker(),active=picker?.active,live=useRef(picker);live.current=picker;
  const[value,setValue]=useState<Vec3>([0,0,0]),[error,setError]=useState(''),[saving,setSaving]=useState(false),engine=useRef<{value:()=>Vec3;confirm:()=>void}|null>(null);
  const initialKey=useRef(viewKey);
@@ -52,5 +54,5 @@ export function PointPickerSurface({getScene,viewKey,blocked}:{getScene:()=>any;
   return()=>{alive=false;cancelGesture();engine.current=null;delete s.coordinateSession;window.removeEventListener('pointermove',hover);window.removeEventListener('pointerdown',pointerDown,true);window.removeEventListener('pointerup',pointerUp,true);window.removeEventListener('keydown',keyDown,true);window.removeEventListener('pointercancel',cancel);window.removeEventListener('blur',cancel);window.removeEventListener('sstar:cancel-gesture',cancel);gizmo.detach();s.scene.remove(marker,gizmo.getHelper());gizmo.dispose();dot.geometry.dispose();dot.material.dispose();s.transform.enabled=true;if(priorObject&&priorObject.parent)s.transform.attach(priorObject);s.controls.enabled=true;if(s.cameraOwner()===key)s.loadMemory(freeMemory);s.draw();};
  },[active?.serial]);
  if(!active)return null;
- return <div className="s-coordinate-bar" role="region" aria-label="画布坐标取点"><strong>取点 · {active.request.label}</strong><output>{value.map((n,i)=><span key={i}>{'XYZ'[i]} <b>{Number(n.toFixed(3))}</b></span>)}</output><span>单击取点 · 三轴微调 · 中键平移／右键旋转</span><button disabled={saving||!!error} onClick={()=>engine.current?.confirm()}>确认 · Enter</button><button onClick={()=>picker?.cancel()}>取消 · Esc</button>{error&&<p role="alert">{error}</p>}</div>;
+ return <div className="s-coordinate-bar" role="region" aria-label={uiText("画布坐标取点")}><strong>{uiText("取点 · ")}{active.request.label}</strong><output>{value.map((n,i)=><span key={i}>{'XYZ'[i]} <b>{Number(n.toFixed(3))}</b></span>)}</output><span>{uiText("单击取点 · 三轴微调 · 中键平移／右键旋转")}</span><button disabled={saving||!!error} onClick={()=>engine.current?.confirm()}>{uiText("确认 · Enter")}</button><button onClick={()=>picker?.cancel()}>{uiText("取消 · Esc")}</button>{error&&<p role="alert">{uiMessage(error)}</p>}</div>;
 }

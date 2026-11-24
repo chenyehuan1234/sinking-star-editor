@@ -1,3 +1,4 @@
+import {uiText, useEditorLanguage} from './language';
 import React,{useEffect,useRef,useState} from 'react';
 import type {HomeCamera,SceneThumbnail,ThumbnailSource} from '../home-types';
 import {readPref} from './local-preferences';
@@ -5,6 +6,7 @@ import {Cover} from './community-panel';
 import {renderScenePreview,withDeadline} from './scene-preview';
 
 export function ProjectCover({id,level,revision,alt,source='project'}:{id:string;level:string;revision:number;alt?:string;source?:ThumbnailSource}){
+ useEditorLanguage();
   const [thumb,setThumb]=useState<SceneThumbnail|null>(null),[state,setState]=useState('等待生成'),[reason,setReason]=useState(''),[retry,setRetry]=useState(0);
   const element=useRef<HTMLSpanElement>(null);
   useEffect(()=>{
@@ -43,7 +45,7 @@ export function ProjectCover({id,level,revision,alt,source='project'}:{id:string
   },[id,level,revision,retry,source]);
   return <span className="hub-cover-holder hub-project-preview" ref={element} title={reason||undefined}>
     <Cover src={thumb?.image??''} alt={alt} zoomable/>
-    {thumb?.fallback&&<small className="hub-thumb-state">地形示意</small>}
-    {!thumb&&(state==='预览失败'||state==='需连接游戏'?<button type="button" className="hub-thumb-state" title={reason||'连接 Steam 游戏后重试'} onClick={()=>setRetry(n=>n+1)}>{state} · 重试</button>:<small className="hub-thumb-state">{state}</small>)}
+    {thumb?.fallback&&<small className="hub-thumb-state">{uiText("地形示意")}</small>}
+    {!thumb&&(state==='预览失败'||state==='需连接游戏'?<button type="button" className="hub-thumb-state" title={reason||uiText("连接 Steam 游戏后重试")} onClick={()=>setRetry(n=>n+1)}>{state}{uiText(" · 重试")}</button>:<small className="hub-thumb-state">{state}</small>)}
   </span>;
 }

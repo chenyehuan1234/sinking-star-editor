@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {ProjectStart,ProjectTabAction,ProjectTabLabel,ProjectTabState} from '../project-tabs';
 import type {EditorProject} from '../shared';
+import {defaultEditorLanguage, isEditorLanguage, translate, type EditorLanguage} from '../language';
 
 const stripHeight=36;
 const defaultTitle='沉星之序 · 关卡工作台';
@@ -35,8 +36,29 @@ export class ProjectWindows {
   private editors=new Map<number,ProjectTab>();
   private recent?:ProjectWindow;
   private drag?:ProjectTab;
+  private languageWrites:Promise<unknown>=Promise.resolve();
 
-  constructor(private html:string,private preload:string,private directory:()=>string,private onClose:(tab:ProjectTab)=>void){
+  constructor(private html:string,private preload:string,private directory:()=>string,private onClose:(tab:ProjectTab)=>void,
+    private language:EditorLanguage=defaultEditorLanguage,private saveLanguage:(value:EditorLanguage)=>Promise<void>=async()=>{}){
+    ipcMain.handle('editor-language:get',event=>{this.sender(event);return this.language;});
+    ipcMain.handle('editor-language:set',(event,value:unknown)=>{
+      this.homeOwner(event);
+      if(!isEditorLanguage(value))throw Error('Unsupported editor language');
+      const write=this.languageWrites.then(async()=>{
+        if(value===this.language)return value;
+        await this.saveLanguage(value);
+        this.language=value;
+        for(const host of this.windows){
+          if(host.window.isDestroyed())continue;
+          host.window.webContents.send('editor-language:change',value);
+          this.publish(host);
+        }
+        this.broadcast('editor-language:change',value);
+        return value;
+      });
+      this.languageWrites=write.catch(()=>{});
+      return write;
+    });
     ipcMain.handle('project-tabs:state',event=>{
       const host=this.sender(event);
       return this.state(host);
@@ -55,6 +77,7 @@ export class ProjectWindows {
   }
 
   get size(){return this.editors.size;}
+  text(source:string,...values:unknown[]){return translate(this.language,source,...values);}
   get hasDirtyProjects(){return [...this.editors.values()].some(tab=>tab.dirty);}
   editor(contents:WebContents){return this.editors.get(contents.id);}
   isOpen(file:string){
@@ -112,7 +135,8 @@ export class ProjectWindows {
 
   private publish(host:ProjectWindow){
     if(host.window.isDestroyed())return;
-    host.window.setTitle(host.active?host.active.title+' · '+defaultTitle:defaultTitle);
+    const title=this.text(defaultTitle);
+    host.window.setTitle(host.active?host.active.title+' · '+title:title);
     host.window.webContents.send('project-tabs:state',this.state(host));
   }
 
@@ -134,7 +158,7 @@ export class ProjectWindows {
 
   private createWindow(bounds:{width:number;height:number;x?:number;y?:number}){
     const window=new BrowserWindow({
-      ...bounds,show:false,minWidth:1050,minHeight:720,title:defaultTitle,
+      ...bounds,show:false,minWidth:1050,minHeight:720,title:this.text(defaultTitle),
       backgroundColor:'#101619',autoHideMenuBar:true,
       webPreferences:webPreferences(this.preload)
     });
@@ -161,7 +185,7 @@ export class ProjectWindows {
       window.show();
       this.publish(host);
       host.active?.view.webContents.focus();
-    }).catch(error=>{if(!window.isDestroyed())dialog.showErrorBox('工作台启动失败',String(error));});
+    }).catch(error=>{if(!window.isDestroyed())dialog.showErrorBox(this.text('工作台启动失败'),String(error));});
     return host;
   }
 
@@ -169,7 +193,7 @@ export class ProjectWindows {
     const view=new WebContentsView({webPreferences:webPreferences(this.preload)}),contents=view.webContents;
     const tab:ProjectTab={
       id:randomUUID(),title:file?path.basename(file).replace(/(?:\.sstar(?:(?:-native)?-world)?)?\.json$/i,''):
-        levelDraft?.title??(start==='blank-level'?'新建单关':start==='native'?'原版三层世界':start==='blank'?'新建工程':'正在打开工程'),
+        levelDraft?.title??this.text(start==='blank-level'?'新建单关':start==='native'?'原版三层世界':start==='blank'?'新建工程':'正在打开工程'),
       dirty:false,busy:false,view,owner:host,start,file,startScene,levelDraft
     };
     this.secure(contents);
@@ -182,7 +206,7 @@ export class ProjectWindows {
       tab.title='工程加载失败';
       tab.busy=false;
       this.publish(tab.owner);
-      dialog.showErrorBox('工程加载失败',String(error));
+      dialog.showErrorBox(this.text('工程加载失败'),String(error));
     });
     return tab;
   }
@@ -227,14 +251,14 @@ export class ProjectWindows {
   private async mayClose(tab:ProjectTab){
     const parent=tab.owner.window;
     if(tab.busy){
-      await dialog.showMessageBox(parent,{type:'info',message:'工程正在处理',detail:'等当前操作完成后即可关闭标签。'});
+      await dialog.showMessageBox(parent,{type:'info',message:this.text('工程正在处理'),detail:this.text('等当前操作完成后即可关闭标签。')});
       return false;
     }
     if(!tab.dirty)return true;
     const reply=await dialog.showMessageBox(parent,{
-      type:'question',message:'「'+tab.title+'」有未保存的修改',
-      detail:'返回工程保存，或放弃本次修改并关闭。',
-      buttons:['返回工程','放弃并关闭'],defaultId:0,cancelId:0
+      type:'question',message:this.text('「{0}」有未保存的修改',tab.title),
+      detail:this.text('返回工程保存，或放弃本次修改并关闭。'),
+      buttons:[this.text('返回工程'),this.text('放弃并关闭')],defaultId:0,cancelId:0
     });
     return reply.response===1;
   }
@@ -250,7 +274,7 @@ export class ProjectWindows {
 
   private async openFile(host:ProjectWindow){
     const result=await dialog.showOpenDialog(host.window,{
-      defaultPath:this.directory(),filters:[{name:'工程或单关',extensions:['json']}],properties:['openFile']
+      defaultPath:this.directory(),filters:[{name:this.text('工程或单关'),extensions:['json']}],properties:['openFile']
     });
     if(result.canceled||host.window.isDestroyed())return;
     await this.openPath(host,result.filePaths[0]);
@@ -314,8 +338,8 @@ export class ProjectWindows {
     if(action==='new-level'){this.createTab(host,'blank-level');return;}
     if(action==='new-menu'){
       Menu.buildFromTemplate([
-        {label:'新建工程',click:()=>this.createTab(host,'blank')},
-        {label:'新建单关',click:()=>this.createTab(host,'blank-level')}
+        {label:this.text('新建工程'),click:()=>this.createTab(host,'blank')},
+        {label:this.text('新建单关'),click:()=>this.createTab(host,'blank-level')}
       ]).popup({window:host.window});
       return;
     }
@@ -343,13 +367,13 @@ export class ProjectWindows {
         break;
       case 'menu':
         Menu.buildFromTemplate([
-          {label:'移到新窗口',click:()=>this.detach(tab)},
+          {label:this.text('移到新窗口'),click:()=>this.detach(tab)},
           ...[...this.windows].filter(window=>window!==host).map(destination=>({
-            label:'移到「'+(destination.active?.title??'空窗口')+'」窗口',
+            label:this.text('移到「{0}」窗口',destination.active?.title??this.text('空窗口')),
             click:()=>this.move(tab,destination)
           })),
           {type:'separator'},
-          {label:'关闭工程',click:()=>{void this.action(host,sender,'close',id);}}
+          {label:this.text('关闭工程'),click:()=>{void this.action(host,sender,'close',id);}}
         ]).popup({window:host.window});
         break;
       case 'begin-drag':

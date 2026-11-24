@@ -2,11 +2,13 @@ import React,{useEffect,useRef,useState} from 'react';
 import type {ProjectTabAction,ProjectTabState} from '../project-tabs';
 import {Icon} from './studio-ui';
 import {ProjectHome} from './project-home';
+import {LanguageSelector, uiText, uiMessage, useEditorLanguage} from './language';
 import './project-tabs.css';
 
 const mime='application/x-sstar-project-tab';
 
 export function ProjectTabs(){
+ useEditorLanguage();
   const api=window.projectTabs!;
   const [state,setState]=useState<ProjectTabState>({tabs:[]});
   const [error,setError]=useState('');
@@ -47,9 +49,9 @@ export function ProjectTabs(){
   }
 
   return <main className="project-window">
-    <header className="project-strip" aria-label="工程标签栏" onKeyDown={e=>{if(e.key==='Escape')action('cancel-drag');}}>
-      <button type="button" className="project-home-button" aria-label="我的工程首页" title="工作台首页" aria-pressed={!state.active} onClick={()=>action('home')}><Icon name="grid" size={16}/></button>
-      <div className="project-tabs" role="tablist" aria-label="已打开的工程" ref={list}
+    <header className="project-strip" aria-label={uiText("工程标签栏")} onKeyDown={e=>{if(e.key==='Escape')action('cancel-drag');}}>
+      <button type="button" className="project-home-button" aria-label={uiText("我的工程首页")} title={uiText("工作台首页")} aria-pressed={!state.active} onClick={()=>action('home')}><Icon name="grid" size={16}/></button>
+      <div className="project-tabs" role="tablist" aria-label={uiText("已打开的工程")} ref={list}
         onDragOver={e=>target(e)} onDrop={e=>drop(e)}
         onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setOver(undefined);}}>
         {state.tabs.map(tab=><div key={tab.id}
@@ -57,7 +59,7 @@ export function ProjectTabs(){
           onDragOver={e=>target(e,tab.id)} onDrop={e=>drop(e,tab.id)}
           onContextMenu={e=>{e.preventDefault();action('menu',tab.id);}}>
           <button type="button" role="tab" aria-selected={tab.id===state.active}
-            title={tab.title+' · 向下拖出标签栏可分离'} draggable
+            title={uiText("{0} · 向下拖出标签栏可分离", tab.title)} draggable
             onClick={()=>action('activate',tab.id)}
             onDragStart={e=>{
               e.dataTransfer.setData(mime,tab.id);
@@ -70,20 +72,21 @@ export function ProjectTabs(){
               setOver(undefined);
               action('end-drag',tab.id,undefined,{x:e.screenX,y:e.screenY});
             }}>
-            <Icon name="cube" size={15}/><span>{tab.title}</span>{tab.dirty&&<i aria-label="未保存"/>}
+            <Icon name="cube" size={15}/><span>{tab.title}</span>{tab.dirty&&<i aria-label={uiText("未保存")}/>}
           </button>
-          <button type="button" className="project-close" title="关闭工程" aria-label={'关闭 '+tab.title} onClick={()=>action('close',tab.id)}>
+          <button type="button" className="project-close" title={uiText("关闭工程")} aria-label={uiText("关闭 {0}", tab.title)} onClick={()=>action('close',tab.id)}>
             <Icon name="close" size={13}/>
           </button>
         </div>)}
         {over==='end'&&<span className="project-tab-end" aria-hidden/>}
       </div>
       <div className="project-tab-actions">
-        <button type="button" title="新建工程或单关" aria-label="新建工程或单关" aria-haspopup="menu" onClick={()=>action('new-menu')}><Icon name="plus" size={16}/></button>
-        {state.active&&<button type="button" title="打开工程标签" aria-label="打开工程标签" onClick={()=>action('open')}><Icon name="folder" size={16}/></button>}
+        <button type="button" title={uiText("新建工程或单关")} aria-label={uiText("新建工程或单关")} aria-haspopup="menu" onClick={()=>action('new-menu')}><Icon name="plus" size={16}/></button>
+        {state.active&&<button type="button" title={uiText("打开工程标签")} aria-label={uiText("打开工程标签")} onClick={()=>action('open')}><Icon name="folder" size={16}/></button>}
       </div>
-      {error&&<span className="project-tab-error" role="alert" title={error}>{error}</span>}
+      {error&&<span className="project-tab-error" role="alert" title={uiMessage(error)}>{uiMessage(error)}</span>}
+      <LanguageSelector/>
     </header>
-    {window.workbenchHome?<ProjectHome active={!state.active} onAction={action}/>:!state.tabs.length&&<section className="project-window-empty"><h1>工程工作台</h1><button onClick={()=>action('new')}>新建工程</button></section>}
+    {window.workbenchHome?<ProjectHome active={!state.active} onAction={action}/>:!state.tabs.length&&<section className="project-window-empty"><h1>{uiText("工程工作台")}</h1><button onClick={()=>action('new')}>{uiText("新建工程")}</button></section>}
   </main>;
 }

@@ -1,3 +1,4 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useState} from 'react';
 import {Icon,Modal} from './studio-ui';
 import type {RunRequest,WorldProject} from '../shared';
@@ -10,6 +11,7 @@ type Props={
 };
 
 export function ExportDialog({project,current,levels,singleLevel,onClose,onDone,onShare,onCover,onLibraryAdd}:Props){
+ useEditorLanguage();
   const [mode,setMode]=useState<RunRequest['mode']>(current?'single':'world'),[ids,setIds]=useState<string[]>(current?[current]:[]);
   const [format,setFormat]=useState<'project'|'runtime'>('project'),[busy,setBusy]=useState(false),[error,setError]=useState('');
   async function run(action:()=>Promise<void>){
@@ -22,21 +24,21 @@ export function ExportDialog({project,current,levels,singleLevel,onClose,onDone,
     const result=await window.editor.exportDesign({project,format,scope:{mode,levelIds:mode==='single'?[current!]:mode==='subset'?ids:[]}});
     if(result){onDone(result.path);onClose();}
   }
-  return <Modal title="导出与分享" className="s-export-dialog" onClose={()=>{if(!busy)onClose();}}>
-    {!singleLevel&&<label>范围<select aria-label="导出范围" value={mode} disabled={busy} onChange={e=>setMode(e.target.value as typeof mode)}>
-      <option value="single" disabled={!current}>当前关卡</option><option value="subset">勾选关卡组</option><option value="world">整个工程</option>
+  return <Modal title={uiText("导出与分享")} className="s-export-dialog" onClose={()=>{if(!busy)onClose();}}>
+    {!singleLevel&&<label>{uiText("范围")}<select aria-label={uiText("导出范围")} value={mode} disabled={busy} onChange={e=>setMode(e.target.value as typeof mode)}>
+      <option value="single" disabled={!current}>{uiText("当前关卡")}</option><option value="subset">{uiText("勾选关卡组")}</option><option value="world">{uiText("整个工程")}</option>
     </select></label>}
     {mode==='subset'&&<div className="s-export-levels">{levels.map(level=><label key={level.id}><input type="checkbox" checked={ids.includes(level.id)} onChange={e=>setIds(old=>e.target.checked?[...old,level.id]:old.filter(id=>id!==level.id))}/>{level.title}</label>)}</div>}
-    <label>输出类型<select aria-label="导出类型" disabled={busy} value={format} onChange={e=>setFormat(e.target.value as typeof format)}>
-      <option value="project">{singleLevel?'可编辑单关':'可编辑工程'}</option><option value="runtime">原生运行包文件夹</option>
+    <label>{uiText("输出类型")}<select aria-label={uiText("导出类型")} disabled={busy} value={format} onChange={e=>setFormat(e.target.value as typeof format)}>
+      <option value="project">{singleLevel?uiText("可编辑单关"):uiText("可编辑工程")}</option><option value="runtime">{uiText("原生运行包文件夹")}</option>
     </select></label>
-    <p>{format==='project'?'保存一份可重新打开的设计文件，适合备份、分享或继续编辑。':'选择目标目录，生成关卡包、必要资源、工程副本和校验清单。'}</p>
-    {format==='runtime'&&<p className="s-muted">运行包包含完整关卡包，仍需原游戏。想自己测试时可以直接点「试玩」。</p>}
-    {error&&<p role="alert" className="s-error">{error}</p>}
-    <button className="primary" disabled={busy} onClick={()=>void run(exportDesign)}>{busy?'正在处理…':'选择位置并导出'}</button>
-    {onShare&&<div className="s-menu-grid"><button disabled={busy||!current} onClick={()=>void run(async()=>{await onShare(true);onClose();})}><Icon name="world"/>分享当前关</button>
-      {!singleLevel&&<button disabled={busy} onClick={()=>void run(async()=>{await onShare(false);onClose();})}><Icon name="world"/>分享整个工程</button>}
-      {onLibraryAdd&&<button disabled={busy||!current} onClick={()=>void run(async()=>{await onLibraryAdd();onClose();})}><Icon name="cube"/>加入本机关卡库</button>}
-      {onCover&&<button disabled={busy} onClick={()=>void run(async()=>{await onCover();onClose();})}><Icon name="eye"/>用当前画面设置首页封面</button>}</div>}
+    <p>{format==='project'?uiText("保存一份可重新打开的设计文件，适合备份、分享或继续编辑。"):uiText("选择目标目录，生成关卡包、必要资源、工程副本和校验清单。")}</p>
+    {format==='runtime'&&<p className="s-muted">{uiText("运行包包含完整关卡包，仍需原游戏。想自己测试时可以直接点「试玩」。")}</p>}
+    {error&&<p role="alert" className="s-error">{uiMessage(error)}</p>}
+    <button className="primary" disabled={busy} onClick={()=>void run(exportDesign)}>{busy?uiText("正在处理…"):uiText("选择位置并导出")}</button>
+    {onShare&&<div className="s-menu-grid"><button disabled={busy||!current} onClick={()=>void run(async()=>{await onShare(true);onClose();})}><Icon name="world"/>{uiText("分享当前关")}</button>
+      {!singleLevel&&<button disabled={busy} onClick={()=>void run(async()=>{await onShare(false);onClose();})}><Icon name="world"/>{uiText("分享整个工程")}</button>}
+      {onLibraryAdd&&<button disabled={busy||!current} onClick={()=>void run(async()=>{await onLibraryAdd();onClose();})}><Icon name="cube"/>{uiText("加入本机关卡库")}</button>}
+      {onCover&&<button disabled={busy} onClick={()=>void run(async()=>{await onCover();onClose();})}><Icon name="eye"/>{uiText("用当前画面设置首页封面")}</button>}</div>}
   </Modal>;
 }

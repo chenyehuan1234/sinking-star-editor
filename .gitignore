@@ -21,6 +21,7 @@ docs/*
 !docs/FORMAT.md
 !docs/USER-TEST.md
 !docs/RELEASE-NOTES.md
+!docs/LOCALIZATION.md
 !docs/screenshots/
 docs/screenshots/*
 !docs/screenshots/workspace-and-assets.png

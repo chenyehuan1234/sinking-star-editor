@@ -1,9 +1,11 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useRef,useState} from 'react';
 import {communityDeadline,communityTimeout} from '../community-network';
 import {HubModal} from './hub-modal';
 
 const fit={scale:1,x:0,y:0};
 export function ImageViewer({src,loadFull,title,close}:{src:string;loadFull?:()=>Promise<string|null>;title:string;close:()=>void}){
+ useEditorLanguage();
   const [image,setImage]=useState(src),[view,setView]=useState(fit),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const stage=useRef<HTMLDivElement>(null),drag=useRef<{pointer:number;x:number;y:number}|null>(null),full=useRef(loadFull);
   const fullRequest=useRef<Promise<string|null>|undefined>(undefined);
@@ -58,8 +60,8 @@ export function ImageViewer({src,loadFull,title,close}:{src:string;loadFull?:()=
       onPointerUp={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
       <img className="hub-large-preview" src={image} alt={title} draggable={false} onError={()=>{if(image!==src)setImage(src);}} style={{transform:`translate(${view.x}px,${view.y}px) scale(${view.scale})`}}/>
     </div>
-    <div className="hub-actions"><button type="button" className="hub-button" onClick={()=>setView(fit)}>适应窗口</button>
-      <button type="button" className="hub-primary" disabled={busy} onClick={()=>void save()}>下载图片</button></div>
-    {error&&<p className="hub-message hub-error" role="alert">{error}</p>}
+    <div className="hub-actions"><button type="button" className="hub-button" onClick={()=>setView(fit)}>{uiText("适应窗口")}</button>
+      <button type="button" className="hub-primary" disabled={busy} onClick={()=>void save()}>{uiText("下载图片")}</button></div>
+    {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
   </HubModal>;
 }

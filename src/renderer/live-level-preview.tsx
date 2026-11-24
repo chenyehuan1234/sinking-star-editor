@@ -1,3 +1,4 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useRef,useState} from 'react';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -8,6 +9,7 @@ import {ViewAssets} from './native-assets';
 import {buildPreviewScene,configurePreviewRenderer,previewCamera,withDeadline} from './scene-preview';
 
 export function LiveLevelPreview({load,close,title,fallback}:{load:()=>Promise<LevelView|null>;close:()=>void;title:string;fallback?:React.ReactNode}){
+ useEditorLanguage();
   const container=useRef<HTMLDivElement>(null),reset=useRef<()=>void>(()=>{});
   const loader=useRef(load);loader.current=load;
   const [status,setStatus]=useState('正在加载 3D…'),[ready,setReady]=useState(false),[retry,setRetry]=useState(0);
@@ -65,14 +67,14 @@ export function LiveLevelPreview({load,close,title,fallback}:{load:()=>Promise<L
     return()=>{alive=false;reset.current=()=>{};release();};
   },[retry]);
   return <HubModal title={title} wide onClose={close}>
-    <section className="hub-live" aria-label={'实时 3D '+title}>
-      <div className="hub-live-stage" ref={container} aria-label="左键旋转，中键平移，滚轮缩放" hidden={!ready}/>
+    <section className="hub-live" aria-label={uiText("实时 3D {0}", title)}>
+      <div className="hub-live-stage" ref={container} aria-label={uiText("左键旋转，中键平移，滚轮缩放")} hidden={!ready}/>
       {!ready&&fallback}
-      {status&&<p role="status" className="hub-message">{status}</p>}
+      {status&&<p role="status" className="hub-message">{uiMessage(status)}</p>}
       {ready?<div className="hub-actions">
-        <button className="hub-icon" type="button" title="重置视角" aria-label="重置视角" onClick={()=>reset.current()}><Icon name="refresh"/></button>
-        <small>左键旋转 · 中键平移 · 滚轮缩放</small>
-      </div>:status!=='正在加载 3D…'&&<button className="hub-button" type="button" onClick={()=>setRetry(n=>n+1)}>重试 3D</button>}
+        <button className="hub-icon" type="button" title={uiText("重置视角")} aria-label={uiText("重置视角")} onClick={()=>reset.current()}><Icon name="refresh"/></button>
+        <small>{uiText("左键旋转 · 中键平移 · 滚轮缩放")}</small>
+      </div>:status!=='正在加载 3D…'&&<button className="hub-button" type="button" onClick={()=>setRetry(n=>n+1)}>{uiText("重试 3D")}</button>}
     </section>
   </HubModal>;
 }

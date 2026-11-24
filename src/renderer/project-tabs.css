@@ -16,6 +16,10 @@
 .project-tab .project-close,.project-tab-actions button{display:grid;place-items:center;width:25px;height:25px;padding:0;border-radius:4px}
 .project-tab .project-close{margin-right:3px}
 .project-tab-actions{display:flex;gap:3px;flex:none}
+.project-language{margin-inline-start:auto;flex:none;position:relative}
+.project-language select{height:26px;max-width:116px;padding:0 7px;color:#dce3e7;background:#20282d;border:1px solid #46545d;border-radius:4px;font:inherit}
+.project-language select:focus-visible{outline:2px solid #e2bf7b;outline-offset:1px}
+.project-language .project-tab-error{position:fixed;top:36px;right:8px;z-index:30;padding:6px 10px;background:#20282d;border:1px solid #895748}
 .project-strip .project-home-button{display:grid;place-items:center;flex:none;width:28px;height:27px;padding:0;border-radius:5px;color:#b8e0c8}.project-strip .project-home-button[aria-pressed=true]{background:#243933}
 .project-tab-error{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#efa389}
 .project-window-empty{position:absolute;inset:36px 0 0;display:grid;justify-items:center;align-content:center;gap:10px;color:#e2bf7b}

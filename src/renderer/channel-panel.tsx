@@ -1,3 +1,4 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useMemo,useState} from 'react';
 import {matchesAssociation,parseChannel,type AssociationTarget} from '../association';
 import type {EditOp} from '../shared';
@@ -14,6 +15,7 @@ export function ChannelPanel({members,selection,busy,locate,highlight,focusGroup
  locate:(target:AssociationTarget)=>void;highlight:(target?:AssociationTarget)=>void;focusGroup:(targets:ChannelMember[])=>void;
  apply:(ops:EditOp[])=>void;confirm:(proposal:ChannelProposal)=>void;
 }){
+ useEditorLanguage();
  const [query,setQuery]=useState(''),[chosen,setChosen]=useState(''),[name,setName]=useState(''),[error,setError]=useState('');
  const groups=useMemo(()=>{
   const map=new Map<string,ChannelMember[]>();
@@ -41,22 +43,22 @@ export function ChannelPanel({members,selection,busy,locate,highlight,focusGroup
   assign(selected,String(next));
  }
  return <div className="s-channel-panel">
-  <label className="s-field">搜索频道或机关<input aria-label="搜索频道或机关" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-  {filtered.length?<VirtualList label="场景频道" items={filtered} height={172} revealIndex={filtered.findIndex(row=>row.key===chosen)} render={row=><button className={'s-relation-row '+(chosen===row.key?'active':'')} onClick={()=>selectChannel(row.key)}>
+  <label className="s-field">{uiText("搜索频道或机关")}<input aria-label={uiText("搜索频道或机关")} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+  {filtered.length?<VirtualList label={uiText("场景频道")} items={filtered} height={172} revealIndex={filtered.findIndex(row=>row.key===chosen)} render={row=><button className={'s-relation-row '+(chosen===row.key?'active':'')} onClick={()=>selectChannel(row.key)}>
    <i style={{background:'hsl('+channelHue(row.key)+' 55% 65%)'}}/><span>{row.title}</span><small>{row.detail}</small>
-  </button>}/>:<p className="s-muted">没有匹配的频道。</p>}
+  </button>}/>:<p className="s-muted">{uiText("没有匹配的频道。")}</p>}
   {!!current.length&&<>
-   <div className="s-channel-actions"><button onClick={()=>focusGroup(current)}>定位整个频道</button></div>
-   <VirtualList label="频道成员" items={current} height={156} revealIndex={current.findIndex(m=>selection.includes(m.id))} render={member=><div className="s-channel-member">
+   <div className="s-channel-actions"><button onClick={()=>focusGroup(current)}>{uiText("定位整个频道")}</button></div>
+   <VirtualList label={uiText("频道成员")} items={current} height={156} revealIndex={current.findIndex(m=>selection.includes(m.id))} render={member=><div className="s-channel-member">
     <button onClick={()=>highlight(member)} onDoubleClick={()=>locate(member)} title={member.detail}>{member.title} · #{member.id}</button>
     <IconButton icon="eye" label={'定位 '+member.title} onClick={()=>locate(member)}/>
    </div>}/>
-   <div className="s-channel-actions"><input aria-label="频道新编号" value={name} inputMode="numeric" onChange={e=>setName(e.target.value)}/><button disabled={busy||!name.trim()||chosen===name.trim()} onClick={()=>assign(current,name)}>整组改号</button></div>
+   <div className="s-channel-actions"><input aria-label={uiText("频道新编号")} value={name} inputMode="numeric" onChange={e=>setName(e.target.value)}/><button disabled={busy||!name.trim()||chosen===name.trim()} onClick={()=>assign(current,name)}>{uiText("整组改号")}</button></div>
   </>}
   {!!selected.length&&selection.length===selected.length&&<>
-   <AssociationPicker label="所选机关移入频道" items={channelRows} value="" empty="选择已有频道" allowClear={false} disabled={busy} onChange={key=>assign(selected,key)}/>
-   <button className="s-text-button" disabled={busy} onClick={create}>为所选建立独立频道</button>
+   <AssociationPicker label={uiText("所选机关移入频道")} items={channelRows} value="" empty={uiText("选择已有频道")} allowClear={false} disabled={busy} onChange={key=>assign(selected,key)}/>
+   <button className="s-text-button" disabled={busy} onClick={create}>{uiText("为所选建立独立频道")}</button>
   </>}
-  {error&&<p className="s-error" role="alert">{error}</p>}
+  {error&&<p className="s-error" role="alert">{uiMessage(error)}</p>}
  </div>;
 }

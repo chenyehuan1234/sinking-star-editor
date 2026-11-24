@@ -1,3 +1,4 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {CommunityRead,HomeApi,HomeProject} from '../home-types';
 import {shareExpandedLimit,shareExtension,shareLimit,tagLength,tagLimit,type CommunitySort,type CommunityImage,type ShareDraft,type ShareManifest,type SharedWork} from '../share-types';
@@ -45,27 +46,30 @@ function workCover(item:SharedWork){
 }
 const suggestedTags=['入门','普通','困难','专家','推箱子','光学','机关','探索'];
 function TagEditor({value,onChange}:{value:string;onChange:(value:string)=>void}){
+ useEditorLanguage();
   const tags=value.split(/[,，、]/).map(tag=>tag.trim()).filter(Boolean);
   function toggle(tag:string){
     const next=tags.includes(tag)?tags.filter(item=>item!==tag):[...new Set([...tags,tag])];
     onChange(next.join('，'));
   }
   return <div className="hub-tag-editor">
-    <div className="hub-tags" aria-label="可选标签">
+    <div className="hub-tags" aria-label={uiText("可选标签")}>
       {suggestedTags.map(tag=><button type="button" key={tag} aria-pressed={tags.includes(tag)} disabled={tags.length>=tagLimit&&!tags.includes(tag)} onClick={()=>toggle(tag)}>{tag}</button>)}
     </div>
-    <input name="tags" aria-label="作品标签" value={value} onChange={e=>onChange(e.target.value)} maxLength={(tagLength+1)*tagLimit} placeholder="自定义标签，用逗号分隔"/>
+    <input name="tags" aria-label={uiText("作品标签")} value={value} onChange={e=>onChange(e.target.value)} maxLength={(tagLength+1)*tagLimit} placeholder={uiText("自定义标签，用逗号分隔")}/>
   </div>;
 }
 export function Cover({src,alt='',className='',onError,zoomable=false,loadFull}:{src:string;alt?:string;className?:string;onError?:()=>void;zoomable?:boolean;loadFull?:()=>Promise<string|null>}){
+ useEditorLanguage();
   const [large,setLarge]=useState(false),image=src&&<img src={src} alt={alt} loading="lazy" onError={onError}/>;
   return <><span className={'hub-cover '+className}>{image?zoomable?
-    <button type="button" className="hub-cover-open" aria-label={alt?'放大预览 '+alt:'放大缩略图'} title="放大缩略图" onClick={()=>setLarge(true)}>{image}</button>:image
+    <button type="button" className="hub-cover-open" aria-label={alt?uiText("放大预览 {0}", alt):uiText("放大缩略图")} title={uiText("放大缩略图")} onClick={()=>setLarge(true)}>{image}</button>:image
     :<span className="hub-cover-grid" aria-hidden="true"><Icon name="cube" size={26}/></span>}</span>
-    {large&&src&&<ImageViewer src={src} loadFull={loadFull} title={alt||'关卡预览'} close={()=>setLarge(false)}/>}
+    {large&&src&&<ImageViewer src={src} loadFull={loadFull} title={alt||uiText("关卡预览")} close={()=>setLarge(false)}/>}
   </>;
 }
 function RemoteCover({bridge,route,alt,className,version,imageRevision,fullPreview}:{bridge?:Bridge;route:string;alt?:string;className?:string;version?:string;imageRevision:number;fullPreview?:boolean}){
+ useEditorLanguage();
   const [src,setSrc]=useState(''),[visible,setVisible]=useState(false),[failed,setFailed]=useState(false),[attempt,retry]=useState(0);
   const holder=React.useRef<HTMLSpanElement>(null);
   useEffect(()=>{if(!bridge||!holder.current)return;const observer=new IntersectionObserver(rows=>{if(rows.some(row=>row.isIntersecting)){setVisible(true);observer.disconnect();}},{rootMargin:'100px'});observer.observe(holder.current);return()=>observer.disconnect();},[bridge]);
@@ -87,7 +91,7 @@ function RemoteCover({bridge,route,alt,className,version,imageRevision,fullPrevi
     <Cover src={failed?'':bridge?src:route&&route+(attempt?'?retry='+attempt:'')} alt={alt} className={className} zoomable
       loadFull={route&&fullPreview?loadFull:undefined}
       onError={()=>setFailed(true)}/>
-    {failed&&<button type="button" className="hub-thumb-state" onClick={()=>{setFailed(false);retry(n=>n+1);}}>加载失败 · 重试</button>}
+    {failed&&<button type="button" className="hub-thumb-state" onClick={()=>{setFailed(false);retry(n=>n+1);}}>{uiText("加载失败 · 重试")}</button>}
   </span>;
 }
 async function readPreview(file:File){
@@ -120,6 +124,7 @@ function webRequest(route:string,method='GET',input?:unknown){
   return webJson(route,{method,headers:input===undefined?undefined:{'content-type':'application/json'},body:input===undefined?undefined:JSON.stringify(input)});
 }
 export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePreview,onDraftClear,onImported,onDownloaded,onProjects,onDownloads,onChooseSource,onPublishBusy,connectionOffline,onConnectionChange,renderLive,onTemporaryPlay,playBusy,playback,renderGroupThumbnail}:{bridge?:Bridge;mine?:boolean;visible?:boolean;draft?:ShareDraft|null;generatePreview?:(id:string,compact:boolean,draftId:string)=>Promise<string|CommunityImage>;onDraftClear?:(id:string)=>void;onImported?:(item:HomeProject)=>void;onDownloaded?:()=>void;onProjects?:()=>void;onDownloads?:()=>void;onChooseSource?:()=>void;onPublishBusy?:(busy:boolean)=>void;connectionOffline?:boolean;onConnectionChange?:(online:boolean)=>void;onTemporaryPlay?:(id:string,level?:string)=>void;playBusy?:boolean;playback?:React.ReactNode;renderGroupThumbnail?:(level:LevelView)=>string;renderLive?:(props:{id:string;title:string;load:()=>Promise<LevelView|null>;close:()=>void;fallback:React.ReactNode})=>React.ReactNode}){
+ useEditorLanguage();
   const request=bridge?.request??webRequest;
   const [query,setQuery]=useState(''),[type,setType]=useState<Directory>('projects'),[page,setPage]=useState(0),[generation,refresh]=useState(0);
   const [tag,setTag]=useState(''),[sort,setSort]=useState<CommunitySort>('newest'),[editingInfo,setEditingInfo]=useState(false);
@@ -301,7 +306,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     return bridge?<button className="hub-icon" title={text} aria-label={text} disabled={tasks.has('download:'+item.id+':'+(level??''))} onClick={()=>download(item.id,level)}><Icon name="import"/></button>:<a className="hub-icon" href={route} title={text} aria-label={text} download><Icon name="import"/></a>;
   }
   function tagsFor(item:SharedWork){
-    return Boolean(item.tags?.length)&&<div className="hub-tags" aria-label="作品标签">{item.tags!.map(value=><button type="button" key={value} onClick={()=>filterTag(value,item.manifest.scope==='level'?'library':'projects')}>{value}</button>)}</div>;
+    return Boolean(item.tags?.length)&&<div className="hub-tags" aria-label={uiText("作品标签")}>{item.tags!.map(value=><button type="button" key={value} onClick={()=>filterTag(value,item.manifest.scope==='level'?'library':'projects')}>{value}</button>)}</div>;
   }
   function thumbnail(item:SharedWork,level?:string,className?:string){
     const route=level?item.previews.includes(level)?workUrl(item.id)+'/previews/'+encodeURIComponent(level):'':workCover(item);
@@ -311,7 +316,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   function playAction(item:SharedWork,level?:string){
     if(!onTemporaryPlay||item.localSample)return null;
     const name=item.manifest.levels.find(stage=>stage.id===level)?.title??item.title;
-    return <button className="hub-icon" type="button" title="临时试玩" aria-label={'临时试玩 '+name} disabled={playBusy} onClick={()=>onTemporaryPlay(item.id,level)}><Icon name="play"/></button>;
+    return <button className="hub-icon" type="button" title={uiText("临时试玩")} aria-label={uiText("临时试玩 {0}", name)} disabled={playBusy} onClick={()=>onTemporaryPlay(item.id,level)}><Icon name="play"/></button>;
   }
   const groupKey=(item:SharedWork,group:LevelSection)=>JSON.stringify([item.id,item.version,group.id]);
   function toggleGroupThumbnails(item:SharedWork,group:LevelSection,open:boolean){
@@ -372,7 +377,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   function previewAction(item:SharedWork,level=primaryLevel(item)){
     if(!renderLive||!bridge||item.localSample||!level)return null;
     const title=item.manifest.levels.find(stage=>stage.id===level)?.title??item.title;
-    return <button type="button" className="hub-icon" title="3D 预览" aria-label={'3D 预览 '+title} aria-haspopup="dialog" onClick={()=>setThree({item,level,route})}><Icon name="cube"/></button>;
+    return <button type="button" className="hub-icon" title={uiText("3D 预览")} aria-label={uiText("3D 预览 {0}", title)} aria-haspopup="dialog" onClick={()=>setThree({item,level,route})}><Icon name="cube"/></button>;
   }
   function activePreview(){
     if(!visible||!bridge||!renderLive||!three||three.route!==route)return null;
@@ -390,70 +395,70 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       sectionStatus={group=>thumbnailStatus[groupKey(item,group)]&&<small role="status">{thumbnailStatus[groupKey(item,group)]}</small>}
       renderLevel={level=><div className="hub-level-row">
       {thumbnail(item,level.id)}
-      <div><strong>{level.title}</strong>{level.requires?.length?<small>还需 {level.requires.map(id=>item.manifest.levels.find(l=>l.id===id)?.title??id).join('、')}</small>:null}</div><div className="hub-actions">{previewAction(item,level.id)}{downloadAction(item,level.id)}{inSearch&&playAction(item,level.id)}</div>
+      <div><strong>{level.title}</strong>{level.requires?.length?<small>{uiText("还需 ")}{level.requires.map(id=>item.manifest.levels.find(l=>l.id===id)?.title??id).join('、')}</small>:null}</div><div className="hub-actions">{previewAction(item,level.id)}{downloadAction(item,level.id)}{inSearch&&playAction(item,level.id)}</div>
     </div>}/>;
   };
   const activeDirectory=workId&&work?.id===workId?(work.manifest.scope==='level'?'library':'projects'):type;
   const publishOpen=publishing&&(!bridge||Boolean(draft));
   const publishedId=typeof notice?.target==='object'?notice.target.id:undefined;
-  const actionError=error&&<p className="hub-message hub-error" role="alert">{error}{vpnHint(error)&&' 如果当前网络无法访问社区，请连接 VPN 后重试。'}</p>;
-  const directoryTabs=bridge&&<div className="hub-segment" aria-label={mine?'已发布类型':'社区浏览类型'}>
+  const actionError=error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}{vpnHint(error)&&uiText(" 如果当前网络无法访问社区，请连接 VPN 后重试。")}</p>;
+  const directoryTabs=bridge&&<div className="hub-segment" aria-label={mine?uiText("已发布类型"):uiText("社区浏览类型")}>
     {directories.map(([id,,title])=><button key={id} type="button" aria-pressed={activeDirectory===id} onClick={()=>selectDirectory(id)}>{title}</button>)}
   </div>;
 
   return <>
-    {!bridge&&<HubSidebar label="社区导航">
-      {directories.map(([id,icon,title])=><button key={id} type="button" aria-current={id===activeDirectory?'page':undefined} onClick={()=>selectDirectory(id)}><Icon name={icon}/>社区{title}</button>)}
+    {!bridge&&<HubSidebar label={uiText("社区导航")}>
+      {directories.map(([id,icon,title])=><button key={id} type="button" aria-current={id===activeDirectory?'page':undefined} onClick={()=>selectDirectory(id)}><Icon name={icon}/>{uiText("社区")}{title}</button>)}
     </HubSidebar>}
     <section className="hub-main" hidden={!visible} aria-labelledby="community-title">
-    <header className="hub-header"><div><h1 id="community-title">{mine?'我的发布':'关卡社区'}</h1></div><div className="hub-actions">
-      {(!ownList||username)&&<button className="hub-icon" title="刷新社区" aria-label="刷新社区" disabled={checking} onClick={refreshPage}><Icon name="refresh"/></button>}
-      {username?<button className="hub-button" onClick={bridge?()=>{setAuth('account');setRecovery('');}:logout}><Icon name="user"/>{username}{!bridge&&' · 退出'}</button>:<button className="hub-button" onClick={()=>{setAuth(bridge?'device':'login');setRecovery('');}}><Icon name="user"/>登录</button>}
-      <button className="hub-primary" disabled={draftBusy||Boolean(draft)} onClick={()=>startPublish()}><Icon name="export"/>发布作品</button>
+    <header className="hub-header"><div><h1 id="community-title">{mine?uiText("我的发布"):uiText("关卡社区")}</h1></div><div className="hub-actions">
+      {(!ownList||username)&&<button className="hub-icon" title={uiText("刷新社区")} aria-label={uiText("刷新社区")} disabled={checking} onClick={refreshPage}><Icon name="refresh"/></button>}
+      {username?<button className="hub-button" onClick={bridge?()=>{setAuth('account');setRecovery('');}:logout}><Icon name="user"/>{username}{!bridge&&uiText(" · 退出")}</button>:<button className="hub-button" onClick={()=>{setAuth(bridge?'device':'login');setRecovery('');}}><Icon name="user"/>{uiText("登录")}</button>}
+      <button className="hub-primary" disabled={draftBusy||Boolean(draft)} onClick={()=>startPublish()}><Icon name="export"/>{uiText("发布作品")}</button>
     </div></header>
-    {checking&&<p className="hub-message" role="status">正在重新连接社区…</p>}
-    {connectionError&&<div className="hub-message hub-error hub-row" role="alert"><span>{connectionError}{vpnHint(connectionError)&&' 如果当前网络无法访问社区，请连接 VPN 后重试。'}</span><button className="hub-button" disabled={checking} onClick={refreshPage}>重试</button></div>}
-    {read?.stale&&<p className="hub-message" role="status">社区暂时无法刷新，正在显示本地缓存。如果当前网络无法访问社区，可以连接 VPN 后刷新。</p>}
-    {connectionOffline&&!connectionError&&!read?.stale&&!vpnHint(error)&&<p className="hub-message" role="status">上次连接社区失败，可以连接 VPN 后刷新。</p>}
+    {checking&&<p className="hub-message" role="status">{uiText("正在重新连接社区…")}</p>}
+    {connectionError&&<div className="hub-message hub-error hub-row" role="alert"><span>{connectionError}{vpnHint(connectionError)&&uiText(" 如果当前网络无法访问社区，请连接 VPN 后重试。")}</span><button className="hub-button" disabled={checking} onClick={refreshPage}>{uiText("重试")}</button></div>}
+    {read?.stale&&<p className="hub-message" role="status">{uiText("社区暂时无法刷新，正在显示本地缓存。如果当前网络无法访问社区，可以连接 VPN 后刷新。")}</p>}
+    {connectionOffline&&!connectionError&&!read?.stale&&!vpnHint(error)&&<p className="hub-message" role="status">{uiText("上次连接社区失败，可以连接 VPN 后刷新。")}</p>}
     {!publishOpen&&actionError}
-    {downloadCount>0&&<p className="hub-message" role="status">{downloadCount===1?'正在下载作品…':`正在下载 ${downloadCount} 项作品…`}</p>}
+    {downloadCount>0&&<p className="hub-message" role="status">{downloadCount===1?uiText("正在下载作品…"):uiText("正在下载 {0} 项作品…", downloadCount)}</p>}
     {notice&&<div className="hub-message hub-row" role="status"><span>{notice.text}</span>
-      {notice.target==='library'&&onDownloads&&<button type="button" className="hub-button" onClick={onDownloads}>查看本机关卡库</button>}
-      {notice.target==='projects'&&onProjects&&<button type="button" className="hub-button" onClick={onProjects}>查看我的工程</button>}
-      {publishedId&&publishedId!==workId&&<button type="button" className="hub-button" onClick={()=>show(publishedId)}>查看作品</button>}
+      {notice.target==='library'&&onDownloads&&<button type="button" className="hub-button" onClick={onDownloads}>{uiText("查看本机关卡库")}</button>}
+      {notice.target==='projects'&&onProjects&&<button type="button" className="hub-button" onClick={onProjects}>{uiText("查看我的工程")}</button>}
+      {publishedId&&publishedId!==workId&&<button type="button" className="hub-button" onClick={()=>show(publishedId)}>{uiText("查看作品")}</button>}
     </div>}
-    {visible&&bridge&&auth&&<HubModal title={auth==='account'?'作者账号':auth==='device-recover'?'恢复作者账号':'作者登录'} onClose={()=>{setAuth('');setRecovery('');}}>
+    {visible&&bridge&&auth&&<HubModal title={auth==='account'?uiText("作者账号"):auth==='device-recover'?uiText("恢复作者账号"):uiText("作者登录")} onClose={()=>{setAuth('');setRecovery('');}}>
       {auth==='account'?<div className="hub-manage-form">
         <p>{username}</p>
-        {recovery&&<label>一次性恢复码<input readOnly value={recovery} onFocus={e=>e.currentTarget.select()}/><small>请妥善保存，用于在新设备恢复作品管理权。</small></label>}
-        {error&&<p className="hub-message hub-error" role="alert">{error}</p>}
-        <div className="hub-actions"><button className="hub-button" disabled={busy} onClick={()=>void run(async()=>{const code=await bridge.authorRecovery();if(!code)throw Error('本机未保存恢复码。');setRecovery(code);})}>查看恢复码</button><button className="hub-button" disabled={busy} onClick={logout}>退出登录</button></div>
+        {recovery&&<label>{uiText("一次性恢复码")}<input readOnly value={recovery} onFocus={e=>e.currentTarget.select()}/><small>{uiText("请妥善保存，用于在新设备恢复作品管理权。")}</small></label>}
+        {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
+        <div className="hub-actions"><button className="hub-button" disabled={busy} onClick={()=>void run(async()=>{const code=await bridge.authorRecovery();if(!code)throw Error('本机未保存恢复码。');setRecovery(code);})}>{uiText("查看恢复码")}</button><button className="hub-button" disabled={busy} onClick={logout}>{uiText("退出登录")}</button></div>
       </div>:<form className="hub-manage-form" onSubmit={e=>{
         e.preventDefault();
         const values=new FormData(e.currentTarget),name=String(values.get('username')??'');
         const input=auth==='device-recover'?{mode:'recover' as const,username:name,recovery:String(values.get('recovery')??'')}:auth==='legacy'?{mode:'legacy' as const,username:name,password:String(values.get('password')??'')}:{mode:'device' as const,username:name};
         void run(async()=>{setUsername((await bridge.authorSignIn(input)).username);setAuth('');});
       }}>
-        <label>用户名<input name="username" autoFocus required minLength={2} maxLength={32} autoComplete="username"/></label>
-        {auth==='device-recover'&&<label>恢复码<input name="recovery" required maxLength={24} autoComplete="off"/></label>}
-        {auth==='legacy'&&<label>原账号密码<input name="password" type="password" required minLength={10} maxLength={128} autoComplete="current-password"/></label>}
-        {error&&<p className="hub-message hub-error" role="alert">{error}</p>}
+        <label>{uiText("用户名")}<input name="username" autoFocus required minLength={2} maxLength={32} autoComplete="username"/></label>
+        {auth==='device-recover'&&<label>{uiText("恢复码")}<input name="recovery" required maxLength={24} autoComplete="off"/></label>}
+        {auth==='legacy'&&<label>{uiText("原账号密码")}<input name="password" type="password" required minLength={10} maxLength={128} autoComplete="current-password"/></label>}
+        {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
         <div className="hub-actions">
-          {auth==='device'?<><button type="button" className="hub-button" onClick={()=>{setError('');setAuth('legacy');}}>使用旧密码</button><button type="button" className="hub-button" onClick={()=>{setError('');setAuth('device-recover');}}>使用恢复码</button></>:<button type="button" className="hub-button" onClick={()=>{setError('');setAuth('device');}}>返回</button>}
-          <button className="hub-primary" disabled={busy}>{auth==='device-recover'?'恢复并登录':'登录'}</button>
+          {auth==='device'?<><button type="button" className="hub-button" onClick={()=>{setError('');setAuth('legacy');}}>{uiText("使用旧密码")}</button><button type="button" className="hub-button" onClick={()=>{setError('');setAuth('device-recover');}}>{uiText("使用恢复码")}</button></>:<button type="button" className="hub-button" onClick={()=>{setError('');setAuth('device');}}>{uiText("返回")}</button>}
+          <button className="hub-primary" disabled={busy}>{auth==='device-recover'?uiText("恢复并登录"):uiText("登录")}</button>
         </div>
       </form>}
     </HubModal>}
-    {!bridge&&(recovery||auth)&&<section className="hub-card hub-dialog" aria-label="作者账号">
-      <div className="hub-row"><h2>{recovery?'保存恢复码':auth==='signup'?'注册作者账号':auth==='recover'?'恢复账号':'作者登录'}</h2><button className="hub-icon" aria-label="关闭账号面板" onClick={()=>{setAuth('');setRecovery('');}}><Icon name="close"/></button></div>
-      {recovery?<><p>请复制并妥善保存。恢复密码后会生成新的恢复码。</p><input readOnly value={recovery} aria-label="一次性恢复码" onFocus={e=>e.currentTarget.select()}/></>:<form className="hub-form" onSubmit={e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));const endpoint=auth;void run(async()=>{const result=await request('/api/account/'+endpoint,'POST',fields) as {username:string;recovery?:string};setUsername(result.username);setRecovery(result.recovery??'');setAuth('');});}}>
-        <label>用户名<input name="username" required minLength={2} maxLength={32} autoComplete="username"/></label>
-        {auth==='recover'&&<label>恢复码<input name="recovery" required maxLength={24} autoComplete="off"/></label>}
-        <label>{auth==='recover'?'新密码':'密码'}<input name="password" type="password" minLength={10} maxLength={128} autoComplete={auth==='login'?'current-password':'new-password'} required/></label>
-        <div className="hub-actions"><button className="hub-primary" disabled={busy}>{auth==='signup'?'注册':auth==='recover'?'重设密码':'登录'}</button><button className="hub-button" type="button" onClick={()=>setAuth(auth==='login'?'signup':'login')}>{auth==='login'?'注册':'返回登录'}</button>{auth==='login'&&<button className="hub-button" type="button" onClick={()=>setAuth('recover')}>恢复账号</button>}</div>
+    {!bridge&&(recovery||auth)&&<section className="hub-card hub-dialog" aria-label={uiText("作者账号")}>
+      <div className="hub-row"><h2>{recovery?uiText("保存恢复码"):auth==='signup'?uiText("注册作者账号"):auth==='recover'?uiText("恢复账号"):uiText("作者登录")}</h2><button className="hub-icon" aria-label={uiText("关闭账号面板")} onClick={()=>{setAuth('');setRecovery('');}}><Icon name="close"/></button></div>
+      {recovery?<><p>{uiText("请复制并妥善保存。恢复密码后会生成新的恢复码。")}</p><input readOnly value={recovery} aria-label={uiText("一次性恢复码")} onFocus={e=>e.currentTarget.select()}/></>:<form className="hub-form" onSubmit={e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.currentTarget));const endpoint=auth;void run(async()=>{const result=await request('/api/account/'+endpoint,'POST',fields) as {username:string;recovery?:string};setUsername(result.username);setRecovery(result.recovery??'');setAuth('');});}}>
+        <label>{uiText("用户名")}<input name="username" required minLength={2} maxLength={32} autoComplete="username"/></label>
+        {auth==='recover'&&<label>{uiText("恢复码")}<input name="recovery" required maxLength={24} autoComplete="off"/></label>}
+        <label>{auth==='recover'?uiText("新密码"):uiText("密码")}<input name="password" type="password" minLength={10} maxLength={128} autoComplete={auth==='login'?'current-password':'new-password'} required/></label>
+        <div className="hub-actions"><button className="hub-primary" disabled={busy}>{auth==='signup'?uiText("注册"):auth==='recover'?uiText("重设密码"):uiText("登录")}</button><button className="hub-button" type="button" onClick={()=>setAuth(auth==='login'?'signup':'login')}>{auth==='login'?uiText("注册"):uiText("返回登录")}</button>{auth==='login'&&<button className="hub-button" type="button" onClick={()=>setAuth('recover')}>{uiText("恢复账号")}</button>}</div>
       </form>}
     </section>}
-    {publishOpen&&<section className="hub-card hub-dialog" aria-label="发布作品"><div className="hub-row"><h2>{update?'发布新版本':'发布作品'}</h2><button className="hub-icon" aria-label="关闭发布面板" disabled={draftBusy} onClick={closePublish}><Icon name="close"/></button></div>
+    {publishOpen&&<section className="hub-card hub-dialog" aria-label={uiText("发布作品")}><div className="hub-row"><h2>{update?uiText("发布新版本"):uiText("发布作品")}</h2><button className="hub-icon" aria-label={uiText("关闭发布面板")} disabled={draftBusy} onClick={closePublish}><Icon name="close"/></button></div>
       <form className="hub-form" onSubmit={e=>{e.preventDefault();const cover=new FormData(e.currentTarget).get('cover');void run(async()=>{
         if(!username){setAuth(bridge?'device':'login');return;}
         const tags=parseTags(tagInput);
@@ -503,59 +508,59 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
         }
         refreshAfterChange();
       },'draft');}}>
-        {!bridge&&<label>社区分享包<input type="file" required accept=".gz" onChange={e=>{const next=e.target.files?.[0],ticket=++uploadFileEpoch.current;setFile(null);setMetadata(null);if(next)void readPreview(next).then(v=>{if(ticket!==uploadFileEpoch.current)return;setFile(next);setMetadata(v);if(!title)setTitle(v.levels.length===1?v.levels[0]?.title??v.title:v.title);}).catch(err=>{if(ticket===uploadFileEpoch.current)setError(errorText(err));});}}/></label>}
-        {currentManifest&&<div className="hub-preview-note"><b>{label(currentManifest.scope)} · {currentManifest.levels.length} 关</b><span>Build {currentManifest.sourceBuild} · {size(draft?.size??file?.size??0)}</span><span>{currentManifest.levels.slice(0,8).map(l=>l.title).join('、')}{currentManifest.levels.length>8?' …':''}</span></div>}
-        <label>作品名称<input required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>简介<textarea maxLength={800} value={description} onChange={e=>setDescription(e.target.value)}/></label>
+        {!bridge&&<label>{uiText("社区分享包")}<input type="file" required accept=".gz" onChange={e=>{const next=e.target.files?.[0],ticket=++uploadFileEpoch.current;setFile(null);setMetadata(null);if(next)void readPreview(next).then(v=>{if(ticket!==uploadFileEpoch.current)return;setFile(next);setMetadata(v);if(!title)setTitle(v.levels.length===1?v.levels[0]?.title??v.title:v.title);}).catch(err=>{if(ticket===uploadFileEpoch.current)setError(errorText(err));});}}/></label>}
+        {currentManifest&&<div className="hub-preview-note"><b>{label(currentManifest.scope)} · {currentManifest.levels.length}{uiText(" 关")}</b><span>Build {currentManifest.sourceBuild} · {size(draft?.size??file?.size??0)}</span><span>{currentManifest.levels.slice(0,8).map(l=>l.title).join('、')}{currentManifest.levels.length>8?' …':''}</span></div>}
+        <label>{uiText("作品名称")}<input required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>{uiText("简介")}<textarea maxLength={800} value={description} onChange={e=>setDescription(e.target.value)}/></label>
         <TagEditor value={tagInput} onChange={setTagInput}/>
-        <label>作品版本<input required maxLength={40} value={version} onChange={e=>setVersion(e.target.value)}/></label>
-        {draft&&<fieldset className="hub-image-choice"><legend>生成并选择预览</legend>
-          <div className="hub-actions"><select aria-label="要生成的预览" value={previewLevel} onChange={e=>setPreviewLevel(e.target.value)}><option value="world">作品封面</option>{draft.manifest.levels.map(level=><option key={level.id} value={level.id}>{level.title}</option>)}</select><button type="button" className="hub-button" disabled={draftBusy} onClick={()=>void run(generateImage,'draft')}>生成预览</button></div>
-          <label className="hub-image-enabled"><input type="checkbox" checked={images} onChange={e=>setImages(e.target.checked)}/>公开选中的图片</label>
+        <label>{uiText("作品版本")}<input required maxLength={40} value={version} onChange={e=>setVersion(e.target.value)}/></label>
+        {draft&&<fieldset className="hub-image-choice"><legend>{uiText("生成并选择预览")}</legend>
+          <div className="hub-actions"><select aria-label={uiText("要生成的预览")} value={previewLevel} onChange={e=>setPreviewLevel(e.target.value)}><option value="world">{uiText("作品封面")}</option>{draft.manifest.levels.map(level=><option key={level.id} value={level.id}>{level.title}</option>)}</select><button type="button" className="hub-button" disabled={draftBusy} onClick={()=>void run(generateImage,'draft')}>{uiText("生成预览")}</button></div>
+          <label className="hub-image-enabled"><input type="checkbox" checked={images} onChange={e=>setImages(e.target.checked)}/>{uiText("公开选中的图片")}</label>
           {Object.keys(draftImages).length>0&&<div className="hub-image-tray">{Object.entries(draftImages).filter(([id])=>id==='world'||draft.manifest.scope==='level'||Object.hasOwn(generated,id)).map(([id,src])=><label key={id} className="hub-preview-choice">
             <Cover src={src}/>
-            <span className="hub-preview-toggle"><input type="checkbox" aria-label={id==='world'?'选择作品封面':'选择 '+draft.manifest.levels.find(l=>l.id===id)?.title} checked={selectedImages.includes(id)} disabled={!images||draftBusy} onChange={e=>selectImage(id,e.target.checked)}/><span>{id==='world'?'作品封面':draft.manifest.levels.find(l=>l.id===id)?.title}</span></span>
+            <span className="hub-preview-toggle"><input type="checkbox" aria-label={id==='world'?uiText("选择作品封面"):uiText("选择 {0}", draft.manifest.levels.find(l=>l.id===id)?.title)} checked={selectedImages.includes(id)} disabled={!images||draftBusy} onChange={e=>selectImage(id,e.target.checked)}/><span>{id==='world'?uiText("作品封面"):draft.manifest.levels.find(l=>l.id===id)?.title}</span></span>
           </label>)}</div>}
         </fieldset>}
-        <label>{bridge?'自定义封面（可选，默认使用场景缩略图）':'封面（可选）'}<input name="cover" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setImagePreview(e.target.files?.[0]?URL.createObjectURL(e.target.files[0]):'')}/>{imagePreview&&<Cover src={imagePreview} alt="即将公开的封面"/>}</label>
+        <label>{bridge?uiText("自定义封面（可选，默认使用场景缩略图）"):uiText("封面（可选）")}<input name="cover" type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setImagePreview(e.target.files?.[0]?URL.createObjectURL(e.target.files[0]):'')}/>{imagePreview&&<Cover src={imagePreview} alt="即将公开的封面"/>}</label>
         {previewProgress&&<p className="hub-message" role="status">{previewProgress}</p>}
         {actionError}
-        {reviewPublication&&!vpnHint(error)&&<p className="hub-message" role="status">重新发布前，请先查看「我的发布」确认作品状态。</p>}
-        <div className="hub-actions"><button className="hub-primary" disabled={draftBusy||!currentManifest}>{bridge&&!username?'登录后发布':'确认发布'}</button>{bridge&&draft&&<button type="button" className="hub-button" disabled={draftBusy} onClick={()=>void run(async()=>{if(await bridge.shareSave(draft.id))setNotice({text:'分享包已保存。'});},'draft')}>保存分享包</button>}</div>
+        {reviewPublication&&!vpnHint(error)&&<p className="hub-message" role="status">{uiText("重新发布前，请先查看「我的发布」确认作品状态。")}</p>}
+        <div className="hub-actions"><button className="hub-primary" disabled={draftBusy||!currentManifest}>{bridge&&!username?uiText("登录后发布"):uiText("确认发布")}</button>{bridge&&draft&&<button type="button" className="hub-button" disabled={draftBusy} onClick={()=>void run(async()=>{if(await bridge.shareSave(draft.id))setNotice({text:'分享包已保存。'});},'draft')}>{uiText("保存分享包")}</button>}</div>
       </form>
     </section>}
     {playback}
     {activePreview()}
-    {workId&&<><div className="hub-actions"><button className="hub-button" onClick={()=>mine?show(''):selectDirectory(activeDirectory)}>{mine?'‹ 返回我的发布':'‹ 返回作品列表'}</button>{directoryTabs}</div>{work?.id===workId?<article className="hub-work hub-card">
+    {workId&&<><div className="hub-actions"><button className="hub-button" onClick={()=>mine?show(''):selectDirectory(activeDirectory)}>{mine?uiText("‹ 返回我的发布"):uiText("‹ 返回作品列表")}</button>{directoryTabs}</div>{work?.id===workId?<article className="hub-work hub-card">
       <div className="hub-detail-intro">{thumbnail(work,undefined,'hub-detail-cover')}
-      <div className="hub-detail-copy"><h2>{work.title}</h2><p className="hub-muted">{work.localSample?'本机样本 · Steam 原版目录':work.author+' · '+date(work.created)+' 发布 · 版本 '+work.version}</p>
-      <p className="hub-description">{work.description||'作者未填写简介。'}</p>
+      <div className="hub-detail-copy"><h2>{work.title}</h2><p className="hub-muted">{work.localSample?uiText("本机样本 · Steam 原版目录"):uiText("{0} · {1} 发布 · 版本 {2}", work.author, date(work.created), work.version)}</p>
+      <p className="hub-description">{work.description||uiText("作者未填写简介。")}</p>
       {tagsFor(work)}
-      <p className="hub-muted">{label(work.manifest.scope)} · {work.manifest.levels.length} 关 · 游戏 Build {work.manifest.sourceBuild}{!work.localSample&&(' · 编辑器 '+work.manifest.editorVersion+' · '+size(work.size))}</p>
-      {!work.localSample&&<div className="hub-actions">{previewAction(work)}{downloadAction(work)}{work.owner&&<>{bridge&&<button className="hub-icon" title="修改作品信息" aria-label="修改作品信息" onClick={()=>{setError('');setEditingTags(work.tags?.join('，')??'');setEditingInfo(true);}}><Icon name="rename"/></button>}<button className="hub-icon" title="发布新版本" aria-label="发布新版本" disabled={draftBusy||Boolean(draft)} onClick={()=>startPublish(work)}><Icon name="export"/></button><button className="hub-icon hub-remove" title="下架" aria-label="下架" disabled={busy} onClick={()=>{if(confirm('下架此作品？'))void run(async()=>{await request(workUrl(work.id),'DELETE');if(currentView.current.visible&&currentView.current.route===route)show('');setNotice({text:'作品已下架。'});refreshAfterChange();});}}><Icon name="trash"/></button></>}{!work.owner&&<button className="hub-icon" title="举报" aria-label="举报" onClick={()=>setReport(v=>!v)}><Icon name="warning"/></button>}</div>}</div></div>
-      {visible&&work.owner&&editingInfo&&<HubModal title="修改作品信息" onClose={()=>setEditingInfo(false)}>
+      <p className="hub-muted">{label(work.manifest.scope)} · {work.manifest.levels.length}{uiText(" 关 · 游戏 Build ")}{work.manifest.sourceBuild}{!work.localSample&&(uiText(" · 编辑器 {0} · {1}", work.manifest.editorVersion, size(work.size)))}</p>
+      {!work.localSample&&<div className="hub-actions">{previewAction(work)}{downloadAction(work)}{work.owner&&<>{bridge&&<button className="hub-icon" title={uiText("修改作品信息")} aria-label={uiText("修改作品信息")} onClick={()=>{setError('');setEditingTags(work.tags?.join('，')??'');setEditingInfo(true);}}><Icon name="rename"/></button>}<button className="hub-icon" title={uiText("发布新版本")} aria-label={uiText("发布新版本")} disabled={draftBusy||Boolean(draft)} onClick={()=>startPublish(work)}><Icon name="export"/></button><button className="hub-icon hub-remove" title={uiText("下架")} aria-label={uiText("下架")} disabled={busy} onClick={()=>{if(confirm(uiText("下架此作品？")))void run(async()=>{await request(workUrl(work.id),'DELETE');if(currentView.current.visible&&currentView.current.route===route)show('');setNotice({text:'作品已下架。'});refreshAfterChange();});}}><Icon name="trash"/></button></>}{!work.owner&&<button className="hub-icon" title={uiText("举报")} aria-label={uiText("举报")} onClick={()=>setReport(v=>!v)}><Icon name="warning"/></button>}</div>}</div></div>
+      {visible&&work.owner&&editingInfo&&<HubModal title={uiText("修改作品信息")} onClose={()=>setEditingInfo(false)}>
         <form className="hub-manage-form" onSubmit={event=>{
           event.preventDefault();const data=Object.fromEntries(new FormData(event.currentTarget));
           void run(async()=>{await request(workUrl(work.id),'PATCH',{title:data.title,description:data.description,tags:parseTags(String(data.tags??''))});if(currentView.current.route===route)setEditingInfo(false);setNotice({text:'作品信息已更新。'});refreshAfterChange();});
         }}>
-          <label>作品名称<input name="title" autoFocus required maxLength={100} defaultValue={work.title}/></label>
-          <label>简介<textarea name="description" maxLength={800} defaultValue={work.description}/></label>
+          <label>{uiText("作品名称")}<input name="title" autoFocus required maxLength={100} defaultValue={work.title}/></label>
+          <label>{uiText("简介")}<textarea name="description" maxLength={800} defaultValue={work.description}/></label>
           <TagEditor value={editingTags} onChange={setEditingTags}/>
-          {error&&<p className="hub-message hub-error" role="alert">{error}</p>}
-          <div className="hub-actions"><button type="button" className="hub-button" onClick={()=>setEditingInfo(false)}>关闭</button><button className="hub-primary" disabled={busy}>保存修改</button></div>
+          {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
+          <div className="hub-actions"><button type="button" className="hub-button" onClick={()=>setEditingInfo(false)}>{uiText("关闭")}</button><button className="hub-primary" disabled={busy}>{uiText("保存修改")}</button></div>
         </form>
       </HubModal>}
-      {bridge&&work.owner&&work.manifest.scope==='project'&&work.manifest.levels.length>work.previews.length&&<small className="hub-muted">展开关卡组后补传这一组缺少的缩略图。</small>}
+      {bridge&&work.owner&&work.manifest.scope==='project'&&work.manifest.levels.length>work.previews.length&&<small className="hub-muted">{uiText("展开关卡组后补传这一组缺少的缩略图。")}</small>}
       {work.owner&&<form className="hub-form" onSubmit={e=>{e.preventDefault();const image=new FormData(e.currentTarget).get('image');if(image instanceof File&&image.size)void run(async()=>{await upload(image,work.id,replacement,work.version,work.fullImagePreview===true);changeImages(n=>n+1);refreshAfterChange();setNotice({text:'预览图已更新。'});});}}>
-        <label>补传或更换预览<select value={replacement} onChange={e=>setReplacement(e.target.value)}><option value="world">作品封面</option>{work.manifest.levels.map(level=><option key={level.id} value={level.id}>{level.title}</option>)}</select></label>
-        <label>图片文件<input name="image" type="file" accept="image/png,image/jpeg,image/webp" required/></label><button className="hub-button" disabled={busy}>上传预览</button></form>}
-      {report&&<form className="hub-form" onSubmit={e=>{e.preventDefault();const reason=new FormData(e.currentTarget).get('reason');void run(async()=>{await request(workUrl(work.id)+'/report','POST',{reason});if(currentView.current.route===route)setReport(false);setNotice({text:'举报已提交。'});});}}><label>举报理由<textarea name="reason" required maxLength={500}/></label><button className="hub-button" disabled={busy}>提交举报</button></form>}
-      {work.manifest.scope!=='level'&&<section><h3>分组和关卡</h3>{directory(work)}</section>}
-    </article>:!connectionError&&<p className="hub-message">正在加载作品…</p>}</>}
+        <label>{uiText("补传或更换预览")}<select value={replacement} onChange={e=>setReplacement(e.target.value)}><option value="world">{uiText("作品封面")}</option>{work.manifest.levels.map(level=><option key={level.id} value={level.id}>{level.title}</option>)}</select></label>
+        <label>{uiText("图片文件")}<input name="image" type="file" accept="image/png,image/jpeg,image/webp" required/></label><button className="hub-button" disabled={busy}>{uiText("上传预览")}</button></form>}
+      {report&&<form className="hub-form" onSubmit={e=>{e.preventDefault();const reason=new FormData(e.currentTarget).get('reason');void run(async()=>{await request(workUrl(work.id)+'/report','POST',{reason});if(currentView.current.route===route)setReport(false);setNotice({text:'举报已提交。'});});}}><label>{uiText("举报理由")}<textarea name="reason" required maxLength={500}/></label><button className="hub-button" disabled={busy}>{uiText("提交举报")}</button></form>}
+      {work.manifest.scope!=='level'&&<section><h3>{uiText("分组和关卡")}</h3>{directory(work)}</section>}
+    </article>:!connectionError&&<p className="hub-message">{uiText("正在加载作品…")}</p>}</>}
     {!workId&&<><div className="hub-filters">
       {directoryTabs}
-      <label className="hub-search"><Icon name="search"/><input aria-label="搜索社区作品" placeholder={mine?'搜索自己的作品':type==='projects'?'搜索工程、关卡、作者或标签':'搜索关卡、作者或标签'} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>
-      <label className="hub-sort"><Icon name="clock"/><select aria-label="按时间排序" value={sort} onChange={e=>{setSort(e.target.value as CommunitySort);setPage(0);setExpanded({});}}><option value="newest">最新发布</option><option value="oldest">最早发布</option><option value="updated">最近更新</option></select></label>
-      {tag&&<button className="hub-button" title="清除标签筛选" aria-label={'清除标签筛选 '+tag} onClick={()=>{setTag('');setPage(0);}}>{tag}<Icon name="close" size={14}/></button>}</div>
+      <label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索社区作品")} placeholder={mine?uiText("搜索自己的作品"):type==='projects'?uiText("搜索工程、关卡、作者或标签"):uiText("搜索关卡、作者或标签")} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>
+      <label className="hub-sort"><Icon name="clock"/><select aria-label={uiText("按时间排序")} value={sort} onChange={e=>{setSort(e.target.value as CommunitySort);setPage(0);setExpanded({});}}><option value="newest">{uiText("最新发布")}</option><option value="oldest">{uiText("最早发布")}</option><option value="updated">{uiText("最近更新")}</option></select></label>
+      {tag&&<button className="hub-button" title={uiText("清除标签筛选")} aria-label={uiText("清除标签筛选 {0}", tag)} onClick={()=>{setTag('');setPage(0);}}>{tag}<Icon name="close" size={14}/></button>}</div>
       <div className="hub-projects">{works.map(item=>{
         const match=matchDirectory(item.manifest.levels,item.manifest.groups,query,[item.title,item.manifest.title,item.author,item.description,...item.tags??[]]);
         const grouped=item.manifest.scope!=='level';
@@ -570,19 +575,19 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
                 setOpenGroups(old=>({...old,[item.id]:[]}));
               }
               setExpanded(old=>({...old,[item.id]:!open}));
-            }}><span className="hub-project-text"><strong>{item.title}</strong><small>{item.author} · {label(item.manifest.scope)}{grouped&&` · ${item.manifest.levels.length} 关`} · {date(sort==='updated'?item.updated:item.created)}{query&&!match.rootMatch&&' · '+match.count+' 个匹配'}</small></span>{grouped&&<Icon name={open?'down':'chevron'} size={16}/>}</button>
+            }}><span className="hub-project-text"><strong>{item.title}</strong><small>{item.author} · {label(item.manifest.scope)}{grouped&&uiText(" · {0} 关", item.manifest.levels.length)} · {date(sort==='updated'?item.updated:item.created)}{query&&!match.rootMatch&&uiText(" · {0} 个匹配", match.count)}</small></span>{grouped&&<Icon name={open?'down':'chevron'} size={16}/>}</button>
             {tagsFor(item)}
           </div>
           <div className="hub-actions hub-community-row-actions">
             {!grouped&&previewAction(item)}{!grouped&&downloadAction(item)}{playAction(item)}
-            <button className="hub-icon" title={mine?'管理作品':'查看详情'} aria-label={mine?'管理作品':'查看详情'} onClick={()=>show(item.id)}><Icon name={mine?'settings':'chevron'}/></button>
+            <button className="hub-icon" title={mine?uiText("管理作品"):uiText("查看详情")} aria-label={mine?uiText("管理作品"):uiText("查看详情")} onClick={()=>show(item.id)}><Icon name={mine?'settings':'chevron'}/></button>
           </div></div>
           {open&&<div className="hub-levels">{directory(item,true)}</div>}
         </article>;
       })}</div>
-      {loaded&&!works.length&&<div className="hub-empty"><Icon name={type==='library'?'cube':'world'} size={28}/><h2>{query||tag?'找不到匹配的作品':mine?(type==='projects'?'你还没有发布工程':'你还没有发布单关'):type==='projects'?'暂无社区工程':'暂无单关'}</h2>{(query||tag)&&<button className="hub-button" onClick={()=>{setQuery('');setTag('');setPage(0);}}>清除筛选</button>}</div>}
-      {mine&&!username?<p className="hub-message">登录后即可查看和管理自己发布的作品。</p>:!loaded&&!connectionError&&<p className="hub-message" role="status">正在读取作品…</p>}
-      {(page>0||more)&&<div className="hub-actions hub-pagination"><button className="hub-button" disabled={!page} onClick={()=>setPage(n=>n-1)}>上一页</button><span>{page+1}</span><button className="hub-button" disabled={!more} onClick={()=>setPage(n=>n+1)}>下一页</button></div>}
+      {loaded&&!works.length&&<div className="hub-empty"><Icon name={type==='library'?'cube':'world'} size={28}/><h2>{query||tag?uiText("找不到匹配的作品"):mine?(type==='projects'?uiText("你还没有发布工程"):uiText("你还没有发布单关")):type==='projects'?uiText("暂无社区工程"):uiText("暂无单关")}</h2>{(query||tag)&&<button className="hub-button" onClick={()=>{setQuery('');setTag('');setPage(0);}}>{uiText("清除筛选")}</button>}</div>}
+      {mine&&!username?<p className="hub-message">{uiText("登录后即可查看和管理自己发布的作品。")}</p>:!loaded&&!connectionError&&<p className="hub-message" role="status">{uiText("正在读取作品…")}</p>}
+      {(page>0||more)&&<div className="hub-actions hub-pagination"><button className="hub-button" disabled={!page} onClick={()=>setPage(n=>n-1)}>{uiText("上一页")}</button><span>{page+1}</span><button className="hub-button" disabled={!more} onClick={()=>setPage(n=>n+1)}>{uiText("下一页")}</button></div>}
     </>}
     </section>
   </>;

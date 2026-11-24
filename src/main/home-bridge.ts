@@ -222,7 +222,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     }
     return library.levels(key);
   });
-  handle('addDirectory',async host=>{const choice=await dialog.showOpenDialog(host.window,{title:'添加工程目录',properties:['openDirectory']});if(choice.canceled)return false;await library.addRoot(choice.filePaths[0]);return true;});
+  handle('addDirectory',async host=>{const choice=await dialog.showOpenDialog(host.window,{title:windows.text('添加工程目录'),properties:['openDirectory']});if(choice.canceled)return false;await library.addRoot(choice.filePaths[0]);return true;});
   handle('open',(host,key,level)=>windows.openPath(host,library.file(key),level));
   function closedFile(key:string){
     const file=library.file(key);
@@ -249,7 +249,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     return shell.openExternal(url.toString());
   });
   handle('importFile',async host=>{
-    const choice=await dialog.showOpenDialog(host.window,{title:'导入关卡或社区分享包',filters:[{name:'关卡与分享包',extensions:['json','gz']}],properties:['openFile']});
+    const choice=await dialog.showOpenDialog(host.window,{title:windows.text('导入关卡或社区分享包'),filters:[{name:windows.text('关卡与分享包'),extensions:['json','gz']}],properties:['openFile']});
     if(choice.canceled)return null;
     const file=choice.filePaths[0];
     if(file.toLowerCase().endsWith(shareExtension)){
@@ -310,7 +310,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   handle('saveImage',async(host,image:string,title='关卡预览')=>{
     const bytes=imageBytes(image,fullImageLimit);
     const name=typeof title==='string'?title.replace(/[^\p{L}\p{N} _.-]/gu,'_').slice(0,80):'关卡预览';
-    const choice=await dialog.showSaveDialog(host.window,{title:'保存预览图片',defaultPath:(name||'关卡预览')+'.webp',filters:[{name:'WebP 图片',extensions:['webp']}]});
+    const choice=await dialog.showSaveDialog(host.window,{title:windows.text('保存预览图片'),defaultPath:(name||'关卡预览')+'.webp',filters:[{name:windows.text('WebP 图片'),extensions:['webp']}]});
     if(choice.canceled||!choice.filePath)return false;
     await atomicWrite(choice.filePath,bytes);
     return true;
@@ -333,7 +333,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   handle('downloadSave',async(host,key)=>{
     const item=(await downloads.list()).find(row=>row.key===key);
     if(!item)throw Error('下载记录不存在');
-    const choice=await dialog.showSaveDialog(host.window,{title:'另存关卡分享包',defaultPath:item.name.replace(/[<>:"/\\|?*]/g,'_')+shareExtension,filters:[{name:'关卡分享包',extensions:['gz']}]});
+    const choice=await dialog.showSaveDialog(host.window,{title:windows.text('另存关卡分享包'),defaultPath:item.name.replace(/[<>:"/\\|?*]/g,'_')+shareExtension,filters:[{name:windows.text('关卡分享包'),extensions:['gz']}]});
     if(choice.canceled||!choice.filePath)return null;
     const file=choice.filePath.toLowerCase().endsWith(shareExtension)?choice.filePath:choice.filePath.replace(/\.gz$/i,'')+shareExtension;
     await fs.writeFile(file,await downloads.bytes(key),{flag:'wx'});
@@ -342,7 +342,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   handle('renameLibraryItem',(_host,key,title)=>downloads.rename(key,title));
   handle('removeLibraryItem',(_host,key)=>downloads.remove(key,file=>shell.trashItem(file)));
   handle('libraryAddFile',async host=>{
-    const choice=await dialog.showOpenDialog(host.window,{title:'添加到本机关卡库',filters:[{name:'关卡文件',extensions:['json','gz']}],properties:['openFile']});
+    const choice=await dialog.showOpenDialog(host.window,{title:windows.text('添加到本机关卡库'),filters:[{name:windows.text('关卡文件'),extensions:['json','gz']}],properties:['openFile']});
     if(choice.canceled||!choice.filePaths[0])return null;
     return downloads.saveLocal(await fileForLibrary(choice.filePaths[0],editorVersion));
   });
@@ -572,7 +572,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   handle('shareSave',async(host,id?:string)=>{
     const draft=shareDraft(host,id);
     const title=draft.manifest.levels.length===1?draft.manifest.levels[0].title:draft.manifest.title;
-    const choice=await dialog.showSaveDialog(host.window,{title:'保存社区分享包',defaultPath:title.replace(/[<>:"/\\|?*]/g,'_')+shareExtension,filters:[{name:'沉星之序社区分享包',extensions:['gz']}]});
+    const choice=await dialog.showSaveDialog(host.window,{title:windows.text('保存社区分享包'),defaultPath:title.replace(/[<>:"/\\|?*]/g,'_')+shareExtension,filters:[{name:windows.text('沉星之序社区分享包'),extensions:['gz']}]});
     if(choice.canceled||!choice.filePath)return null;
     const file=choice.filePath.toLowerCase().endsWith(shareExtension)?choice.filePath:choice.filePath.replace(/\.gz$/i,'')+shareExtension;
     await fs.writeFile(file,draft.bytes,{flag:'wx'});
@@ -631,7 +631,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   });
   ipcMain.handle('home:importPick',async event=>{
     const tab=editor(event);
-    const choice=await dialog.showOpenDialog(tab.owner.window,{title:'导入单关或关卡组',filters:[{name:'关卡文件',extensions:['json','gz']}],properties:['openFile']});
+    const choice=await dialog.showOpenDialog(tab.owner.window,{title:windows.text('导入单关或关卡组'),filters:[{name:windows.text('关卡文件'),extensions:['json','gz']}],properties:['openFile']});
     if(choice.canceled||!choice.filePaths[0])return null;
     const file=choice.filePaths[0],source=await fileImport(file),key=randomUUID();
     if(!picked.has(event.sender.id))event.sender.once('destroyed',()=>picked.delete(event.sender.id));

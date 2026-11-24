@@ -2,6 +2,17 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { EditorApi } from '../shared';
 import type {ProjectTabsApi,ProjectTabState} from '../project-tabs';
 import type {HomeApi} from '../home-types';
+import type {EditorLanguage,EditorLanguageApi} from '../language';
+const language:EditorLanguageApi={
+  get:()=>ipcRenderer.invoke('editor-language:get'),
+  set:value=>ipcRenderer.invoke('editor-language:set',value),
+  onChange:listener=>{
+    const receive=(_event:unknown,value:EditorLanguage)=>listener(value);
+    ipcRenderer.on('editor-language:change',receive);
+    return()=>{ipcRenderer.removeListener('editor-language:change',receive);};
+  }
+};
+contextBridge.exposeInMainWorld('editorLanguage',language);
 const invoke=(method:string,...args:unknown[])=>ipcRenderer.invoke(`editor:${method}`,...args);
 const api:EditorApi={
 profileAsset:request=>invoke('profileAsset',request),savePerformanceReport:json=>invoke('savePerformanceReport',json),

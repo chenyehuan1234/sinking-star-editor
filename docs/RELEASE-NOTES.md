@@ -1,3 +1,19 @@
+# v0.12.5 · 编辑器中英文切换
+
+## 中文
+
+- 桌面编辑器顶部右侧新增语言选择。简体中文与 English 即时切换，已打开的工作台同步更新，重启后记住上次选择。
+- 接入英文词库，覆盖工作台、素材与属性、桌面社区、快捷键和内置指南。英文界面可用英文搜索指南与命令。
+- 修复切换到 English 后，首页侧栏与关卡库筛选仍显示中文的问题。首页「新建工程」「新建单关」、顶部加号菜单与新建项目的默认标题现使用所选语言。
+- 已实测首页和已打开关卡同步切换、素材名称、英文指南搜索、重启恢复及两个新建入口。有 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。程序未签名。
+
+## English
+
+- Switch between Simplified Chinese and English from the top-right of the desktop editor. Open workspaces update immediately, and the editor remembers your choice after restarting.
+- The English dictionary covers workspace controls, assets and properties, the desktop community, shortcuts, and the built-in guide. Search the guide and commands in English.
+- Fixed untranslated home navigation and Level Library filters. The New Project and New Single Level buttons, the top-bar plus menu, and the default titles of newly created projects now follow the selected language.
+- Verified live switching, asset labels, English guide search, restart persistence, and both creation flows in the desktop editor. The Windows x64 installer, portable ZIP, and SHA-256 checksums are available below. The executable is unsigned.
+
 # v0.12.4 · 列表试玩与按组补图
 
 - 桌面社区单关列表直接提供下载、3D 预览和临时试玩。工程列表也可以直接临时试玩。

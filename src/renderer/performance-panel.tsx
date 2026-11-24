@@ -1,3 +1,4 @@
+import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useReducer,useState} from 'react';
 import {Modal} from './studio-ui';
 import {performanceCapture,summarizePerformance,type Phase} from './performance-capture';
@@ -25,12 +26,14 @@ function useCaptureState(){
 }
 
 export function PerformanceStatus({onReport}:{onReport:()=>void}){
+ useEditorLanguage();
   const capture=useCaptureState();
-  if(capture.active)return <button type="button" className="s-perf-status active" onClick={()=>{capture.stop();onReport();}}>停止性能记录</button>;
-  return capture.report?<button type="button" className="s-perf-status" onClick={onReport}>性能报告</button>:null;
+  if(capture.active)return <button type="button" className="s-perf-status active" onClick={()=>{capture.stop();onReport();}}>{uiText("停止性能记录")}</button>;
+  return capture.report?<button type="button" className="s-perf-status" onClick={onReport}>{uiText("性能报告")}</button>:null;
 }
 
 export function PerformancePanel({onClose}:{onClose:()=>void}){
+ useEditorLanguage();
   const capture=useCaptureState(),report=capture.report;
   const [notice,setNotice]=useState('');
   const rows=report?summarizePerformance(report.samples):[];
@@ -41,25 +44,25 @@ export function PerformancePanel({onClose}:{onClose:()=>void}){
     catch{setNotice('保存失败，请选择可写入的位置');}
   }
 
-  return <Modal title="性能诊断" className="s-perf-panel" onClose={onClose}>
+  return <Modal title={uiText("性能诊断")} className="s-perf-panel" onClose={onClose}>
     <div className="s-perf-body">
-      <p>记录最多 30 秒。开始后照常选择、拖动和放置，再从状态栏查看结果。</p>
+      <p>{uiText("记录最多 30 秒。开始后照常选择、拖动和放置，再从状态栏查看结果。")}</p>
       {report&&<>
-        <p>{station(report.durationMs/1000)} 秒 · {report.samples.length} 个样本{report.dropped>0&&' · 超出上限 '+report.dropped+' 项'}</p>
-        {rows.length>0?<table><thead><tr><th scope="col">操作／阶段</th><th scope="col">样本</th><th scope="col">中位数</th><th scope="col">P95</th><th scope="col">最慢</th></tr></thead>
+        <p>{station(report.durationMs/1000)}{uiText(" 秒 · ")}{report.samples.length}{uiText(" 个样本")}{report.dropped>0&&uiText(" · 超出上限 {0} 项", report.dropped)}</p>
+        {rows.length>0?<table><thead><tr><th scope="col">{uiText("操作／阶段")}</th><th scope="col">{uiText("样本")}</th><th scope="col">{uiText("中位数")}</th><th scope="col">P95</th><th scope="col">{uiText("最慢")}</th></tr></thead>
           <tbody>{rows.map(row=>{
             const suffix=row.key.split(' / ').slice(1).map(n=>detailNames[n]).join(' · ');
             const counted=['drag.input','drag.paint','drag.commit','preview.full','preview.delta','asset.reuse'].includes(row.phase);
-            return <tr key={row.key}><th scope="row">{names[row.phase]}{suffix&&<small>{suffix}</small>}</th><td>{row.count}{counted&&<small>共 {row.totalCount} 次</small>}</td><td>{counted?'—':station(row.median)}</td><td>{counted?'—':station(row.p95)}</td><td>{counted?'—':station(row.max)}</td></tr>;
-          })}</tbody></table>:<p>这段时间没有采到编辑操作，可开始新记录。</p>}
-        {rows.length>0&&<p className="s-muted">耗时单位为毫秒。选择阶段从同一次输入计时，不能相加。渲染值为 CPU 调用耗时。</p>}
+            return <tr key={row.key}><th scope="row">{names[row.phase]}{suffix&&<small>{suffix}</small>}</th><td>{row.count}{counted&&<small>{uiText("共 ")}{row.totalCount}{uiText(" 次")}</small>}</td><td>{counted?'—':station(row.median)}</td><td>{counted?'—':station(row.p95)}</td><td>{counted?'—':station(row.max)}</td></tr>;
+          })}</tbody></table>:<p>{uiText("这段时间没有采到编辑操作，可开始新记录。")}</p>}
+        {rows.length>0&&<p className="s-muted">{uiText("耗时单位为毫秒。选择阶段从同一次输入计时，不能相加。渲染值为 CPU 调用耗时。")}</p>}
       </>}
     </div>
     <footer className="s-perf-actions">
-      <button type="button" onClick={()=>{if(capture.active)capture.stop();else{capture.start();onClose();}}}>{capture.active?'停止记录':'开始记录'}</button>
-      {report&&window.editor.savePerformanceReport&&<button type="button" onClick={()=>void save()}>导出 JSON</button>}
-      {report&&<button type="button" onClick={()=>{capture.clear();setNotice('');}}>清除报告</button>}
-      <small role="status">{notice}</small>
+      <button type="button" onClick={()=>{if(capture.active)capture.stop();else{capture.start();onClose();}}}>{capture.active?uiText("停止记录"):uiText("开始记录")}</button>
+      {report&&window.editor.savePerformanceReport&&<button type="button" onClick={()=>void save()}>{uiText("导出 JSON")}</button>}
+      {report&&<button type="button" onClick={()=>{capture.clear();setNotice('');}}>{uiText("清除报告")}</button>}
+      <small role="status">{uiMessage(notice)}</small>
     </footer>
   </Modal>;
 }

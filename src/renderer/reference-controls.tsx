@@ -1,3 +1,4 @@
+import {uiText, useEditorLanguage} from './language';
 import React,{useState} from 'react';
 import {freezerConditions,freezerTargetTypes,isFreezerCondition,nativeValue,type AssociationTarget} from '../association';
 import type {ObjectField} from '../catalog-types';
@@ -30,7 +31,7 @@ export function ReferenceField({field,entities,level,controls,label,advanced=fal
  const items=controls.targets.filter(target=>(!types||types.includes(target.type??''))&&!ids.some(id=>'entity:'+id===target.key));
  const existing=controls.targets.find(t=>t.key===value);
  if(existing&&!items.includes(existing))items.unshift(existing);
- return <AssociationPicker label={label??field.label} items={items} value={value} missing={mixed?undefined:missingValues[0]} disabled={busy}
+ return <AssociationPicker label={label??uiText(field.label)} items={items} value={value} missing={mixed?undefined:missingValues[0]} disabled={busy}
   onChange={key=>controls.change(field.name,ids,key)} onLocate={controls.locate} onHover={controls.hover} onPick={()=>controls.pick(field.name,ids,advanced)}/>;
 }
 
@@ -46,6 +47,7 @@ export function FreezerReferences({entities,level,controls,fields,busy,onRule,re
  entities:EntityView[];level?:LevelView|null;controls:ReferenceControls;fields:ObjectField[];busy:boolean;
  onRule:(value:boolean)=>void;renderField:(field:ObjectField)=>React.ReactNode;
 }){
+ useEditorLanguage();
  const [advanced,setAdvanced]=useState(false);
  const modes=entities.map(e=>Boolean(nativeValue(e,'unlock_is_or_gate'))),mode=modes.every(v=>v===modes[0])?(modes[0]?'any':'all'):'mixed';
  const conditions=freezerConditions.flatMap((name,index)=>{
@@ -62,15 +64,15 @@ export function FreezerReferences({entities,level,controls,fields,busy,onRule,re
   return field?[<div className="s-freezer-field" key={name}>{renderField(field)}<small className="s-association-note">{freezerHelp[name]}</small></div>]:[];
  });
  return <details className="s-inspector-section" open>
-  <summary>解冻条件</summary>
-  <label className="s-field">满足方式<select aria-label="解冻条件满足方式" value={mode} onChange={e=>onRule(e.target.value==='any')}>
-   {mode==='mixed'&&<option value="mixed" disabled>不同值</option>}<option value="all">全部满足</option><option value="any">任一满足</option>
+  <summary>{uiText("解冻条件")}</summary>
+  <label className="s-field">{uiText("满足方式")}<select aria-label={uiText("解冻条件满足方式")} value={mode} onChange={e=>onRule(e.target.value==='any')}>
+   {mode==='mixed'&&<option value="mixed" disabled>{uiText("不同值")}</option>}<option value="all">{uiText("全部满足")}</option><option value="any">{uiText("任一满足")}</option>
   </select></label>
-  {conditions.filter(item=>item.filled||item===next).map(({field,index,filled})=><ReferenceField key={field.name} label={(filled?'':'添加')+'解冻条件 '+(index+1)} field={field} entities={entities} level={level} controls={controls} busy={busy} advanced={advanced}/>)}
-  {!controls.targets.some(t=>t.type==='Level_Entry')&&<p className="s-muted">按关卡通关解冻时，请先在大地图放置该关入口。</p>}
+  {conditions.filter(item=>item.filled||item===next).map(({field,index,filled})=><ReferenceField key={field.name} label={(filled?'':uiText("添加"))+uiText("解冻条件 ")+(index+1)} field={field} entities={entities} level={level} controls={controls} busy={busy} advanced={advanced}/>)}
+  {!controls.targets.some(t=>t.type==='Level_Entry')&&<p className="s-muted">{uiText("按关卡通关解冻时，请先在大地图放置该关入口。")}</p>}
   {render(['disappear_to_nothing','fast_unfreeze','hide_requirements'])}
-  <details onToggle={e=>setAdvanced(e.currentTarget.open)}><summary>原版高级条件</summary>
-   <p className="s-muted">展开后可选原生标记、牌子和剧情判定器。普通通关条件选择小关入口即可。</p>
+  <details onToggle={e=>setAdvanced(e.currentTarget.open)}><summary>{uiText("原版高级条件")}</summary>
+   <p className="s-muted">{uiText("展开后可选原生标记、牌子和剧情判定器。普通通关条件选择小关入口即可。")}</p>
    {render(['partial_solve_count',...(showJudge?['judge_unlock_level']:[])])}
   </details>
  </details>;
