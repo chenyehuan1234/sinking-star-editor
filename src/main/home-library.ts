@@ -12,6 +12,13 @@ export function homeTitle(title:string){
   if(typeof title!=='string'||!title.trim()||title.trim().length>100||/[\x00-\x1f]/.test(title))throw Error('名称须为 1–100 个可见字符');
   return title.trim();
 }
+export function titleFromFilename(file:string){
+  return path.basename(file).replace(/(?:\.sstar(?:-(?:native-)?world)?)?\.json$/i,'').trim().slice(0,100).replace(/[\uD800-\uDBFF]$/,'');
+}
+export function standaloneTitle(file:string,document:Extract<ShareDesign,{format:'sinking-star-project'}>){
+  return (typeof document.title==='string'&&document.title.trim())||titleFromFilename(file)||document.name;
+}
+
 export class HomeLibrary {
   private metadata?:Promise<Metadata>;
   private files = new Map<string,string>();
@@ -61,7 +68,7 @@ export class HomeLibrary {
     if(!stat.isFile()||stat.size>shareExpandedLimit)throw Error('工程大小无效');
     const document=JSON.parse(await fs.readFile(file,'utf8')) as ShareDesign;
     if(!document||!['sinking-star-project','sinking-star-world','sinking-star-native-world'].includes(document.format))throw Error('无法识别工程格式');
-    return document;
+    return document.format==='sinking-star-project'?{...document,title:standaloneTitle(file,document)}:document;
   }
   async inspect(key:string){
     const file=this.file(key),stat=await fs.stat(file),signature=`${stat.mtimeMs}:${stat.size}`;
@@ -82,7 +89,7 @@ export class HomeLibrary {
   async list(last?:string){
     const settings=await this.settings(),rows=new Map<string,HomeProject>();
     const recent=[...settings.recent,...(last?[last]:[])],discovered=new Set(recent);
-    for(const root of [path.join(this.workspace(),'projects'),...settings.roots]){
+    for(const root of [path.join(this.workspace(),'projects'),path.join(this.workspace(),'levels'),...settings.roots]){
       for(const entry of await fs.readdir(root,{withFileTypes:true}).catch(()=>[]))if(entry.isFile()&&supported.test(entry.name))discovered.add(path.join(root,entry.name));
     }
     for(const file of discovered){

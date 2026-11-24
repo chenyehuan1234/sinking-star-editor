@@ -224,6 +224,12 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   });
   handle('addDirectory',async host=>{const choice=await dialog.showOpenDialog(host.window,{title:windows.text('添加工程目录'),properties:['openDirectory']});if(choice.canceled)return false;await library.addRoot(choice.filePaths[0]);return true;});
   handle('open',(host,key,level)=>windows.openPath(host,library.file(key),level));
+  handle('revealItem',async(_host,key:string,source:ThumbnailSource)=>{
+    if(source!=='project'&&source!=='library')throw Error('关卡来源无效');
+    const file=source==='project'?library.file(key):await downloads.file(key);
+    await fs.access(file);
+    shell.showItemInFolder(file);
+  });
   function closedFile(key:string){
     const file=library.file(key);
     if(windows.isOpen(file))throw Error('请先关闭该工程的编辑标签');
@@ -258,6 +264,14 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     }
     await library.readFile(file);
     return (await library.inspect(await library.remember(file))).row;
+  });
+  handle('openLevelFile',async host=>{
+    const folder=path.join(service().workspace,'levels');
+    const choice=await dialog.showOpenDialog(host.window,{title:windows.text('打开单关'),defaultPath:folder,filters:[{name:windows.text('沉星之序单关'),extensions:['json']}],properties:['openFile']});
+    if(choice.canceled)return;
+    const file=choice.filePaths[0],document=await library.readFile(file);
+    if(document.format!=='sinking-star-project')throw Error('请选择可编辑的单关文件');
+    return windows.openPath(host,file);
   });
   handle('openImported',(host,key)=>windows.openPath(host,library.file(key)));
   handle('thumbnail',(_host,key,level,source:ThumbnailSource='project')=>source==='library'?downloads.thumbnail(key):library.thumbnail(key,level));
@@ -451,8 +465,9 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(choice.kind!=='library')throw Error('作品来源无效。');
     const bytes=await downloads.bytes(choice.key);
     const {manifest,design}=parseShare(bytes);
+    const item=await downloads.item(choice.key);
     if(choice.level&&!manifest.levels.some(row=>row.id===choice.level))throw Error('关卡已变化，请刷新关卡库。');
-    const bundle=choice.level&&manifest.scope!=='level'?shareLevel(design,manifest,choice.level):{bytes,manifest};
+    const bundle=design.format==='sinking-star-project'?encodeShare({...design,title:item.name},'level',editorVersion):choice.level&&manifest.scope!=='level'?shareLevel(design,manifest,choice.level):{bytes,manifest};
     const selected=bundle.manifest.primaryId??bundle.manifest.levels[0].id;
     const selectedDesign=bundle.bytes!==bytes&&bundle.manifest.scope==='level'?parseShare(bundle.bytes).design:design;
     const source=selectedDesign.format==='sinking-star-project'?singleWorld(selectedDesign,bundle.manifest.levels[0].title,selected):
@@ -629,6 +644,13 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const {bytes}=await service().prepareShare(project,level,editorVersion);
     return downloads.saveLocal(bytes,project.levels.find(row=>row.id===level)!.title);
   });
+  ipcMain.handle('home:standaloneLevels',async event=>{
+    editor(event);
+    const {projects,directories}=await library.directories(await recent());
+    return projects.filter(row=>row.singleLevel&&!row.missing).map(row=>({
+      choice:{kind:'standalone',key:row.key},title:row.name,levels:directories[row.key].levels,primary:row.cover,
+    }));
+  });
   ipcMain.handle('home:importPick',async event=>{
     const tab=editor(event);
     const choice=await dialog.showOpenDialog(tab.owner.window,{title:windows.text('导入单关或关卡组'),filters:[{name:windows.text('关卡文件'),extensions:['json','gz']}],properties:['openFile']});
@@ -646,7 +668,13 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       const item=(await downloads.list()).find(row=>row.key===choice.key);
       if(!item)throw Error('下载记录不存在，请重新下载');
       payload=shareImport(await downloads.bytes(item.key),item.level);
-    }else if(choice.kind==='file'&&current?.key===choice.key)payload=await fileImport(current.file);
+      if(item.manifest.scope==='level'){
+        payload.title=item.name;
+        payload.levels[0]={...payload.levels[0],title:item.name};
+        payload.directory[0]={...payload.directory[0],title:item.name};
+      }
+    }else if(choice.kind==='standalone')payload=await fileImport(library.file(choice.key));
+    else if(choice.kind==='file'&&current?.key===choice.key)payload=await fileImport(current.file);
     else throw Error('请重新选择要导入的关卡');
     return appendImportedLevels(service(),project,payload,folder);
   });

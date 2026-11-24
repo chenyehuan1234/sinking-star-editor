@@ -3,6 +3,7 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {CommunityRead,HomeApi,HomeProject} from '../home-types';
 import {shareExpandedLimit,shareExtension,shareLimit,tagLength,tagLimit,type CommunitySort,type CommunityImage,type ShareDraft,type ShareManifest,type SharedWork} from '../share-types';
 import {Icon} from './studio-ui';
+import {HubGridCard,HubViewControl,useHubColumns} from './hub-view';
 import {GroupedLevels,type LevelSection} from './grouped-levels';
 import {HubSidebar} from './hub-sidebar';
 import {HubModal} from './hub-modal';
@@ -27,7 +28,7 @@ const directories=[['projects','folder','工程'],['library','cube','单关']] a
 type Directory=(typeof directories)[number][0];
 const date=(n:string)=>new Date(n).toLocaleDateString('zh-CN');
 const size=(n:number)=>n>=1024*1024?`${(n/1024/1024).toFixed(1)} MB`:`${Math.max(1,Math.round(n/1024))} KB`;
-const label=(scope:ShareManifest['scope'])=>scope==='level'?'单关':scope==='group'?'关卡组':'完整工程';
+const label=(scope:ShareManifest['scope'])=>uiText(scope==='level'?'单关':scope==='group'?'关卡组':'完整工程');
 const errorText=(e:unknown)=>String(e).replace(/^(Error: )?(Error invoking remote method '[^']+': )?(Error: )?/,'');
 const meta=(value:unknown)=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value))));
 const workUrl=(id:string)=>'/api/works/'+id;
@@ -54,7 +55,7 @@ function TagEditor({value,onChange}:{value:string;onChange:(value:string)=>void}
   }
   return <div className="hub-tag-editor">
     <div className="hub-tags" aria-label={uiText("可选标签")}>
-      {suggestedTags.map(tag=><button type="button" key={tag} aria-pressed={tags.includes(tag)} disabled={tags.length>=tagLimit&&!tags.includes(tag)} onClick={()=>toggle(tag)}>{tag}</button>)}
+      {suggestedTags.map(tag=><button type="button" key={tag} aria-pressed={tags.includes(tag)} disabled={tags.length>=tagLimit&&!tags.includes(tag)} onClick={()=>toggle(tag)}>{uiText(tag)}</button>)}
     </div>
     <input name="tags" aria-label={uiText("作品标签")} value={value} onChange={e=>onChange(e.target.value)} maxLength={(tagLength+1)*tagLimit} placeholder={uiText("自定义标签，用逗号分隔")}/>
   </div>;
@@ -126,6 +127,7 @@ function webRequest(route:string,method='GET',input?:unknown){
 export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePreview,onDraftClear,onImported,onDownloaded,onProjects,onDownloads,onChooseSource,onPublishBusy,connectionOffline,onConnectionChange,renderLive,onTemporaryPlay,playBusy,playback,renderGroupThumbnail}:{bridge?:Bridge;mine?:boolean;visible?:boolean;draft?:ShareDraft|null;generatePreview?:(id:string,compact:boolean,draftId:string)=>Promise<string|CommunityImage>;onDraftClear?:(id:string)=>void;onImported?:(item:HomeProject)=>void;onDownloaded?:()=>void;onProjects?:()=>void;onDownloads?:()=>void;onChooseSource?:()=>void;onPublishBusy?:(busy:boolean)=>void;connectionOffline?:boolean;onConnectionChange?:(online:boolean)=>void;onTemporaryPlay?:(id:string,level?:string)=>void;playBusy?:boolean;playback?:React.ReactNode;renderGroupThumbnail?:(level:LevelView)=>string;renderLive?:(props:{id:string;title:string;load:()=>Promise<LevelView|null>;close:()=>void;fallback:React.ReactNode})=>React.ReactNode}){
  useEditorLanguage();
   const request=bridge?.request??webRequest;
+  const [columns,setColumns]=useHubColumns(mine?'published':'community');
   const [query,setQuery]=useState(''),[type,setType]=useState<Directory>('projects'),[page,setPage]=useState(0),[generation,refresh]=useState(0);
   const [tag,setTag]=useState(''),[sort,setSort]=useState<CommunitySort>('newest'),[editingInfo,setEditingInfo]=useState(false);
   const [tagInput,setTagInput]=useState(''),[editingTags,setEditingTags]=useState(''),[previewProgress,setPreviewProgress]=useState('');
@@ -301,7 +303,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   function downloadAction(item:SharedWork,level?:string){
     if(item.localSample)return null;
     const target=level?item.manifest.levels.find(l=>l.id===level):undefined;
-    const text=target?.requires?.length?'下载所需关卡组':target?'下载此关':item.manifest.scope==='level'?'下载关卡':item.manifest.scope==='group'?'下载关卡组':'下载完整工程';
+    const text=uiText(target?.requires?.length?'下载所需关卡组':target?'下载此关':item.manifest.scope==='level'?'下载关卡':item.manifest.scope==='group'?'下载关卡组':'下载完整工程');
     const route=workUrl(item.id)+'/download'+(level?'?level='+encodeURIComponent(level):'');
     return bridge?<button className="hub-icon" title={text} aria-label={text} disabled={tasks.has('download:'+item.id+':'+(level??''))} onClick={()=>download(item.id,level)}><Icon name="import"/></button>:<a className="hub-icon" href={route} title={text} aria-label={text} download><Icon name="import"/></a>;
   }
@@ -389,11 +391,13 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const draftImages:Record<string,string>=draft?{...draft.previews,...draft.cover?{world:draft.cover}:{},...generated}:{};
   const directory=(item:SharedWork,inSearch=false)=>{
     const match=matchDirectory(item.manifest.levels,item.manifest.groups,inSearch?query:'',[item.title,item.manifest.title,item.author,item.description,...item.tags??[]]);
-    return <GroupedLevels sections={match.sections} query={inSearch?query:''} reveal={inSearch&&!match.rootMatch}
+    return <GroupedLevels columns={columns} sections={match.sections} query={inSearch?query:''} reveal={inSearch&&!match.rootMatch}
       openKeys={openGroups[item.id]??[]} onOpenKeys={keys=>setOpenGroups(old=>({...old,[item.id]:keys}))}
       onSectionToggle={(group,open)=>toggleGroupThumbnails(item,group,open)}
       sectionStatus={group=>thumbnailStatus[groupKey(item,group)]&&<small role="status">{thumbnailStatus[groupKey(item,group)]}</small>}
-      renderLevel={level=><div className="hub-level-row">
+      renderLevel={level=>columns?<HubGridCard title={level.title} cover={thumbnail(item,level.id)}
+        metadata={level.requires?.length?uiText('还需 {0} 关',level.requires.length):undefined}
+        actions={<>{previewAction(item,level.id)}{downloadAction(item,level.id)}{playAction(item,level.id)}</>}/>:<div className="hub-level-row">
       {thumbnail(item,level.id)}
       <div><strong>{level.title}</strong>{level.requires?.length?<small>{uiText("还需 ")}{level.requires.map(id=>item.manifest.levels.find(l=>l.id===id)?.title??id).join('、')}</small>:null}</div><div className="hub-actions">{previewAction(item,level.id)}{downloadAction(item,level.id)}{inSearch&&playAction(item,level.id)}</div>
     </div>}/>;
@@ -403,12 +407,12 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const publishedId=typeof notice?.target==='object'?notice.target.id:undefined;
   const actionError=error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}{vpnHint(error)&&uiText(" 如果当前网络无法访问社区，请连接 VPN 后重试。")}</p>;
   const directoryTabs=bridge&&<div className="hub-segment" aria-label={mine?uiText("已发布类型"):uiText("社区浏览类型")}>
-    {directories.map(([id,,title])=><button key={id} type="button" aria-pressed={activeDirectory===id} onClick={()=>selectDirectory(id)}>{title}</button>)}
+    {directories.map(([id,,title])=><button key={id} type="button" aria-pressed={activeDirectory===id} onClick={()=>selectDirectory(id)}>{uiText(title)}</button>)}
   </div>;
 
   return <>
     {!bridge&&<HubSidebar label={uiText("社区导航")}>
-      {directories.map(([id,icon,title])=><button key={id} type="button" aria-current={id===activeDirectory?'page':undefined} onClick={()=>selectDirectory(id)}><Icon name={icon}/>{uiText("社区")}{title}</button>)}
+      {directories.map(([id,icon,title])=><button key={id} type="button" aria-current={id===activeDirectory?'page':undefined} onClick={()=>selectDirectory(id)}><Icon name={icon}/>{uiText("社区")}{uiText(title)}</button>)}
     </HubSidebar>}
     <section className="hub-main" hidden={!visible} aria-labelledby="community-title">
     <header className="hub-header"><div><h1 id="community-title">{mine?uiText("我的发布"):uiText("关卡社区")}</h1></div><div className="hub-actions">
@@ -530,7 +534,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     </section>}
     {playback}
     {activePreview()}
-    {workId&&<><div className="hub-actions"><button className="hub-button" onClick={()=>mine?show(''):selectDirectory(activeDirectory)}>{mine?uiText("‹ 返回我的发布"):uiText("‹ 返回作品列表")}</button>{directoryTabs}</div>{work?.id===workId?<article className="hub-work hub-card">
+    {workId&&<><div className="hub-actions"><button className="hub-button" onClick={()=>mine?show(''):selectDirectory(activeDirectory)}>{mine?uiText("‹ 返回我的发布"):uiText("‹ 返回作品列表")}</button>{directoryTabs}<HubViewControl columns={columns} onChange={setColumns}/></div>{work?.id===workId?<article className="hub-work hub-card">
       <div className="hub-detail-intro">{thumbnail(work,undefined,'hub-detail-cover')}
       <div className="hub-detail-copy"><h2>{work.title}</h2><p className="hub-muted">{work.localSample?uiText("本机样本 · Steam 原版目录"):uiText("{0} · {1} 发布 · 版本 {2}", work.author, date(work.created), work.version)}</p>
       <p className="hub-description">{work.description||uiText("作者未填写简介。")}</p>
@@ -560,11 +564,15 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       {directoryTabs}
       <label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索社区作品")} placeholder={mine?uiText("搜索自己的作品"):type==='projects'?uiText("搜索工程、关卡、作者或标签"):uiText("搜索关卡、作者或标签")} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>
       <label className="hub-sort"><Icon name="clock"/><select aria-label={uiText("按时间排序")} value={sort} onChange={e=>{setSort(e.target.value as CommunitySort);setPage(0);setExpanded({});}}><option value="newest">{uiText("最新发布")}</option><option value="oldest">{uiText("最早发布")}</option><option value="updated">{uiText("最近更新")}</option></select></label>
+      <HubViewControl columns={columns} onChange={setColumns}/>
       {tag&&<button className="hub-button" title={uiText("清除标签筛选")} aria-label={uiText("清除标签筛选 {0}", tag)} onClick={()=>{setTag('');setPage(0);}}>{tag}<Icon name="close" size={14}/></button>}</div>
-      <div className="hub-projects">{works.map(item=>{
+      <div className={columns?'hub-grid hub-cols-'+columns:'hub-projects'}>{works.map(item=>{
         const match=matchDirectory(item.manifest.levels,item.manifest.groups,query,[item.title,item.manifest.title,item.author,item.description,...item.tags??[]]);
         const grouped=item.manifest.scope!=='level';
         const open=grouped&&(expanded[item.id]??Boolean(query.trim()&&!match.rootMatch&&match.count));
+        if(columns)return <HubGridCard key={item.id} title={item.title} cover={thumbnail(item)} onOpen={()=>show(item.id)}
+          metadata={<>{item.author} · {label(item.manifest.scope)}{grouped&&uiText(" · {0} 关",item.manifest.levels.length)} · {date(sort==='updated'?item.updated:item.created)}</>}
+          actions={!item.localSample&&<>{previewAction(item)}{downloadAction(item)}{playAction(item)}</>}>{tagsFor(item)}</HubGridCard>;
         return <article className="hub-project" key={item.id}><div className="hub-project-row hub-project-with-cover">
           {thumbnail(item)}
           <div className="hub-work-summary">

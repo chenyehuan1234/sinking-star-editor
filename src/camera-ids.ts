@@ -11,6 +11,7 @@ export function cameraHistoryIds(config:CameraConfig|undefined):Set<number>{
    for(const id of Object.values(edit.ids))ids.add(id);
    if(!edit.sourceTemplate){ids.add(edit.sourceId);for(const id of Object.keys(edit.ids))ids.add(Number(id));}
   }else if(edit.kind==='delete')for(const id of edit.ids)ids.add(id);
+  else if(edit.kind==='match-exposure'){ids.add(edit.id);ids.add(edit.sourceId);}
   else{ids.add(edit.id);for(const [field,value]of Object.entries(edit.values))if(referenceFields.has(field)&&typeof value==='number'&&value)ids.add(value);}
  }
  return ids;
@@ -53,6 +54,7 @@ export function cameraReplayEdits(edits:CameraObjectEdit[]|undefined,existing:It
    }
    return{...edit,sourceId,ids};
   }
+  if(edit.kind==='match-exposure')return{...edit,id:resolve(edit.id),sourceId:resolve(edit.sourceId)};
   if(edit.kind==='patch')return{...edit,id:resolve(edit.id),values:Object.fromEntries(Object.entries(edit.values).map(([field,value])=>[field,referenceFields.has(field)&&typeof value==='number'?resolve(value):value]))};
   const ids=edit.ids.map(resolve);
   for(const id of edit.ids){active.delete(id);aliases.delete(id);}

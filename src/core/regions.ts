@@ -1,3 +1,5 @@
+import {beamMount,beamMountValues,nextBeamRotation} from '../beam-emitter';
+import {nativeQuaternion} from '../editor-math';
 import {isFreezerCondition} from '../association';
 import {resolveManagedEntry} from './entry-references';
 import{nativeWaterCells,waterLayout,waterView}from'./water';import{rotatedWaterValue}from'../water-edit';
@@ -8,6 +10,19 @@ import {OBJECT_BY_TYPE} from './object-definitions';
 import {rotateTerrainFace,validateTerrainFaces,type TerrainFacePaint} from '../terrain-paint';
 
 export function validateBundle(b:RegionBundle){if(b?.terrainPaint!==undefined){validateTerrainFaces(b.terrainPaint,(b.terrain?.length??0)*6,false);const cells=new Set((b.terrain??[]).map(p=>p.join(',')));if(b.terrainPaint.some(p=>!cells.has(p.cell.join(','))))throw Error('配色超出复制地形范围');}if(b?.copyPolicy!==undefined&&!['preserve','independent'].includes(b.copyPolicy)||b?.origin!==undefined&&(typeof b.origin!=='string'||b.origin.length>250))throw Error('区域复制策略无效');if(b?.associations!==undefined&&!['independent','shared'].includes(b.associations))throw Error('组合关联策略无效');if(!b||b.format!=='sstar-region'||![1,2].includes(b.version)||!/^[a-f0-9]{64}$/.test(b.sourceHash)||typeof b.sourceBuild!=='string'||typeof b.name!=='string'||b.name.length>100||!Array.isArray(b.sources)||!b.sources.length||!b.sources.every(n=>/^(?!.*\.\.)[\w.-]{1,100}$/.test(n))||!Array.isArray(b.warnings)||!b.warnings.every(n=>typeof n==='string')||!Array.isArray(b.records)||b.records.length>(b.version===2?100_000:2000)||!Array.isArray(b.terrain)||b.terrain.length>(b.version===2?1_000_000:4096)||!b.terrain.every(p=>Array.isArray(p)&&p.length===3&&p.every(n=>Number.isInteger(n)&&Math.abs(n)<10000)))throw Error('区域快照无效或超过容量限制');const ids=new Set<number>();for(const r of b.records){if(!Number.isInteger(r.id)||r.id<1||r.id>0xffffffff||ids.has(r.id)||!editableType(r.type)||(['Wall_Set','Camera_Control','Camera_Marker'].includes(r.type)||b.version===1&&r.type==='Level_Entry')||typeof r.diff!=='string'||r.diff.length>2_000_000||!/^[A-Za-z0-9+/]*={0,2}$/.test(r.diff))throw Error('区域对象无效');ids.add(r.id);}}
+export function rotateSampledBeam(codec:PropertyCodec,bundle:RegionBundle,yaw:number,reverse:boolean){
+ validateBundle(bundle);
+ const source=bundle.records[0];
+ if(bundle.transfer||bundle.terrain.length||bundle.records.length!==1||source.type!=='Promesst_Light'||!Number.isFinite(yaw)||Math.abs(yaw)>360||typeof reverse!=='boolean')throw Error('放置内容不是单个光束发射器');
+ const record={id:source.id,type:source.type,typeIndex:0,diff:Buffer.from(source.diff,'base64')};
+ const orientation=['x','y','z','w'].map(a=>Number(codec.get(record,'orientation.'+a,a==='w'?1:0)));
+ const baseYaw=Math.atan2(2*(orientation[3]*orientation[2]+orientation[0]*orientation[1]),1-2*(orientation[1]**2+orientation[2]**2))*180/Math.PI;
+ const base=beamMount({vertical_up:codec.get(record,'vertical_up'),vertical_down:codec.get(record,'vertical_down')});
+ const next=nextBeamRotation(base,baseYaw+yaw,reverse);
+ const rotated=codec.patch(record,{...(next.mount===base?{}:beamMountValues(next.mount)),...rotationValues(record.type,nativeQuaternion(next.yaw))});
+ return {...bundle,records:[{...source,diff:rotated.diff.toString('base64')}]};
+}
+
 export function validateRegionTransfer(bundle:RegionBundle){
   validateBundle(bundle);
   const transfer=bundle.transfer;

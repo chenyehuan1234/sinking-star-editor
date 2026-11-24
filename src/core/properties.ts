@@ -65,6 +65,16 @@ export class PropertyCodec {
     const result={...r,diff:Buffer.concat([...parts.flatMap((p,i)=>i?[Buffer.from([0xfd]),p.raw]:[p.raw]),tail])};
     const check=this.parse(result);for(const name of Object.keys(values))if(!check.fields.some(f=>f.schema.name===name))throw new Error(`写回属性失败：${name}`);return result;
   }
+  copyFields(target:EntityRecord,source:EntityRecord,names:ReadonlySet<string>):EntityRecord{
+    const destination=this.parse(target),origin=this.parse(source);
+    if(target.type!==source.type||!destination.complete||!origin.complete)throw Error('无法复制不完整的原生字段');
+    const parts=[
+      ...destination.fields.filter(f=>!names.has(f.schema.name)).map(f=>({id:f.schema.id,raw:target.diff.subarray(f.start,f.end)})),
+      ...origin.fields.filter(f=>names.has(f.schema.name)).map(f=>({id:f.schema.id,raw:source.diff.subarray(f.start,f.end)})),
+    ].sort((a,b)=>a.id-b.id);
+    const separator=Buffer.from([0xfd]);
+    return {...target,diff:Buffer.concat(parts.length?parts.flatMap(p=>[p.raw,separator]):[separator])};
+  }
   // Existing records retain their exact default bytes. New fields use a stable
   // baseline, never a default learned from whichever unrelated level was read last.
   private defaultRaw(s:PropertySchema,type:string){

@@ -11,5 +11,5 @@ export function exportWorld(project:WorldProject|NativeWorldProject,scope:RunReq
  return scopedWorld(w,{mode:scope.mode,levelIds:w.levels.map(l=>l.id)});
 }
 export function exportDocument(project:WorldProject|NativeWorldProject,scope:RunRequest):WorldProject|NativeWorldProject|EditorProject {
- const output=exportWorld(project,scope);return scope.mode==='single'&&output.format==='sinking-star-world'?output.levels[0].project:output;
+ const output=exportWorld(project,scope);if(scope.mode==='single'&&output.format==='sinking-star-world'){const level=output.levels[0];return {...level.project,title:level.title};}return output;
 }

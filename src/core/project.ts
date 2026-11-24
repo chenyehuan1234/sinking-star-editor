@@ -6,7 +6,7 @@ import {validateEditor,gameplayWorld,gameplayProject} from '../editor-organizati
 import{applyCharacterControl}from'./character-control';import{applyTopology,topologyView,validateTopology}from'./topology';
 import{applyStamp,stampPaint,validateBundle}from'./regions';
 import { GamePackage } from './package';
-import { baseFields, canEdit, EDITABLE, parseEntities, patchTransform, position, writeEntities, yawOf, type EntityFile } from './entities';
+import { baseFields, canEdit, EDITABLE, parseEntities, patchTransform, position, yawOf, type EntityFile } from './entities';
 import type { EditorProject, LevelView, Vec3 } from '../shared';
 import{PropertyCodec}from'./properties';
 import{MECHANISM_TYPES,REMOVABLE_TYPES,mechanismProperties,validateProperties,transform,rotationValues}from'./mechanisms';
@@ -18,6 +18,7 @@ import {applyTerrainPaint,generatedTerrainName,paintSurfaceTemplate} from './ter
 import {faceKey,faceNormals,validateTerrainFaces,validateTerrainPalette,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import {defaultPrismColors} from '../prism-settings';
 import {applyTerrain} from './terrain';
+import {writeRuntimeEntities} from './runtime-views';
 import {mergeManifests} from './manifests';
 import {blankFile,updateBlankBounds} from './blank';
 import {applyProfile,duplicateRecords} from './profiles';
@@ -178,6 +179,6 @@ export function buildChanges(pkg:GamePackage,p:EditorProject,codec?:PropertyCode
   if(!codec)renameSettings(f,p.template,p.name);
   const sources=projectSources(p);
   const manifest=sources.length===1?pkg.get(`data-common/${p.template}.level_manifest`):mergeManifests(sources.map(n=>pkg.get(`data-common/${n}.level_manifest`).toString()));
-  return new Map([[`data-common/${p.name}.entities`,writeEntities(f)],[`data-common/${p.name}.level_manifest`,manifest]]);
+  return new Map([[`data-common/${p.name}.entities`,writeRuntimeEntities(f,codec)],[`data-common/${p.name}.level_manifest`,manifest]]);
 }
 export function projectSources(p:EditorProject){return[...new Set([p.template,...p.operations.some(o=>o.kind==='terrainPaint'||o.kind==='stamp'&&!!o.bundle.terrainPaint?.length)?[paintSurfaceTemplate]:[],...(p.camera?.edits??[]).flatMap(e=>e.kind==='clone'&&e.sourceTemplate?[e.sourceTemplate]:[]),...p.operations.flatMap(o=>o.kind==='waterCreate'?['mirror_1',WATER_TEMPLATE]:o.kind==='stamp'?o.bundle.sources:o.kind==='prefab'||o.kind==='profile'?[o.template]:o.kind==='properties'&&o.sourceTemplate?[o.sourceTemplate]:[]),...p.base?.kind==='blank'||p.operations.some(o=>o.kind==='terrain'||o.kind==='stamp')?['3d_intro_heroes','heroes1_1']:[]])];}

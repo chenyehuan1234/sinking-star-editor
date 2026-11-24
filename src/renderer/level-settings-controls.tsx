@@ -21,7 +21,7 @@ function SettingField({field,values,overrides,change,disabled}:LevelSettingsProp
   if(value===undefined)return null;
   const label=field==='roomGlow'?'亮边强度':definition.label;
   return <div className="s-level-setting" data-custom={custom}>
-    <span className="s-level-setting-label" title={custom?uiText("已修改"):value<0?uiText("模板自动"):uiText("沿用模板")}>{label}</span>
+    <span className="s-level-setting-label" title={custom?uiText("已修改"):value<0?uiText("模板自动"):uiText("沿用模板")}>{uiText(label)}</span>
     {custom&&<IconButton icon="refresh" label={'恢复模板'+label} disabled={disabled} onClick={()=>{setError('');change(field);}}/>}
     <span className="s-level-setting-number">
       <BufferInput label={label} disabled={disabled} step=".01" value={value<0?'':String(Number(value.toFixed(4)))} onCommit={text=>{
@@ -33,7 +33,7 @@ function SettingField({field,values,overrides,change,disabled}:LevelSettingsProp
         setError('');
         change(field,n);
       }}/>
-      {definition.unit&&<span aria-hidden="true">{definition.unit}</span>}
+      {definition.unit&&<span aria-hidden="true">{uiText(definition.unit)}</span>}
     </span>
     {error&&<small className="s-error" role="alert">{uiMessage(error)}</small>}
   </div>;
@@ -45,7 +45,6 @@ export function TimingControls(props:LevelSettingsProps) {
   return <details className="s-inspector-section">
     <summary>{uiText("玩法时序")}</summary>
     <div className="s-level-setting-list">{timingFields.map(field=><SettingField key={field} field={field} {...props}/>)}</div>
-    <details className="s-level-setting-advanced"><summary>{uiText("高级")}</summary><SettingField field="lilyStart" {...props}/></details>
   </details>;
 }
 

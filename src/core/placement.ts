@@ -8,7 +8,10 @@ import type {PrefabOp} from '../shared';
 
 export function editableType(type:string){const d=OBJECT_BY_TYPE.get(type);return Boolean(d&&!['internal','excluded'].includes(d.placement));}
 export function independentFreezer(c:PropertyCodec,r:EntityRecord){
-  if(r.type!=='Freezer'||Number(c.get(r,'group_id'))!==0)return r;
+  return r.type==='Freezer'?clearDetachedGroupFlags(c,r):r;
+}
+function clearDetachedGroupFlags(c:PropertyCodec,r:EntityRecord){
+  if(Number(c.get(r,'group_id'))!==0)return r;
   const flags=BigInt(String(c.get(r,'entity_flags')));
   if(!flags)return r;
   const type=c.reflection.flatten('Undoable_Entity_Data').find(f=>f.name==='entity_flags')?.type;
@@ -46,7 +49,8 @@ export function placeNative(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:Pref
     out={...transform(c,out,p),id:ids.get(r.id)!,typeIndex:f.types.indexOf(r.type)};
     if(out.typeIndex<0)throw new Error('当前实体类型表不支持此对象');
     if(r===root&&op.values){validateNativeProperties(c,r.type,op.values);out=c.patch(out,op.values);}
-    if(op.standaloneFreezer&&r===root)out=independentFreezer(c,out);
+    if(r===root&&r.type==='Wardrobe')out=clearDetachedGroupFlags(c,out);
+    if(r===root&&op.standaloneFreezer)out=independentFreezer(c,out);
     f.records.push(out);
   }
 }

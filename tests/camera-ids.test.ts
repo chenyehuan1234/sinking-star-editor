@@ -80,8 +80,11 @@ function unique(p:EditorProject){const f=applyProject(pkg!,JSON.parse(JSON.strin
 test('真实新建接口：五种对象连续创建、删除、再创建不复用历史编号，撤销和保存重开一致',{skip:!available},async()=>{
  const p=blank(),allocated=new Set<number>();
  for(const kind of ['play','overview','height-lock','limiter','overview-region']as const){
+  const previousEdits=p.camera?.edits?.length??0;
   p.camera=await cameraObject(p,{action:'create',kind,position:[0,0,0]});
-  const edit=p.camera.edits!.at(-1)as Extract<CameraObjectEdit,{kind:'clone'}>;
+  const additions=p.camera.edits!.slice(previousEdits),edit=additions.find(item=>item.kind==='clone');
+  assert.ok(edit);
+  if(kind==='overview')assert.ok(additions.some(item=>item.kind==='match-exposure'&&item.id===edit.ids[edit.sourceId]));
   for(const id of Object.values(edit.ids)){assert.ok(!allocated.has(id));allocated.add(id);}
   const before=structuredClone(p),bytes=writeEntities(unique(before));
   p.camera=await cameraObject(p,{action:'delete',id:edit.ids[edit.sourceId]});unique(p);

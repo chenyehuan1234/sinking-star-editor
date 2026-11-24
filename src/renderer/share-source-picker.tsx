@@ -22,7 +22,7 @@ export function ShareSourcePicker({api,onClose,onPrepare}:{api:HomeApi;onClose:(
     }).catch(error=>{if(live)setError(errorText(error));}).finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;};
   },[api]);
-  const project=kind==='project'?projects.find(item=>item.key===key):undefined;
+  const project=projects.find(item=>item.key===key&&(kind==='library')===Boolean(item.singleLevel));
   const item=kind==='library'?library.find(item=>item.key===key):undefined;
   const directory=project?directories[key]:item?.manifest;
   useEffect(()=>{
@@ -40,7 +40,7 @@ export function ShareSourcePicker({api,onClose,onPrepare}:{api:HomeApi;onClose:(
   async function submit(){
     if(!key||busy)return;
     setBusy(true);setError('');
-    try{await onPrepare({kind,key,level:level||undefined});}
+    try{await onPrepare({kind:project?'project':kind,key,level:level||undefined});}
     catch(error){setError(errorText(error));setBusy(false);}
   }
   function selectItem(next:string){setKey(next);setLevel('');setLoadingLevels(false);setError('');}
@@ -51,7 +51,7 @@ export function ShareSourcePicker({api,onClose,onPrepare}:{api:HomeApi;onClose:(
       </select></label>
       <label>{kind==='project'?uiText("工程"):uiText("关卡库条目")}<select required value={key} disabled={busy||loading} onChange={event=>selectItem(event.target.value)}>
         <option value="">{loading?uiText("正在读取…"):kind==='project'?uiText("选择工程"):uiText("选择关卡")}</option>
-        {(kind==='project'?projects:library).map(row=><option key={row.key} value={row.key}>{row.name}</option>)}
+        {(kind==='project'?projects.filter(row=>!row.singleLevel):[...projects.filter(row=>row.singleLevel),...library]).map(row=><option key={row.key} value={row.key}>{row.name}</option>)}
       </select></label>
       {hasScope&&<label>{uiText("发布范围")}<select aria-label={uiText("发布范围")} value={level} required={librarySelection} disabled={busy||loadingLevels} onChange={event=>setLevel(event.target.value)}>
         <option value="">{project?uiText("完整工程"):levels.length?uiText("选择一个单关"):uiText("没有可独立发布的关卡")}</option>

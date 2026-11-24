@@ -3,7 +3,7 @@ import {appearancePurpose,rememberEntityPurpose} from '../src/render-purpose';
 import {categoryOf,defaultDisplay,visibility} from '../src/renderer/scene-display';
 import {GamePackage,sha256} from '../src/core/package';import {parseEntities,writeEntities} from '../src/core/entities';
 import {PropertyCodec} from '../src/core/properties';import {ExeReflection} from '../src/core/reflection';
-import {applyProject,levelView} from '../src/core/project';import {createBlank} from '../src/core/blank';
+import {applyProject,buildChanges,levelView} from '../src/core/project';import {createBlank} from '../src/core/blank';
 import {cameraEditConfig,newCameraClone,sourceCamera} from '../src/core/camera-objects';
 import {linkViewGiver} from '../src/core/view-giver';import {cameraViewGivers} from '../src/camera-switching';
 import {validateReferences} from '../src/core/mechanisms';
@@ -63,6 +63,28 @@ test('两个总览槽按 ID 独立关联，清除辅助关联不改总览和存�
  const map=view(p).camera!.controls.find(v=>v.overview)!,a=link(p,map.id,'overview'),b=link(a.project,map.id,'overview2'),linked=link(b.project,view(p).camera!.controls.find(v=>!v.overview)!.id),cleared=link(linked.project,0);
  const r=applyProject(pkg!,cleared.project,c!).records.find(r=>r.id===id)!;assert.equal(c!.get(r,'viewpoint_name',''),'');assert.equal(c!.get(r,'map_overview_id'),map.id);assert.equal(c!.get(r,'map_overview_id_2'),map.id);assert.equal(c!.get(r,'group_id',0),0);
  assert.throws(()=>link(p,map.id),/请选择玩法镜头/);assert.throws(()=>link(p,view(p).camera!.controls.find(v=>!v.overview)!.id,'overview'),/请选择地图总览/);
+});
+
+test('单屏构建用卷轴解锁命名总览，规则分屏保留原生 ID，工程和预览保留两个槽',{skip:!available},()=>{
+ const p=fixture(),source=sourceCamera(c!,pkg!,'overview');
+ p.camera=cameraEditConfig({mode:'single'},newCameraClone(c!,applyProject(pkg!,p,c!),source.file,source.root.id,[0,0,0],source.template));
+ const map=view(p).camera!.controls.find(v=>v.overview)!,authored=link(p,map.id,'overview2').project;
+ const before=writeEntities(applyProject(pkg!,authored,c!));
+ const built=(project:EditorProject)=>parseEntities(buildChanges(pkg!,project,c!).get(`data-common/${project.name}.entities`)!);
+ const single=built(authored),scroll=single.records.find(r=>r.id===id)!,camera=single.records.find(r=>r.id===map.id)!;
+ assert.equal(c!.get(scroll,'viewpoint_name'),c!.get(camera,'entity_name'));
+ assert.equal(c!.get(scroll,'map_overview_id_2'),0);
+ assert.equal(c!.get(camera,'is_for_map_overview'),false);
+ assert.equal(c!.get(camera,'minus_one_if_not_primary'),-1);
+ for(const field of ['orientation.w','position.z','fov_vertical','exposure_in_stops'])assert.equal(c!.get(camera,field),c!.get(parseEntities(before).records.find(r=>r.id===map.id)!,field));
+ assert.deepEqual(writeEntities(applyProject(pkg!,authored,c!)),before);
+
+ const split={...authored,camera:{...authored.camera!,mode:'screens' as const}};
+ assert.deepEqual(writeEntities(built(split)),writeEntities(applyProject(pkg!,split,c!)));
+ const extra=link(authored,view(p).camera!.controls.find(v=>!v.overview)!.id),extraFile=built(extra.project);
+ const extraScroll=extraFile.records.find(r=>r.id===id)!,extraCamera=extraFile.records.find(r=>r.id===extra.cameraId)!;
+ assert.equal(c!.get(extraScroll,'viewpoint_name'),c!.get(extraCamera,'entity_name'));
+ assert.equal(c!.get(extraScroll,'map_overview_id_2'),0);
 });
 
 test('同名辅助镜头选择后获得唯一原生名称，不篡改其他相机与未知目标',{skip:!available},()=>{

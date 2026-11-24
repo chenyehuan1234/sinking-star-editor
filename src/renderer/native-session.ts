@@ -8,7 +8,7 @@ export function createWorkbenchApi(base:EditorApi) {
  let previous:LevelView|null=null,previousScene='',previousRevision:number|undefined;
  const ordinary=(w:WorldProject,r:import('../shared').RunRequest)=>{const {native,levelGroups,...rest}=w;return native&&r.mode!=='world'?{...rest,levels:rest.levels.filter(l=>r.levelIds.includes(l.id)),map:{width:10,height:10,tiles:Array(100).fill(1),spawn:[2,2]as[number,number],entries:[]}}:rest;};
  const overrides:Partial<EditorApi>={
-  worldSave:(w,a)=>w.native?base.nativeSave(nativeDocument(w),a):base.worldSave(w,a),
+  worldSave:async(w,a)=>{if(!w.native)return base.worldSave(w,a);const file=await base.nativeSave(nativeDocument(w),a);return file?{path:file}:null;},
   exportDesign:r=>base.exportDesign({...r,project:r.project.format==='sinking-star-world'&&r.project.native?nativeDocument(r.project):r.project}),
   previewUpdate:async(r:PreviewRequest)=>{
    if(!r.world?.native)return base.previewUpdate(r);

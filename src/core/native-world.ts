@@ -1,9 +1,10 @@
+import {writeRuntimeEntities} from './runtime-views';
 import {validateFolders} from '../native-project';
 import {compatiblePreview,copyReplayBase} from './compatible-preview';
 import {validateEditor} from '../editor-organization';
 import type {NativeWorldProject,NativeWorldIndex,NativeWorldCell,NativeLayer,NativeRegionRequest,NativeRegionResult} from '../v08-types';
 import type {EditOp,EditorProject,Vec3} from '../shared';
-import {GamePackage,sha256} from './package';import {parseEntities,writeEntities,position as nativePosition,type EntityFile,type EntityRecord} from './entities';
+import {GamePackage,sha256} from './package';import {parseEntities,position as nativePosition,type EntityFile,type EntityRecord} from './entities';
 import {PropertyCodec} from './properties';import {applyProject,levelView,validateProject,validName,projectSources} from './project';
 import {localizationEntries,nativeRegionsFromFile} from './native-regions';
 import {mergeManifests} from './manifests';
@@ -73,8 +74,8 @@ export class NativeWorldEngine {
  }
  private remember(key:string,result:NativeRegionResult){this.cache.set(key,result);if(this.cache.size>6)this.cache.delete(this.cache.keys().next().value!);}
  private checkReferences(file:EntityFile){this.referenceBaseline??=new Set(validateReferences(this.codec,this.file,{transient:true,nativeWorld:true}));const fresh=validateReferences(this.codec,file,{transient:true,nativeWorld:true}).filter(v=>!this.referenceBaseline!.has(v));if(fresh.length)throw Error('编辑产生无效引用：'+fresh.slice(0,8).join('；'));}
- build(w:NativeWorldProject){this.check(w);const changes=new Map<string,Buffer>(),ops=Object.values(w.edits).flat();if(ops.length){const f=this.applied(w);if(f.replayIssues?.length)throw Error(f.replayIssues.join('；'));this.checkReferences(f);changes.set('data-common/overworld.entities',writeEntities(f));}
-  for(const[name,operations]of Object.entries(w.levelEdits)){if(!this.indexValue.levels.includes(name)||name==='overworld')throw Error('小关来源无效');if(operations.length){const file=applyProject(this.pkg,this.project(w,name,operations),this.codec);const baseline=new Set(validateReferences(this.codec,parseEntities(this.pkg.get('data-common/'+name+'.entities')),{transient:true}));const issues=validateReferences(this.codec,file,{transient:true}).filter(v=>!baseline.has(v));if(issues.length)throw Error('小关无效引用：'+issues.slice(0,8).join('；'));changes.set('data-common/'+name+'.entities',writeEntities(file));}}
+ build(w:NativeWorldProject){this.check(w);const changes=new Map<string,Buffer>(),ops=Object.values(w.edits).flat();if(ops.length){const f=this.applied(w);if(f.replayIssues?.length)throw Error(f.replayIssues.join('；'));this.checkReferences(f);changes.set('data-common/overworld.entities',writeRuntimeEntities(f,this.codec));}
+  for(const[name,operations]of Object.entries(w.levelEdits)){if(!this.indexValue.levels.includes(name)||name==='overworld')throw Error('小关来源无效');if(operations.length){const file=applyProject(this.pkg,this.project(w,name,operations),this.codec);const baseline=new Set(validateReferences(this.codec,parseEntities(this.pkg.get('data-common/'+name+'.entities')),{transient:true}));const issues=validateReferences(this.codec,file,{transient:true}).filter(v=>!baseline.has(v));if(issues.length)throw Error('小关无效引用：'+issues.slice(0,8).join('；'));changes.set('data-common/'+name+'.entities',writeRuntimeEntities(file,this.codec));}}
   for(const[template,operations]of [['overworld',ops],...Object.entries(w.levelEdits)]as[string,EditOp[]][]){if(!operations.length)continue;const sources=projectSources(this.project(w,template,operations));if(sources.some(name=>name!==template))changes.set('data-common/'+template+'.level_manifest',mergeManifests(sources.map(name=>this.pkg.get('data-common/'+name+'.level_manifest').toString())));}
   return{buffer:changes.size?this.pkg.rebuild(changes):this.pkg.buffer,changed:[...changes.keys()]};
  }

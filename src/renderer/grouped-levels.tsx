@@ -1,10 +1,11 @@
 import {uiText, useEditorLanguage} from './language';
 import React,{useEffect,useState,type ReactNode} from 'react';
 import type {SharedLevel} from '../share-types';
+import type {HubColumns} from './hub-view';
 import {Icon} from './studio-ui';
 
 export interface LevelSection {id:string;title:string;levels:SharedLevel[]}
-export function GroupedLevels({sections,query='',reveal=false,openKeys,onOpenKeys,renderLevel,onSectionToggle,sectionStatus}:{sections:LevelSection[];query?:string;reveal?:boolean;openKeys?:string[];onOpenKeys?:(keys:string[])=>void;renderLevel:(level:SharedLevel)=>ReactNode;onSectionToggle?:(section:LevelSection,open:boolean)=>void;sectionStatus?:(section:LevelSection)=>ReactNode}){
+export function GroupedLevels({sections,query='',reveal=false,openKeys,onOpenKeys,renderLevel,onSectionToggle,sectionStatus,columns=0}:{sections:LevelSection[];query?:string;reveal?:boolean;openKeys?:string[];onOpenKeys?:(keys:string[])=>void;renderLevel:(level:SharedLevel)=>ReactNode;onSectionToggle?:(section:LevelSection,open:boolean)=>void;sectionStatus?:(section:LevelSection)=>ReactNode;columns?:HubColumns}){
  useEditorLanguage();
   const [normal,setNormal]=useState<string[]>([]),[overrides,setOverrides]=useState<Record<string,boolean>>({}),[limits,setLimits]=useState<Record<string,number>>({});
   useEffect(()=>{setOverrides({});setLimits({});},[query]);
@@ -19,7 +20,8 @@ export function GroupedLevels({sections,query='',reveal=false,openKeys,onOpenKey
     }
     return <section className="hub-level-group" key={section.id}>
       <button type="button" className="hub-group-toggle" onClick={toggle} aria-expanded={open}><Icon name={open?'down':'chevron'} size={15}/><span>{section.title}</span><small>{section.levels.length}{uiText(" 关")}</small></button>
-      {open&&<div className="hub-group-levels">{section.levels.slice(0,limit).map(level=><React.Fragment key={level.id}>{renderLevel(level)}</React.Fragment>)}
+      {open&&<div className="hub-group-levels">
+        <div className={columns?'hub-grid hub-cols-'+columns:'hub-group-items'}>{section.levels.slice(0,limit).map(level=><React.Fragment key={level.id}>{renderLevel(level)}</React.Fragment>)}</div>
         {sectionStatus?.(section)}
         {limit<section.levels.length&&<button type="button" className="hub-button" onClick={()=>setLimits(value=>({...value,[section.id]:limit+16}))}>{uiText("显示更多关卡")}</button>}
       </div>}

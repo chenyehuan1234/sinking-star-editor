@@ -61,6 +61,7 @@ export class DownloadLibrary {
     await trash(this.filename(key,'json'));
     await fs.rm(this.filename(key,'preview.json'),{force:true});
   }
+  async file(key:string){await this.item(key);const file=this.filename(key,'gz');await fs.access(file);return file;}
   async signature(key:string){
     const stat=await fs.stat(this.filename(key,'gz'));
     return `${stat.mtimeMs}:${stat.size}`;

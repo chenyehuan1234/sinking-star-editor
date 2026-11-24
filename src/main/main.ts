@@ -23,7 +23,7 @@ import { EditorService, atomicWrite } from './service';
 import { validateProject } from '../core/project';
 import type { Catalog,EditorProject,WorldProject } from '../shared';
 import {upgradeProject,upgradeWorld} from '../core/migrate';
-import {HomeLibrary} from './home-library';
+import {HomeLibrary,titleFromFilename} from './home-library';
 import {registerHome} from './home-bridge';
 import {digest,singleWorld} from '../core/share';
 import {defaultEditorLanguage,isEditorLanguage} from '../language';
@@ -94,17 +94,23 @@ if(lock)app.whenReady().then(async()=>{
   };
   const saveStandalone=async(w:WorldProject,saveAs:boolean)=>{
     if(w.native||w.levels.length!==1)throw Error('单关编辑只保存当前关卡');
-    const {project,title}=w.levels[0],saved={...upgradeProject(project),title};
-    await service.checkProject(saved);
-    let file=saveAs?undefined:projectPaths.get(pathKey(w.id));
+    const {project}=w.levels[0];
+    let title=w.levels[0].title;
+    const savedPath=projectPaths.get(pathKey(w.id));
+    let file=saveAs?undefined:savedPath;
     if(!file){
-      const folder=path.join(service.workspace,'projects');
+      const folder=path.join(service.workspace,'levels');
       await fs.mkdir(folder,{recursive:true});
       const filename=title.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[ .]+$/,'')||project.name;
       const r=await dialog.showSaveDialog(parent(),{title:projectWindows.text('保存单关'),defaultPath:path.join(folder,filename+'.sstar.json'),filters:[{name:projectWindows.text('沉星之序单关'),extensions:['sstar.json']}]});
       if(r.canceled||!r.filePath)return null;
       file=r.filePath;
+      if(!savedPath&&['新建单关','新关卡 01','New Single Level',projectWindows.text('新建单关')].includes(title)){
+        title=titleFromFilename(file)||title;
+      }
     }
+    const saved={...upgradeProject(project),title};
+    await service.checkProject(saved);
     file=await projectWindows.fileAvailable(tab(),file);
     try{
       const previous=await library.readFile(file);
@@ -116,10 +122,11 @@ if(lock)app.whenReady().then(async()=>{
     saved.sourceEvidence={...service.evidence(saved),history:project.sourceEvidence?.history};
     const text=JSON.stringify(saved,null,2);
     if(Buffer.byteLength(text)>64_000_000)throw Error('单关文件超过可保存的 64 MB');
-    await store.commitProject(w,file,()=>atomicWrite(file,text));
-    await rememberProject(w,file);
+    const snapshot={...w,name:title,levels:[{...w.levels[0],title,project:{...project,title}}]};
+    await store.commitProject(snapshot,file,()=>atomicWrite(file,text));
+    await rememberProject(snapshot,file);
     tab().start='file';tab().levelDraft=undefined;
-    return file;
+    return {path:file,title};
   };
   const handle=(method:string,fn:(...args:any[])=>Promise<unknown>,exclusive=false)=>ipcMain.handle(`editor:${method}`,async(event,...args)=>{
     const source=projectWindows.editor(event.sender);
@@ -130,7 +137,7 @@ if(lock)app.whenReady().then(async()=>{
   });
   const storage=()=>new StorageManager(service.workspace,app.isPackaged?(path.basename(path.dirname(app.getPath('exe')))==='win-unpacked'?path.dirname(path.dirname(path.dirname(app.getPath('exe')))):undefined):root,async()=>{if(process.platform!=='win32')return[process.execPath];const r=await promisify(execFile)('powershell.exe',['-NoProfile','-Command',"[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); @(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq '沉星之序关卡编辑器.exe' -or $_.Name -eq 'electron.exe' -or $_.Name -eq 'sinking_star.exe' -or $_.Name -eq 'SinkingStarPlaytest.exe') } | ForEach-Object { $_.ExecutablePath; if ($_.CommandLine -match '--app-path=\"([^\"]+)\"') { $Matches[1] } }) | ConvertTo-Json -Compress"],{windowsHide:true});const parsed=JSON.parse(r.stdout.trim()||'[]');return [...(Array.isArray(parsed)?parsed:[parsed]),process.execPath].filter((p):p is string=>typeof p==='string');},()=>[...projectPaths.values(),...nativePaths.values()]);
   let storageManager=storage();const profiles=()=>new TestProfiles(service.workspace);
-  handle('exportDesign',async(r:ExportRequest)=>{if(!r||!['project','runtime'].includes(r.format))throw Error('导出类型无效');const document=exportDocument(r.project,r.scope);if(r.format==='project'){const suffix=document.format==='sinking-star-project'?'.sstar.json':document.format==='sinking-star-world'?'.sstar-world.json':'.sstar-native-world.json';const result=await dialog.showSaveDialog(parent(),{title:projectWindows.text('导出可编辑工程'),defaultPath:(document.name||'design').replace(/[<>:"/\\|?*]/g,'_')+suffix,filters:[{name:projectWindows.text('编辑工程'),extensions:['json']}]});if(result.canceled||!result.filePath)return null;return service.exportDesign(r,await projectWindows.fileAvailable(tab(),result.filePath));}const result=await dialog.showOpenDialog(parent(),{title:projectWindows.text('选择原生运行包的目标目录'),properties:['openDirectory','createDirectory']});if(result.canceled)return null;return service.exportDesign(r,result.filePaths[0]);},true);
+  handle('exportDesign',async(r:ExportRequest)=>{if(!r||!['project','runtime'].includes(r.format))throw Error('导出类型无效');const document=exportDocument(r.project,r.scope);if(r.format==='project'){const suffix=document.format==='sinking-star-project'?'.sstar.json':document.format==='sinking-star-world'?'.sstar-world.json':'.sstar-native-world.json';const result=await dialog.showSaveDialog(parent(),{title:projectWindows.text('导出可编辑工程'),defaultPath:((document.format==='sinking-star-project'?document.title:undefined)||document.name||'design').replace(/[<>:"/\\|?*]/g,'_')+suffix,filters:[{name:projectWindows.text('编辑工程'),extensions:['json']}]});if(result.canceled||!result.filePath)return null;return service.exportDesign(r,await projectWindows.fileAvailable(tab(),result.filePath));}const result=await dialog.showOpenDialog(parent(),{title:projectWindows.text('选择原生运行包的目标目录'),properties:['openDirectory','createDirectory']});if(result.canceled)return null;return service.exportDesign(r,result.filePaths[0]);},true);
   handle('storageScan',async()=>{storageManager=storage();return storageManager.inspect();});
   handle('storageClean',async(token,ids)=>{await service.assertStopped();return storageManager.clean(token,ids);},true);
   handle('playPreferences',()=>profiles().preferences());handle('playPreferencesSave',p=>profiles().setPreferences(p),true);
@@ -227,6 +234,7 @@ if(lock)app.whenReady().then(async()=>{
     return result;
   });
   handle('regionCapture',(p,selection)=>service.regionCapture(p,selection));handle('regionPreview',b=>service.regionPreview(b));
+  handle('regionBeamTurn',(bundle,yaw,reverse)=>service.regionBeamTurn(bundle,yaw,reverse));
   handle('assemblyList',()=>store.assemblies());handle('assemblySave',async b=>{await service.regionPreview(b);return store.saveAssembly(b);},true);handle('assemblyRemove',id=>store.removeAssembly(id),true);
   handle('assemblyImport',async()=>{const r=await dialog.showOpenDialog(parent(),{filters:[{name:projectWindows.text('原生组合'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>20_000_000)throw Error('组合文件超过20MB');const b=JSON.parse(await fs.readFile(r.filePaths[0],'utf8'));validateBundle(b);await service.regionPreview(b);return store.saveAssembly(b);},true);
   handle('assemblyExport',async b=>{validateBundle(b);const r=await dialog.showSaveDialog(parent(),{defaultPath:b.name+'.sstar-assembly.json',filters:[{name:projectWindows.text('原生组合'),extensions:['json']}]});if(!r.canceled&&r.filePath)await atomicWrite(r.filePath,JSON.stringify(b,null,2));},true);
@@ -245,15 +253,17 @@ if(lock)app.whenReady().then(async()=>{
   handle('worldSave',async(w:WorldProject,saveAs=false)=>{
     if(tab().singleLevel)return saveStandalone(w,saveAs);
     const key=pathKey(w.id);
-    if(w.native&&(saveAs||nativePaths.has(key)||!projectPaths.has(key)))return saveNative(nativeDocument(w),saveAs);
+    if(w.native&&(saveAs||nativePaths.has(key)||!projectPaths.has(key))){const file=await saveNative(nativeDocument(w),saveAs);return file?{path:file}:null;}
     await service.checkWorld(w);
-    let file=saveAs?undefined:projectPaths.get(pathKey(w.id));
+    const savedPath=projectPaths.get(key);
+    let title=w.name,file=saveAs?undefined:savedPath;
     if(!file){
       const folder=path.join(service.workspace,'projects');
       await fs.mkdir(folder,{recursive:true});
-      const choice=await dialog.showSaveDialog(parent(),{defaultPath:path.join(folder,w.id+'.sstar-world.json'),filters:[{name:projectWindows.text('大地图工程'),extensions:['sstar-world.json']}]});
+      const choice=await dialog.showSaveDialog(parent(),{defaultPath:path.join(folder,w.name.replace(/[<>:"/\\|?*]/g,'_')+'.sstar-world.json'),filters:[{name:projectWindows.text('大地图工程'),extensions:['sstar-world.json']}]});
       if(choice.canceled||!choice.filePath)return null;
       file=choice.filePath;
+      if(!savedPath&&['我的大地图','My Overworld',projectWindows.text('我的大地图')].includes(title))title=titleFromFilename(file)||title;
     }
     const target=await projectWindows.fileAvailable(tab(),file);
     try{
@@ -262,13 +272,14 @@ if(lock)app.whenReady().then(async()=>{
       await store.saveRecovery(upgradeWorld(previous),target,'manual');
       if(previous.sourceHash!==w.sourceHash||previous.sourceBuild!==w.sourceBuild||previous.version!==w.version)await atomicWrite(target+'.previous.bak',await fs.readFile(target,'utf8'));
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-    const saved=upgradeWorld(w);
+    const snapshot=title===w.name?w:{...w,name:title};
+    const saved=upgradeWorld(snapshot);
     if(!saved.native)saved.sourceEvidence={...service.evidence(saved),history:w.sourceEvidence?.history};
     const text=JSON.stringify(saved,null,saved.version===4?undefined:2);
     if(Buffer.byteLength(text)>64_000_000)throw Error('工程超过可保存的 64 MB，请缩小范围');
-    await store.commitProject(w,target,()=>atomicWrite(target,text));
-    await rememberProject(w,target);
-    return target;
+    await store.commitProject(snapshot,target,()=>atomicWrite(target,text));
+    await rememberProject(snapshot,target);
+    return {path:target,title};
   },true);
   handle('worldStartup',async()=>{
     const current=tab();
@@ -290,11 +301,11 @@ if(lock)app.whenReady().then(async()=>{
     let file=process.env.SINKING_STAR_OPEN_PROJECT;try{if(!file)file=JSON.parse(await fs.readFile(lastProject,'utf8')).file;}catch{}if(!file)return null;try{return await readWorldFile(file);}catch(e){throw Error('上次工程未能打开：'+String(e)+'。原文件保持不变。');}});
   handle('inspectCompatibility',async()=>{const r=await dialog.showOpenDialog(parent(),{title:projectWindows.text('只读查看工程兼容报告'),filters:[{name:projectWindows.text('编辑工程'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const file=r.filePaths[0];if((await fs.stat(file)).size>20_000_000)throw Error('工程超过 20MB');const w=JSON.parse(await fs.readFile(file,'utf8'));const issues:string[]=[];try{if(w.format==='sinking-star-native-world')await service.adaptNativeWorld(w);else if(w.format==='sinking-star-world')await service.adaptWorld(w);else await service.adaptProject(w);}catch(e){issues.push(String(e));}return{name:String(w.name??'未知工程'),build:String(w.sourceBuild??'未知'),hash:String(w.sourceHash??''),levels:(w.format==='sinking-star-world'&&Array.isArray(w.levels)?w.levels:w.format==='sinking-star-native-world'&&Array.isArray(w.scenes)?w.scenes:[{title:w.name,project:w}]).map((l:any)=>({name:String(l.title??''),template:String(l.project?.template??''),operations:Array.isArray(l.project?.operations)?l.project.operations.length:0})),issues};});
   handle('worldLoad',async()=>{const r=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'projects'),filters:[{name:projectWindows.text('大地图工程'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;return readWorldFile(r.filePaths[0]);},true);
-  handle('worldImport',async()=>{const r=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'projects'),filters:[{name:projectWindows.text('旧版单关工程'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>20_000_000)throw new Error('单关工程超过20MB');const p=await service.adaptProject(JSON.parse(await fs.readFile(r.filePaths[0],'utf8')));await service.checkProject(p);await service.preview(p);return upgradeProject(p);},true);
+  handle('worldImport',async()=>{const r=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'levels'),filters:[{name:projectWindows.text('旧版单关工程'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>20_000_000)throw new Error('单关工程超过20MB');const p=await service.adaptProject(JSON.parse(await fs.readFile(r.filePaths[0],'utf8')));await service.checkProject(p);await service.preview(p);return upgradeProject(p);},true);
   handle('worldBuild',w=>service.worldBuild(w),true);handle('worldDeploy',(w,e)=>service.worldDeploy(w,e),true);handle('worldLaunch',(w,e)=>service.worldLaunch(w,e),true);
   handle('worldReset',async w=>{const r=await dialog.showMessageBox(parent(),{type:'question',message:'重置当前工程的测试进度？',detail:'仅归档并重置本工程的专用测试战役，其他战役不受影响。',buttons:['取消','归档并重置'],defaultId:0,cancelId:0});return r.response===1?service.worldReset(w):'已取消重置';},true);
-  handle('save',async(p:EditorProject)=>{await service.checkProject(p);await fs.mkdir(path.join(service.workspace,'projects'),{recursive:true});const r=await dialog.showSaveDialog(parent(),{defaultPath:path.join(service.workspace,'projects',p.name+'.sstar.json'),filters:[{name:projectWindows.text('沉星之序编辑工程'),extensions:['sstar.json']}]});if(r.canceled||!r.filePath)return null;try{await fs.copyFile(r.filePath,r.filePath+'.pre-v06.bak',fs.constants.COPYFILE_EXCL);}catch(e){if(!['ENOENT','EEXIST'].includes((e as NodeJS.ErrnoException).code??''))throw e;}const file=await projectWindows.fileAvailable(tab(),r.filePath);await atomicWrite(file,JSON.stringify({...upgradeProject(p),sourceEvidence:{...service.evidence(p),history:p.sourceEvidence?.history}},null,2));return r.filePath;},true);
-  handle('load',async()=>{const r=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'projects'),filters:[{name:projectWindows.text('编辑工程 / 补丁'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>2_000_000)throw new Error('工程文件超过 2 MB');const p=await service.adaptProject(JSON.parse(await fs.readFile(r.filePaths[0],'utf8')));validateProject(p);await service.checkProject(p);await service.preview(p);return upgradeProject(p);},true);
+  handle('save',async(p:EditorProject)=>{await service.checkProject(p);await fs.mkdir(path.join(service.workspace,'levels'),{recursive:true});const r=await dialog.showSaveDialog(parent(),{defaultPath:path.join(service.workspace,'levels',p.name+'.sstar.json'),filters:[{name:projectWindows.text('沉星之序编辑工程'),extensions:['sstar.json']}]});if(r.canceled||!r.filePath)return null;try{await fs.copyFile(r.filePath,r.filePath+'.pre-v06.bak',fs.constants.COPYFILE_EXCL);}catch(e){if(!['ENOENT','EEXIST'].includes((e as NodeJS.ErrnoException).code??''))throw e;}const file=await projectWindows.fileAvailable(tab(),r.filePath);await atomicWrite(file,JSON.stringify({...upgradeProject(p),sourceEvidence:{...service.evidence(p),history:p.sourceEvidence?.history}},null,2));return r.filePath;},true);
+  handle('load',async()=>{const r=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'levels'),filters:[{name:projectWindows.text('编辑工程 / 补丁'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>2_000_000)throw new Error('工程文件超过 2 MB');const p=await service.adaptProject(JSON.parse(await fs.readFile(r.filePaths[0],'utf8')));validateProject(p);await service.checkProject(p);await service.preview(p);return upgradeProject(p);},true);
   handle('build',p=>service.buildProject(p),true);handle('prepare',()=>service.prepare(),true);handle('deploy',p=>service.deploy(p),true);handle('launch',()=>service.launch(),true);handle('restore',()=>service.restore(),true);
   handle('reveal',async()=>{await fs.mkdir(service.workspace,{recursive:true});await shell.openPath(service.workspace);});
   const requestedSize=process.env.SINKING_STAR_WINDOW_SIZE?.match(/^(\d+)x(\d+)$/);

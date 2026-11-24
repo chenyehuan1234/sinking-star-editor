@@ -38,8 +38,8 @@ export type ProjectBase={kind:'template';template:string}|{kind:'blank';width:nu
 export interface CameraPose {position:Vec3;target:Vec3;up:Vec3}
 export interface CameraOverride {id:number;position?:Vec3;target?:Vec3;pose?:CameraPose;nativePose?:CameraPose;upDistance?:number;southDistance?:number;lookAtSouthDistance?:number;fov?:number;panRate?:number;screenFov?:number;screenPanRate?:number;yaw?:number}
 export type CameraObjectKind='play'|'overview'|'height-lock'|'limiter'|'overview-region';
-export type CameraObjectEdit={kind:'clone';sourceId:number;sourceTemplate?:string;ids:Record<string,number>;offset:Vec3}|{kind:'patch';id:number;values:Record<string,number|string|boolean>}|{kind:'delete';ids:number[]};
-export type CameraObjectRequest={action:'create';kind:CameraObjectKind;position:Vec3;role?:'main'|'aux';sourceId?:number}|{action:'clone';id:number;offset:Vec3}|{action:'delete';id:number};
+export type CameraObjectEdit={kind:'clone';sourceId:number;sourceTemplate?:string;ids:Record<string,number>;offset:Vec3}|{kind:'patch';id:number;values:Record<string,number|string|boolean>}|{kind:'delete';ids:number[]}|{kind:'match-exposure';id:number;sourceId:number};
+export type CameraObjectRequest={action:'create';kind:CameraObjectKind;position:Vec3;role?:'main'|'aux';sourceId?:number}|{action:'clone';id:number;offset:Vec3}|{action:'delete';id:number}|{action:'match-exposure';id:number};
 export interface ViewGiverLinkRequest {ids:number[];slot:'view'|'overview'|'overview2';cameraId:number}
 export interface ViewGiverLinkResult {project:EditorProject;cameraId:number;copied:boolean}
 export interface CameraConfig {mode:'template'|'single'|'screens';screenCameraId?:number;screenSize?:[number,number];origin?:[number,number];margins?:[number,number];controls?:CameraOverride[];edits?:CameraObjectEdit[]}
@@ -110,6 +110,7 @@ export interface EditorApi {
   regionClipboard?(bundle?:RegionBundle):Promise<RegionBundle|null>;
   onRegionClipboardChange?(callback:()=>void):()=>void;
   regionPreview(bundle:RegionBundle):Promise<LevelView>;
+  regionBeamTurn?(bundle:RegionBundle,yaw:number,reverse:boolean):Promise<RegionBundle>;
   assemblyList():Promise<AssemblyItem[]>;
   assemblySave(bundle:RegionBundle):Promise<AssemblyItem>;
   assemblyRemove(id:string):Promise<void>;
@@ -139,7 +140,7 @@ export interface EditorApi {
   worldRecreations():Promise<WorldProject>;
   worldCreate():Promise<WorldProject>;
   worldValidate(w:WorldProject):Promise<WorldIssue[]>;
-  worldSave(w:WorldProject,saveAs?:boolean):Promise<string|null>;
+  worldSave(w:WorldProject,saveAs?:boolean):Promise<{path:string;title?:string}|null>;
   worldStartup():Promise<WorldProject|null>;
   worldLoad():Promise<WorldProject|null>;
   worldImport():Promise<EditorProject|null>;

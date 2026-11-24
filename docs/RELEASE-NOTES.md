@@ -1,3 +1,43 @@
+# v0.12.6 · 镜头、素材与工程修复
+
+## 中文
+
+### 镜头与试玩
+
+- 修复正常单屏中拾取总览卷轴后立即切换、无法返回的问题。单屏拾取只解锁视角，按游戏默认键 Tab 进入总览，再按 Tab 返回玩法镜头。规则分屏沿用原生总览关联。已有工程直接重新试玩或导出即可。
+- 单屏每张卷轴使用一个有效的视角关联，按「额外视角 → 地图总览 → 第二地图总览」取用。规则分屏可分别设置两个总览槽。
+- 修复跨模板总览继承了过亮曝光参数的问题。总览使用对应玩法镜头的曝光，保留独立构图，并可在镜头栏手动匹配主镜头曝光。已对「染色测试」构建结果核对曝光字段。
+
+### 素材、放置与属性
+
+- 重整光束发射器。水平和竖直各有九种实有颜色，加入红色（编号 0）。属性可直接改颜色和六向朝向，外观同步更新；竖直放置的 R 旋转按原生方向循环。修复部分发射器编辑器透镜配色和重复卡片。
+- 修复两种盗贼职业衣柜的放置字段，让衣柜切换到正确职业。
+- 放置普通物件时可吸附到墙壁外侧的同高格。常用整数项及坐标左侧增加步进按钮，位置变化即时反映在画布上。
+- 恢复荷叶启动延迟。升降平台速度可在单个平台的属性里调整。
+- 补齐光束颜色、原生职业预设、门闸外观、地形及首页类型等英文标签。
+
+### 工程、关卡库与社区
+
+- 工程和独立单关默认分别保存在工作区的 `projects` 和 `levels`。原有文件留在保存位置，并按格式归入对应列表。关卡库可打开已有独立单关文件、定位其文件夹并将其导入工程。
+- 修复 Ctrl+S 后顶部仍显示旧名字、导入单关丢失名称，以及发布时沿用改名前标题的问题。已有文件继续保存到原路径。
+- 工程关卡和社区列表支持缩略图网格，提供小、中、大尺寸及列表视图。网格可从更多菜单访问操作，标签横向显示。
+- 修复在桌面社区弹窗中框选文字、鼠标移出窗口内容后松开时误关弹窗的问题。
+
+## English
+
+- Fixed overview scrolls in single-screen levels. Picking up the scroll unlocks the view. Press Tab to open it and again to return to gameplay. Regular split-screen retains its native overview links. Rebuild or playtest an existing project to apply the fix.
+- Fixed overview exposure inherited from other templates and added **Match Main Camera Exposure**. Camera framing is preserved.
+- Reorganized beam emitters into horizontal and vertical groups with nine colors each, including red (ID 0). Fixed lens colors and duplicate cards. The inspector supports six directions and switches the appearance with the color. Fixed the two thief wardrobes.
+- Added wall-side placement snapping and left-side numeric steppers with live coordinate updates. Restored the lily-pad start delay and completed more English asset labels.
+- New projects and standalone levels save to separate folders by default. Fixed stale tab titles after saving, lost level titles on import, and outdated publishing titles. Added selectable thumbnail grid sizes, compact tags, and a fix for dialogs closing when text selection ends outside their content.
+
+## Windows 下载与验证 / Downloads and verification
+
+- Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。程序未签名。编辑与试玩需要本机安装 Steam 版《沉星之序》。
+- Windows x64 installer, portable ZIP, and SHA-256 checksums. The executable is unsigned. Editing and playtesting require a local Steam installation of the game.
+- 类型检查通过。Steam Build `26825502` 下运行的 435 项自动检查全部通过，涵盖单屏构建转换及分屏原生写回。已在隔离试玩中验证原生单屏配置可用 Tab 往返，新版的游戏内验收由玩家完成。
+- Type checking and all 435 automated tests passed on Steam Build `26825502`. An isolated playtest verified that the native single-screen configuration switches in and out with Tab. In-game acceptance of this release is left to players.
+
 # v0.12.5 · 编辑器中英文切换
 
 ## 中文

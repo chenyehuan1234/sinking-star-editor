@@ -25,10 +25,11 @@ import type {PreviewRequest,PreviewDelta} from '../preview-delta';
 import {diffPreview} from '../preview-delta';
 import{directoriesOverlap}from'./game-installation';
 import{estimatePreparation}from'./disk-space';import{materializeExample}from'../core/examples';
+import {cameraExposureSource,cameraView} from '../core/camera';
 import{sourceCamera,newCameraClone,cameraEditConfig}from'../core/camera-objects';
 import {auxiliaryCameraOverride} from '../screen-camera';import type{CameraObjectRequest,Vec3}from'../shared';
 import{mechanismIssues}from'../core/mechanism-check';
-import{freshWorldRun,scopedWorld}from'../core/runs';import{captureRegion,validateBundle}from'../core/regions';import{projectSources}from'../core/project';import type{RegionSelection,RegionBundle,RunRequest}from'../shared';
+import{freshWorldRun,scopedWorld}from'../core/runs';import{captureRegion,rotateSampledBeam,validateBundle}from'../core/regions';import{projectSources}from'../core/project';import type{RegionSelection,RegionBundle,RunRequest}from'../shared';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile,spawn } from 'node:child_process';
@@ -43,6 +44,7 @@ import type{WorldProject,WorldIssue}from'../shared';
 import{ExeReflection}from'../core/reflection';import{PropertyCodec}from'../core/properties';
 import{WorldCompiler,newWorld,validateWorld,worldIssues}from'../core/world';
 import{prefabs,validateReferences}from'../core/mechanisms';import{CampaignManager,type PlaytestCampaign}from'./campaigns';
+import {resolveBeam} from '../beam-emitter';
 import {buildObjectCatalog,currentCatalogLabels} from '../core/object-catalog';
 import type {ObjectCatalog} from '../catalog-types';
 import {NativeAssets} from './assets';
@@ -213,13 +215,25 @@ export class EditorService {
   }
   async viewGiverLink(input:EditorProject|WorldProject,r:import('../shared').ViewGiverLinkRequest){const {project,preview}=await this.cameraScene(input);if(!this.codec)throw Error('卷轴关联需要原生类型信息');const worker=input.format==='sinking-star-project'?await this.previewWorker():undefined;return worker?worker.request<import('../shared').ViewGiverLinkResult>('view-giver-link',{project,request:r}):linkViewGiver(this.pkg,this.codec,project,r,preview);}
   async cameraObject(input:EditorProject|WorldProject,request:CameraObjectRequest){const {project:p,preview}=await this.cameraScene(input);const c=this.codec;if(!c)throw Error('相机编辑需要原生类型信息');const file=preview(p),reserved=reservedEntityIds(p.operations,file.records.map(r=>r.id),p.camera);let edit;
-   if(request.action==='delete')edit={kind:'delete' as const,ids:[request.id]};
+   const exposureSource=(height?:number)=>cameraExposureSource(cameraView(c,file),p.camera,height);
+   if(request.action==='match-exposure'){
+     const target=file.records.find(record=>record.id===request.id);
+     const sourceId=exposureSource(target?Number(c.get(target,'position.z'))-Number(c.get(target,'up_distance')):undefined);
+     if(!sourceId)throw Error('此关没有可用的玩法镜头作为曝光来源');
+     edit={kind:'match-exposure' as const,id:request.id,sourceId};
+   }
+   else if(request.action==='delete')edit={kind:'delete' as const,ids:[request.id]};
    else if(request.action==='clone')edit=newCameraClone(c,file,file,request.id,request.offset,undefined,reserved);
    else if(request.action==='create'){if(!['play','overview','height-lock','limiter','overview-region'].includes(request.kind))throw Error('原生区域类别无效');const selected=request.role==='aux'?(request.sourceId?file.records.find(r=>r.id===request.sourceId&&r.type==='Camera_Control'&&!c.get(r,'is_for_map_overview',false)):file.records.find(r=>r.type==='Camera_Control'&&!c.get(r,'is_for_map_overview',false)&&Number(c.get(r,'minus_one_if_not_primary',0))!==-1)):undefined;if(request.sourceId&&!selected)throw Error('额外视角的来源镜头不存在或不是玩法镜头');if(selected)edit=newCameraClone(c,file,file,selected.id,[0,0,0],undefined,reserved);else{const source=sourceCamera(c,this.pkg,request.kind),origin=['x','y','z'].map(a=>Number(c.get(source.root,'position.'+a))),offset=request.position.map((n,i)=>n-origin[i])as Vec3;edit=newCameraClone(c,file,source.file,source.root.id,offset,source.template,reserved);}}
-   else throw Error('未知相机操作');let config=cameraEditConfig(p.camera,edit);if(request.action==='create'&&request.role!==undefined){if(request.kind!=='play'||!['main','aux'].includes(request.role))throw Error('镜头用途无效');if(request.role==='aux'&&edit.kind==='clone'){if(!edit.sourceTemplate){const original=auxiliaryCameraOverride(p.camera,edit.sourceId,edit.ids[edit.sourceId]);if(original)config.controls=[...(config.controls??[]),original];}const used=new Set(file.records.filter(r=>r.type==='Camera_Control').map(r=>String(c.get(r,'entity_name',''))));let name='extra_view',n=2;while(used.has(name))name='extra_view_'+n++;config=cameraEditConfig(config,{kind:'patch',id:edit.ids[edit.sourceId],values:{entity_name:name,minus_one_if_not_primary:-1}});}}if(request.action==='delete'){config.controls=config.controls?.filter(v=>v.id!==request.id);if(config.screenCameraId===request.id)delete config.screenCameraId;}preview({...p,camera:config});return config;
+   else throw Error('未知相机操作');let config=cameraEditConfig(p.camera,edit);
+   if(request.action==='create'&&request.kind==='overview'&&edit.kind==='clone'){
+     const sourceId=exposureSource(request.position[2]);
+     if(sourceId)config=cameraEditConfig(config,{kind:'match-exposure',id:edit.ids[edit.sourceId],sourceId});
+   }
+   if(request.action==='create'&&request.role!==undefined){if(request.kind!=='play'||!['main','aux'].includes(request.role))throw Error('镜头用途无效');if(request.role==='aux'&&edit.kind==='clone'){if(!edit.sourceTemplate){const original=auxiliaryCameraOverride(p.camera,edit.sourceId,edit.ids[edit.sourceId]);if(original)config.controls=[...(config.controls??[]),original];}const used=new Set(file.records.filter(r=>r.type==='Camera_Control').map(r=>String(c.get(r,'entity_name',''))));let name='extra_view',n=2;while(used.has(name))name='extra_view_'+n++;config=cameraEditConfig(config,{kind:'patch',id:edit.ids[edit.sourceId],values:{entity_name:name,minus_one_if_not_primary:-1}});}}if(request.action==='delete'){config.controls=config.controls?.filter(v=>v.id!==request.id);if(config.screenCameraId===request.id)delete config.screenCameraId;}preview({...p,camera:config});return config;
   }
   async levelCreateBlank(width=16,height=16){await this.unchanged();return createBlank(this.sourceHash,this.build,width,height);}
-  async presetPreview(key:string){const catalog=await this.objectCatalog(),configured=decodeGateKey(key),p=catalog.presets.find(p=>p.key===(configured?.key??key)&&p.parsed);if(configured&&p?.type!=='Gate')throw Error('配置只用于门闸');if(!p)throw new Error('预设不存在');const source=parseEntities(this.pkg.get(`data-common/${p.template}.entities`));const file:import('../core/entities').EntityFile={prefix:source.prefix,types:source.types,records:[]};placeNative(this.pkg,this.codec!,file,{kind:'prefab',id:900*0x100000+1,template:p.template,sourceId:p.sourceId,position:[0,0,0],assembly:p.type!=='Level_Entry'&&p.placement==='assembly',standaloneFreezer:p.type==='Freezer'||undefined,values:configured?gateValues(configured.draft):undefined});if(configured){file.records=file.records.map(r=>r.id===900*0x100000+1?this.codec!.patch(r,rotationValues(r.type,nativeQuaternion(configured.draft.yaw))):r);}return levelView(this.pkg,p.template,file,this.codec);}
+  async presetPreview(key:string){const catalog=await this.objectCatalog(),configured=decodeGateKey(key),p=resolveBeam(catalog,key)??catalog.presets.find(p=>p.key===(configured?.key??key)&&p.parsed);if(configured&&p?.type!=='Gate')throw Error('配置只用于门闸');if(!p)throw new Error('预设不存在');const source=parseEntities(this.pkg.get(`data-common/${p.template}.entities`));const file:import('../core/entities').EntityFile={prefix:source.prefix,types:source.types,records:[]};placeNative(this.pkg,this.codec!,file,{kind:'prefab',id:900*0x100000+1,template:p.template,sourceId:p.sourceId,position:[0,0,0],assembly:p.type!=='Level_Entry'&&p.placement==='assembly',standaloneFreezer:p.type==='Freezer'||undefined,values:configured?gateValues(configured.draft):p.placementValues});const yaw=configured?.draft.yaw??p.placementYaw;if(yaw!==undefined){file.records=file.records.map(r=>r.id===900*0x100000+1?this.codec!.patch(r,rotationValues(r.type,nativeQuaternion(yaw))):r);}return levelView(this.pkg,p.template,file,this.codec);}
   private thumbnailPath(key:string){if(typeof key!=='string'||!/^[a-f0-9]{16,128}$/.test(key))throw new Error('缩略图标识无效');return path.join(this.workspace,'cache','thumbnails-v04',this.sourceHash,key+'.png');}
   async thumbnailRead(key:string){try{const file=this.thumbnailPath(key),data=await fs.readFile(file);await fs.utimes(file,new Date(),new Date()).catch(()=>{});return'data:image/png;base64,'+data.toString('base64');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}}
   async thumbnailWrite(key:string,png:string){const file=this.thumbnailPath(key);if(typeof png!=='string'||!png.startsWith('data:image/png;base64,')||png.length>2_000_000)throw new Error('缩略图数据无效');const data=Buffer.from(png.slice(22),'base64');if(data.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw new Error('缩略图必须是 PNG');await atomicWrite(file,data);queueCacheTrim(this.workspace);}
@@ -515,6 +529,10 @@ export class EditorService {
    });
   }
   async regionCapture(p:EditorProject,selection:RegionSelection){await this.checkProject(p);const worker=await this.previewWorker();if(worker)return worker.request<RegionBundle>('capture',{project:p,selection});return captureRegion(this.codec!,applyProject(this.pkg,p,this.codec),p,selection,projectSources(p));}
+  async regionBeamTurn(bundle:RegionBundle,yaw:number,reverse:boolean){
+    if(!this.codec||bundle?.sourceHash!==this.sourceHash||bundle.sourceBuild!==this.build)throw Error('组合与当前游戏版本不一致');
+    return rotateSampledBeam(this.codec,bundle,yaw,reverse);
+  }
   async regionPreview(bundle:RegionBundle){validateBundle(bundle);if(bundle.sourceHash!==this.sourceHash||bundle.sourceBuild!==this.build)throw Error('组合与当前游戏版本不一致');const source=parseEntities(this.pkg.get('data-common/mirror_1.entities')),file={...source,records:[]};const p:EditorProject={format:'sinking-star-project',version:3,sourceHash:this.sourceHash,sourceBuild:this.build,template:'mirror_1',name:'region_preview',operations:[{kind:'stamp',id:900*0x100000+1,bundle:bundle.version===2?{...bundle,transfer:undefined,records:bundle.records.slice(0,200),terrain:bundle.terrain.slice(0,1024)}:bundle,position:[0,0,0],yaw:0}]};return levelView(this.pkg,'mirror_1',applyProject(this.pkg,p,this.codec,file),this.codec);}
   async runValidate(w:WorldProject,r:RunRequest){const scoped=scopedWorld(w,r);await this.checkWorld(scoped);const issues=await this.worldValidate(scoped);if(r.mode!=='world')for(const l of scoped.levels){const f=applyProject(this.pkg,l.project,this.codec);for(const e of f.records.filter(e=>e.type==='Door'))for(const field of ['target_level','switch_to_level_set']){const name=String(this.codec!.get(e,field,''));if(name&&!['intro','overworld'].includes(name)&&!scoped.levels.some(t=>[t.id,t.project.name,t.project.template,'ed_'+scoped.id+'_'+t.id].includes(name)))issues.push({severity:'error',levelId:l.id,entityId:e.id,message:l.title+'：出口依赖范围外关卡 '+name+'，请加入测试组或修改出口'});}}return issues;}
   async runPlan(w:WorldProject,r:RunRequest):Promise<PlaytestPlan>{

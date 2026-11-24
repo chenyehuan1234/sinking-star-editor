@@ -13,7 +13,7 @@ export type HomeShareSource={kind:ThumbnailSource;key:string;level?:string};
 export type HomePlaySource={kind:'project';key:string;level?:string}|{kind:'community';id:string;level?:string};
 export type CommunitySignIn={mode:'device';username:string}|{mode:'recover';username:string;recovery:string}|{mode:'legacy';username:string;password:string};
 export type CommunityRead={data:unknown;stale:boolean;checked?:true};
-export type LevelImportChoice = {kind:'download'|'file';key:string};
+export type LevelImportChoice = {kind:'download'|'file'|'standalone';key:string};
 export interface LevelImportSource {choice:LevelImportChoice;title:string;levels:HomeLevel[];primary:string}
 export interface HomeApi {
   list():Promise<HomeProject[]>;
@@ -21,11 +21,13 @@ export interface HomeApi {
   catalog():Promise<{projects:HomeProject[];directories:Record<string,HomeDirectory>}>;
   addDirectory():Promise<boolean>;
   open(key:string, level?:string):Promise<void>;
+  revealItem(key:string,source:ThumbnailSource):Promise<void>;
   importFile():Promise<HomeProject|null>;
   renameProject(key:string,title:string):Promise<void>;
   removeProject(key:string):Promise<void>;
   feedback(kind:'bug'|'idea'):Promise<void>;
   openImported(key:string):Promise<void>;
+  openLevelFile():Promise<void>;
   thumbnail(key:string, level:string, source?:ThumbnailSource):Promise<SceneThumbnail|null>;
   preview(key:string, level:string, source?:ThumbnailSource):Promise<{level:LevelView; cameraKey?:string;signature:string}|null>;
   thumbnailSave(key:string, level:string, image:SceneThumbnail,signature:string,source?:ThumbnailSource):Promise<void>;
@@ -54,6 +56,7 @@ export interface HomeApi {
   libraryAddFile():Promise<DownloadedLevel|null>;
   libraryAddLevels(key:string,ids:string[]):Promise<LibraryAddResult>;
   libraryAddScene(project:WorldProject,level:string):Promise<DownloadedLevel>;
+  standaloneLevels():Promise<LevelImportSource[]>;
   importPick():Promise<LevelImportSource|null>;
   importInto(project:WorldProject,choice:LevelImportChoice,folderId?:string):Promise<{project:WorldProject;primary:string;count:number}>;
   publish(input:{title:string;description:string;version:string;tags?:string[];id?:string;draftId?:string;images:boolean;cover?:boolean;previews?:string[]}):Promise<{id:string;warning?:string}>;

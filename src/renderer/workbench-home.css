@@ -57,3 +57,25 @@
 .hub-tag-editor .hub-tags button{font-size:12px;padding:2px 7px}
 .hub-tag-editor .hub-tags button[aria-pressed=true]{color:var(--hub-ink);background:var(--hub-accent);border-color:var(--hub-accent)}
 .hub-shell .hub-tag-editor input{width:180px;max-width:100%;min-height:26px;padding:3px 7px;font-size:12px}
+
+.hub-shell .hub-tags{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;align-items:center;max-width:100%}
+.hub-shell .hub-tags button{flex:0 0 auto;white-space:nowrap;width:auto;min-height:0;line-height:1.25;padding:2px 6px}
+.hub-shell .hub-tag-editor{min-width:0;max-width:100%}
+.hub-group-items{display:grid;gap:6px;min-width:0}
+.hub-grid{display:grid;gap:12px;min-width:0;grid-template-columns:repeat(var(--hub-columns),minmax(0,1fr))}
+.hub-cols-2{--hub-columns:2}.hub-cols-3{--hub-columns:3}.hub-cols-4{--hub-columns:4}
+.hub-main{container-type:inline-size}
+.hub-grid-card{display:flex;flex-direction:column;gap:6px;min-width:0;background:var(--hub-surface);border:1px solid var(--hub-line);border-radius:8px;padding:8px}
+.hub-grid-card>.hub-cover,.hub-grid-card>.hub-cover-holder .hub-cover{width:100%;aspect-ratio:16/9}
+.hub-grid-caption{display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0}
+.hub-grid-copy{display:flex;flex-direction:column;min-width:0}
+.hub-grid-title,.hub-grid-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-grid-title{display:block;min-height:28px;padding:0;border:0;background:none;text-align:left;color:inherit;font:inherit;font-weight:600}
+.hub-grid-copy small{color:var(--hub-muted)}
+.hub-grid-menu .hub-popover{z-index:5;display:grid;min-width:max-content}
+.hub-grid-menu .hub-popover .hub-icon{display:flex;align-items:center;justify-content:flex-start;width:100%;gap:8px;padding:5px 10px;min-height:34px}
+.hub-grid-menu .hub-popover .hub-icon::after{content:attr(title)}
+.hub-grid-card :is(button,a):focus-visible,.hub-view-control select:focus-visible{outline:2px solid var(--hub-accent,#a3d8bf);outline-offset:2px}
+@container (max-width:720px){.hub-cols-4{--hub-columns:3}}
+@container (max-width:520px){.hub-cols-3,.hub-cols-4{--hub-columns:2}}
+@container (max-width:300px){.hub-grid{--hub-columns:1}}

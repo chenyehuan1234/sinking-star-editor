@@ -2,7 +2,7 @@ import {nativeDocument,validateFolders} from '../native-project';
 import {validateNativeWorld} from './native-world';
 import {validateEditor,gameplayWorld,gameplayProject} from '../editor-organization';
 import { GamePackage,sha256 } from './package';
-import {parseEntities,writeEntities,type EntityFile,type EntityRecord}from './entities';
+import {parseEntities,type EntityFile,type EntityRecord}from './entities';
 import{PropertyCodec}from './properties';
 import{applyProject,validateProject,validName,projectSources}from './project';
 import type{EditorProject,Vec3,WorldProject,WorldIssue}from '../shared';
@@ -10,6 +10,7 @@ import{validateReferences}from'./mechanisms';
 import {cellKey,mapOrigin,mapSpawn,spatialEntryId,worldContains,worldVoxels,worldVerticalBounds,worldXYLimit} from '../world-space';
 import {waterLayout} from './water';
 import {appendVoxelTerrain} from './terrain';
+import {writeRuntimeEntities} from './runtime-views';
 export type{WorldProject,WorldIssue}from'../shared';
 export interface WorldBuild {changes:Map<string,Buffer>;resources:{source:string;target:string}[];issues:WorldIssue[];levelNames:Record<string,string>;revision:number}
 import {mergeManifests} from './manifests';
@@ -196,13 +197,13 @@ export class WorldCompiler {
       if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))throw new Error(`「${l.title}」缺少出口`);
       const localRevision=Number.parseInt(sha256('world-compiler-5'+JSON.stringify(gameplayProject(l.project))).slice(0,7),16)+1000;
       f.records=f.records.map(r=>r.type==='Settings'?this.codec.patch(r,{level_data_version:localRevision}):r);
-      changes.set(`data-common/${name}.entities`,writeEntities(f));changes.set(`data-common/${name}.level_manifest`,mergeManifests(projectSources(l.project).map(t=>this.pkg.get(`data-common/${t}.level_manifest`).toString())));
+      changes.set(`data-common/${name}.entities`,writeRuntimeEntities(f,this.codec));changes.set(`data-common/${name}.level_manifest`,mergeManifests(projectSources(l.project).map(t=>this.pkg.get(`data-common/${t}.level_manifest`).toString())));
       changes.set(`data/level_sets/${name}.level_set`,Buffer.from(`[1]\n${name}\n`));
       for(const ext of['all_paint_data','all_lightmap_data'])resources.push({source:`data-common/${l.project.template}.${ext}`,target:`data-common/${name}.${ext}`});
     }
     for(const name of['overworld','intro']){
       const hub=this.mapFile(w,name,revision,spawn),refs=validateReferences(this.codec,hub);if(refs.length)throw new Error('大地图：'+refs.join('；'));
-      changes.set(`data-common/${name}.entities`,writeEntities(hub));
+      changes.set(`data-common/${name}.entities`,writeRuntimeEntities(hub,this.codec));
       changes.set(`data-common/${name}.level_manifest`,mergeManifests(['mirror_1','3d_intro_heroes',...(w.map.entries.some(e=>e.appearance)?['overworld']:[]),...w.map.entries.flatMap(e=>e.prototype?[e.prototype.template]:[]),...projectSources(mapProject(w))].map(t=>this.pkg.get(`data-common/${t}.level_manifest`).toString()),['Shape_Plane_Square_1','GAME_OVER_Entry_Locked_A','queen']));
     }
     return{changes,resources,issues,levelNames,revision};

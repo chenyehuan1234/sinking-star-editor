@@ -4,6 +4,7 @@ import {GatePlacementPopover} from './gate-controls';
 import {TerrainPlacementPopover,terrainPlacementNames,type TerrainCardColors} from './terrain-palette-controls';
 import type {TerrainPlacementKind} from '../terrain-paint';
 import {gateDraft,gateLibraryDraft,gateVisual,configureGate,resolveGate,decodeGateKey,type GateDraft} from '../gate-config';
+import {beamColors,beamMount,decodeBeamKey,isBeamColor,resolveBeam} from '../beam-emitter';
 import {assetFamilyId} from '../asset-variants';
 import {layoutAssets,rememberAssetScroll,restoreAssetScroll} from '../asset-layout';
 import{recentPlacement}from'../recent-assets';
@@ -25,6 +26,7 @@ function AssetBrowser({onTerrain,terrainColors,terrainActive,catalog,selected,on
  const[choices,getChoices,saveChoices]=useLocalMemory('assetVariants0714:'+(catalog?.sourceHash??'loading'),v=>Object.fromEntries(Object.entries(v&&typeof v==='object'?v:{}).filter(([,v])=>typeof v==='string'))as Record<string,string>);
  const[expanded,getExpanded,saveExpanded]=useLocalMemory('assetExpanded0715:'+(catalog?.sourceHash??'loading'),v=>Object.fromEntries(Object.entries(v&&typeof v==='object'?v:{}).filter(([,v])=>v===true))as Record<string,boolean>);
  const[gatePrefs,setGatePrefs]=useState<Record<string,GateDraft>>(()=>readPref('gatePlacementAlpha4:'+(catalog?.sourceHash??''),{})),[gatePopup,setGatePopup]=useState<{family:AssetFamily;preset:ObjectPreset;anchor:DOMRect}|null>(null);
+ const selectedBeam=decodeBeamKey(selected??'');
  const selectedBase=selected?decodeGateKey(selected)?.key??selected:undefined;
  function gateSettings(p:ObjectPreset){if(p.placementValues)return gateDraft(p);const legacy=gatePrefs['Gate:'+gateVisual(p)+':'+(gateForm(p)==='up'?'short':gateForm(p))];return gateLibraryDraft(catalog!,p,gatePrefs[gatePreferenceKey(p)]??(legacy?{...legacy,appearance:gateForm(p)==='up'?'up' as const:'down' as const}:undefined));}
  function preparedGate(family:AssetFamily,p:ObjectPreset){if(p.type!=='Gate'||!catalog||mode!=='all')return p;try{return configureGate(catalog,p,gateSettings(p));}catch{return p;}}
@@ -40,7 +42,16 @@ function AssetBrowser({onTerrain,terrainColors,terrainActive,catalog,selected,on
  const groups=useMemo(()=>{
   const list:(AssetFamily&{preferred?:string})[]=[];
   const allFamilies=catalog?assetFamilies(catalog):[];if(mode!=='all'&&catalog)for(const key of mode==='recent'?recent:favorites){try{const p=resolveGate(catalog,key);if(p){const family=allFamilies.find(f=>f.id===assetFamilyId(p)),variant=family&&(variantForKey(family,decodeGateKey(p.key)?.key)??family.variants[0]);if(family&&variant&&(!filterType||filterType==='Gate')&&variantMatches(family,{...family.variants[0],searchText:family.label+' '+p.values.flavor},query))list.push({...family,id:family.id+':snapshot:'+key,variants:[{...variant,preset:p,aliases:[p],label:gateFormLabel(gateForm(p))}],preferred:key});}}catch{}}
-  for(const family of allFamilies){if(filterType&&family.type!==filterType||!filterType&&mode==='all'&&category&&family.category!==category)continue;
+  if(mode!=='all'&&catalog&&(!filterType||filterType==='Promesst_Light'))for(const key of mode==='recent'?recent:favorites){
+   const p=resolveBeam(catalog,key)??catalog.presets.find(p=>p.key===key&&p.type==='Promesst_Light'&&p.parsed);
+   if(!p)continue;
+   const color=Number(p.signature.color??0),label=isBeamColor(color)?beamColors[color].label:p.label;
+   const mount=beamMount(p.signature)==='horizontal'?'水平光束发射器':'竖直光束发射器',details=mount+' · '+label;
+   const family={id:assetFamilyId(p)+':snapshot:'+key,label:details,type:p.type,category:p.category,variants:[{preset:p,aliases:[p],label,details,searchText:(details+' '+p.label+' '+p.template).toLowerCase()}],preferred:key};
+   if(variantMatches(family,family.variants[0],query))list.push(family);
+  }
+  for(const family of allFamilies){
+   if(family.type==='Promesst_Light'&&mode!=='all')continue;if(filterType&&family.type!==filterType||!filterType&&mode==='all'&&category&&family.category!==category)continue;
    const variants=family.variants.filter(v=>variantMatches(family,v,query));if(!variants.length)continue;
    const order=mode==='recent'?recent:mode==='favorites'?favorites:[],preferred=order.find(key=>variants.some(v=>v.aliases.some(p=>p.key===key)));if(mode!=='all'&&!preferred)continue;
    list.push({...family,variants,preferred});
@@ -54,7 +65,7 @@ function AssetBrowser({onTerrain,terrainColors,terrainActive,catalog,selected,on
  function remember(family:AssetFamily,p:ObjectPreset){saveChoices({...getChoices(),[family.id]:p.key});}
  function choose(family:AssetFamily,p:ObjectPreset,drag=false){remember(family,p);onChoose(p,drag);}
  function renderCard(family:AssetFamily&{preferred?:string},column:number,cardTop:number,cardHeight:number,explicit?:AssetVariant,optionIndex?:number){
-  const preferred=mode==='recent'?family.preferred:mode==='favorites'&&!favorites.includes(choices[family.id])?family.preferred:choices[family.id],variant=explicit??variantForKey(family,selectedBase)??variantForKey(family,preferred?decodeGateKey(preferred)?.key??preferred:undefined)??variantForKey(family,family.preferred)??family.variants[0],original=family.type==='Gate'&&mode==='all'?variant.preset:variant.aliases.find(a=>a.key===selectedBase)??variant.aliases.find(a=>a.key===preferred)??variant.preset,isFavorite=variant.aliases.some(a=>favorites.includes(a.key)),isSelected=!family.unavailable&&(explicit?variant.aliases.some(a=>a.key===selected||a.key===selectedBase):selected===original.key||!!variantForKey(family,selectedBase));
+  const preferred=mode==='recent'?family.preferred:mode==='favorites'&&!favorites.includes(choices[family.id])?family.preferred:choices[family.id],variant=explicit??variantForKey(family,selectedBase)??variantForKey(family,preferred?decodeGateKey(preferred)?.key??preferred:undefined)??variantForKey(family,family.preferred)??family.variants[0],original=(family.type==='Gate'||family.type==='Promesst_Light')&&mode==='all'?variant.preset:variant.aliases.find(a=>a.key===selectedBase)??variant.aliases.find(a=>a.key===preferred)??variant.preset,isFavorite=variant.aliases.some(a=>favorites.includes(a.key)),isSelected=!family.unavailable&&(explicit?variant.aliases.some(a=>a.key===selected||a.key===selectedBase||selectedBeam&&family.type==='Promesst_Light'&&decodeBeamKey(a.key)?.color===selectedBeam.color&&(beamMount(a.signature)==='horizontal')===(selectedBeam.mount==='horizontal')):selected===original.key||!!variantForKey(family,selectedBase));
   const p=preparedGate(family,original),favorite=isFavorite||favorites.includes(p.key);
   return <div className={'s-asset-card s-family-card '+(explicit?'s-variant-card ':'')+(p.type==='Gate'?'s-gate-card ':'')+(isSelected?'active':'')} style={{position:'absolute',left:6+column*(width-12)/columns,top:cardTop,width:(width-12)/columns-6,height:cardHeight-6}} key={explicit?p.key:family.id} data-family-id={explicit?undefined:family.id} data-parent-family={explicit?family.id:undefined} data-option-index={optionIndex} data-preset-key={p.key}>
    <button disabled={!!family.unavailable} className="s-asset-pick" draggable={false} title={uiLabel(family.unavailable??variant.details)} onClick={()=>{const down=pointer.current;pointer.current=null;if(down&&(down.moved||down.cancelled))return;choose(family,p);}} onPointerDown={e=>{if(e.button===0&&!compact){pointer.current={key:p.key,x:e.clientX,y:e.clientY,moved:false,cancelled:false};choose(family,p,true);}}} onDragStart={e=>{e.dataTransfer.setData('application/x-sstar-preset',p.key);e.dataTransfer.effectAllowed='copy';choose(family,p,true);}} onDragEnd={onDragEnd}><NativeThumbnail preset={p}/><span>{explicit&&p.type==='Gate'?variant.label.split(' · ').map((part,i)=><React.Fragment key={i}>{i>0&&<br/>}{uiLabel(part)}</React.Fragment>):explicit?uiLabel(variant.label):p.type==='Gate'&&language==='zh-CN'?family.label.replace('普通门闸 · ','').replace('怪物门闸 · ','')+(family.label.startsWith('怪物')?'怪物门':'门闸'):uiLabel(family.label)}</span></button>

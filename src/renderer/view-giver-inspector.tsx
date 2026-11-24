@@ -18,5 +18,5 @@ export function ViewGiverInspector({entities,level,busy,onLink,onEdit}:{entities
    {groups.map(([kind,name])=>{const items=cameras.filter(c=>kind==='overview'?c.overview:!c.overview&&c.primary===(kind==='main'));return items.length?<optgroup key={kind} label={name}>{items.map(c=><option key={c.id} value={c.id}>{c.name} · #{c.id}</option>)}</optgroup>:null;})}
   </select>{target&&onEdit&&<IconButton icon="eye" label={'编辑卷轴'+label+'镜头'} disabled={busy} onClick={()=>onEdit(target.id)}/>}</div></div>;
  }
- return <details className="s-inspector-section" open><summary>{uiText("卷轴镜头关联")}</summary>{selector('view','额外视角')}<p className="s-muted">{uiText("选择正常游玩镜头时会复制为辅助视角，保留原主镜头。玩家取得卷轴后，用游戏的切换视角操作查看。")}</p>{selector('overview','地图总览')}{selector('overview2','第二地图总览')}<p className="s-muted">{uiText("总览两项按需选择；普通俯视／侧视只需设置“额外视角”。")}</p></details>;
+ return <details className="s-inspector-section" open><summary>{uiText("卷轴镜头关联")}</summary>{selector('view','额外视角')}<p className="s-muted">{uiText("选择正常游玩镜头时会复制为辅助视角，保留原主镜头。玩家取得卷轴后，用游戏的切换视角操作查看。")}</p>{selector('overview','地图总览')}{selector('overview2','第二地图总览')}<p className="s-muted">{level.camera?.perScreen?uiText("总览两项按需选择；普通俯视／侧视只需设置“额外视角”。"):uiText("单屏每张卷轴解锁一个视角，优先使用额外视角，其次是地图总览和第二地图总览。拾取后按 Tab 切换。规则分屏可分别使用两个总览槽。")}</p></details>;
 }

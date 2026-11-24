@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {standaloneTitle} from './home-library';
 import {randomUUID} from 'node:crypto';
 import type {EditorService} from './service';
 import type {EditorProject,EditOp,WorldLevel,WorldProject} from '../shared';
@@ -35,8 +36,8 @@ export async function fileImport(file:string):Promise<ImportDesign>{
   const design=JSON.parse(await fs.readFile(file,'utf8')) as EditorProject|WorldProject;
   if(design.format==='sinking-star-project'){
     validateProject(design);
-    const {name,title=name}=design;
-    return {title,directory:[{id:name,title}],primary:name,levels:[{id:name,title,project:design}]};
+    const {name}=design,title=standaloneTitle(file,design);
+    return {title,directory:[{id:name,title}],primary:name,levels:[{id:name,title,project:{...design,title}}]};
   }
   if(design.format!=='sinking-star-world'||design.native||design.levels?.length!==1)throw Error('请选择单关分享包或只包含一关的工程');
   validateWorld(design);
@@ -52,7 +53,7 @@ export async function fileForLibrary(file:string,editorVersion:string){
   }
   if(size>shareExpandedLimit)throw Error('工程文件超过 64 MiB');
   const design=JSON.parse(await fs.readFile(file,'utf8')) as EditorProject|WorldProject;
-  if(design.format==='sinking-star-project')return encodeShare(design,'level',editorVersion).bytes;
+  if(design.format==='sinking-star-project')return encodeShare({...design,title:standaloneTitle(file,design)},'level',editorVersion).bytes;
   if(design.format!=='sinking-star-world'||design.native||design.levels?.length!==1)throw Error('请选择单关文件、关卡组分享包或只包含一关的工程');
   return encodeShare(design,'group',editorVersion,undefined,design.levels[0].id).bytes;
 }
@@ -93,6 +94,7 @@ export async function appendImportedLevels(engine:EditorService,target:WorldProj
         if(Object.keys(values).length)patches.push({kind:'properties',id:record.id,values});
       }
       level.name=id;
+      level.title=source.title;
       level.operations.push(...patches);
       const validated=applyProject(engine.pkg,level,engine.codec);
       const errors=validateReferences(engine.codec,validated);

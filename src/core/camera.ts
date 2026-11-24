@@ -6,7 +6,7 @@ import{validatePose,nativePoseRotation,nativeScreenPose,nativeScreenParameters,o
 import{selectedScreenCamera}from'../screen-camera';
 import{cameraTarget}from'../camera-math';
 import{cameraLayer}from'../camera-layout';
-import{applyCameraEdits,validateCameraEdits,cameraCategory,cameraManaged,cameraObjectLabel}from'./camera-objects';import type{GamePackage}from'./package';
+import{applyCameraEdits,validateCameraEdits,exposureFields,cameraCategory,cameraManaged,cameraObjectLabel}from'./camera-objects';import type{GamePackage}from'./package';
 import type {CameraConfig,CameraView,Vec3} from '../shared';
 import type {EntityFile} from './entities';
 import type {PropertyCodec} from './properties';
@@ -24,8 +24,34 @@ export function validateCamera(config:CameraConfig|undefined){
   for(const control of config.controls??[]){if(!Number.isInteger(control.id)||control.id<1||seen.has(control.id))throw new Error('相机标识无效或重复');seen.add(control.id);if(control.nativePose)validatePose(control.nativePose);if(control.pose){validatePose(control.pose);if(control.position||control.target||control.yaw!==undefined)throw Error('完整镜头姿态不能同时包含旧位置或朝向覆盖');}if(control.yaw!==undefined&&(!Number.isFinite(control.yaw)||Math.abs(control.yaw)>360||!control.target||config.mode==='screens'&&control.yaw!==0))throw Error('镜头水平旋转需要单场景模式和构图目标');if(control.target&&(!Array.isArray(control.target)||control.target.length!==3||!control.target.every(n=>Number.isFinite(n)&&Math.abs(n)<100000)))throw new Error('相机构图目标无效');if(control.position&&control.target)throw new Error('相机不能同时指定原始位置和构图目标');if(control.position&&(!Array.isArray(control.position)||control.position.length!==3||!control.position.every(n=>Number.isFinite(n)&&Math.abs(n)<100000)))throw new Error('相机位置无效');for(const [key,min,max]of [['upDistance',.1,2000],['southDistance',0,2000],['lookAtSouthDistance',-2000,2000],['fov',5,120],['panRate',.01,100],['screenFov',5,120],['screenPanRate',.01,100]]as const){const n=control[key];if(n!==undefined&&(!Number.isFinite(n)||n<min||n>max))throw new Error('镜头参数无效：'+key);}}
 }
 
+export function cameraExposureSource(view:CameraView,config:CameraConfig|undefined,height?:number){
+  if(view.layered&&height!==undefined){
+    const nearest=view.layers?.filter(layer=>layer.baseZ!==undefined&&layer.cameraId)
+      .sort((a,b)=>Math.abs(a.baseZ!-height)-Math.abs(b.baseZ!-height))[0];
+    if(nearest?.cameraId)return nearest.cameraId;
+  }
+  return selectedScreenCamera(view,config)?.id;
+}
+
+function inheritOverviewExposure(c:PropertyCodec,file:EntityFile,config:CameraConfig|undefined,ids:ReadonlySet<number>){
+  if(!ids.size)return;
+  const view=cameraView(c,file),byId=new Map(file.records.map(record=>[record.id,record]));
+  file.records=file.records.map(record=>{
+    if(!ids.has(record.id)||cameraCategory(c,record)!=='overview')return record;
+    const control=config?.controls?.find(control=>control.id===record.id);
+    const height=control?.nativePose?.target[2]??control?.target?.[2]??Number(c.get(record,'position.z'))-Number(c.get(record,'up_distance'));
+    const sourceId=cameraExposureSource(view,config,height),source=sourceId===undefined?undefined:byId.get(sourceId);
+    return source?c.copyFields(record,source,exposureFields):record;
+  });
+}
+
 export function applyCamera(c:PropertyCodec,file:EntityFile,config:CameraConfig|undefined,pkg?:GamePackage){
-  validateCamera(config);applyCameraEdits(c,file,config?.edits,pkg);if(!config||config.mode==='template'&&!config.controls?.some(c=>c.nativePose))return;
+  validateCamera(config);
+  const inheritedExposure=applyCameraEdits(c,file,config?.edits,pkg);
+  if(!config||config.mode==='template'&&!config.controls?.some(c=>c.nativePose)){
+    inheritOverviewExposure(c,file,config,inheritedExposure);
+    return;
+  }
   const available=new Set(file.records.filter(r=>r.type==='Camera_Control').map(r=>r.id));
   const settings=file.records.find(r=>r.type==='Settings');
   const screensEnabled=config.mode==='screens'||config.mode==='template'&&Boolean(settings&&c.get(settings,'per_screen_camera',false));
@@ -96,6 +122,7 @@ export function applyCamera(c:PropertyCodec,file:EntityFile,config:CameraConfig|
     return c.patch(r,values);
   });
   file.records=file.records.map(r=>{const p=anchors.get(r.id);if(!p)return r;const values:Record<string,number>={};['x','y','z'].forEach((a,i)=>{values['position.'+a]=p[i];values['visual_position.'+a]=p[i];});return c.patch(r,values);});
+  inheritOverviewExposure(c,file,config,inheritedExposure);
 }
 
 function hasCameraLayers(c:PropertyCodec,settings:EntityRecord|undefined){

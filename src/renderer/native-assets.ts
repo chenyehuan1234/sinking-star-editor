@@ -1,6 +1,7 @@
 import {performanceCapture as perf,type Ticket} from './performance-capture';
 import type {AssetKind,AssetValue} from '../asset-diagnostics';
 import {rememberMaterialShader,rememberEntityPurpose,materialPurpose} from '../render-purpose';
+import {beamColors,beamEntityColor,isBeamColor} from '../beam-emitter';
 import {helperScenery} from './scene-display';
 import * as T from 'three';
 import type {EntityView} from '../shared';
@@ -52,7 +53,28 @@ export class ViewAssets {
       if(a.map)await this.texture(a.map).then(t=>{mat.map=t;mat.needsUpdate=true;this.changed();}).catch(e=>this.failed(a.map+': '+String(e)));
       if(this.disposed)mat.dispose();return mat;
     }).catch(e=>{this.failed(name+': '+String(e));return new T.MeshStandardMaterial({color:'#c87b51',roughness:.9,wireframe:true});});this.materials.set(name,p);}else perf.reuseAsset('material');return p;}
-  async entity(e:EntityView):Promise<T.Mesh<T.BufferGeometry,T.Material|T.Material[]>>{if(helperScenery(e)){const proxy=new T.Mesh(new T.SphereGeometry(1,8,6),new T.MeshBasicMaterial({color:0x7398a6,wireframe:true,transparent:true,opacity:.16,depthWrite:false}));proxy.userData.ownedGeometry=true;proxy.userData.ownedMaterial=true;proxy.userData.nativeNotice='原生远景或辅助对象，特殊材质未复现';return proxy;}const a=e.type==='Decal'?{geometry:this.decalGeometry??=new T.PlaneGeometry(1,1),materials:e.materials?.length?e.materials:['default']}:await this.geometry(e.mesh,['Guy','Monster'].includes(e.type));const names=a.materials.map((name,i)=>e.materials?.[i]||name);const materials=await Promise.all(names.map(n=>this.material(n)));if(['Inanimate','Decal','Animating','Procedurally_Animating','Outline_Override'].includes(e.type)&&materials.some(m=>m.userData.unsupportedEffect)){rememberEntityPurpose(e,"effect");return this.entity(e);}const tinted=materials.map(m=>{if(!e.tint||e.tint.every(v=>v===1))return m;const key=m.name+':'+e.tint.join(',');let v=this.variants.get(key);if(!v){v=m.clone();v.color.multiply(new T.Color(...e.tint));v.onBeforeCompile=m.onBeforeCompile;v.customProgramCacheKey=m.customProgramCacheKey;this.variants.set(key,v);}return v;});const visibility=e.accessoryMask,inventory=Number(e.nativeProperties?.find(p=>p.field.name==='inventory_flags')?.value??0);const filtered=tinted.map(m=>{const mask=Number(m.userData.mask??0)>>>0;if(visibility!==undefined&&mask&&(mask&(visibility>>>0))===0||e.type==='Guy'&&(/prom_wand/.test(m.name)&&!(inventory&1024)||/prom_torc/.test(m.name)&&!(inventory&2048)||/prom_prism/.test(m.name)&&!(inventory&4096))){const key='hidden:'+m.uuid;let hidden=this.variants.get(key);if(!hidden){hidden=m.clone();hidden.visible=false;this.variants.set(key,hidden);}return hidden;}return m;});const mesh=new T.Mesh(a.geometry,filtered);if(e.type==='Decal')mesh.position.z=.015;return mesh;}
+  private beamLens(color: keyof typeof beamColors){
+    const key='beam-lens:'+color;
+    let lens=this.variants.get(key);
+    if(lens)return lens;
+    const tint=new T.Color(beamColors[color].display);
+    lens=new T.MeshStandardMaterial({color:tint,emissive:tint,emissiveIntensity:.8,roughness:.6,toneMapped:false});
+    if(color===7){
+      lens.onBeforeCompile=shader=>{
+        shader.vertexShader='varying vec3 beamLensPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbeamLensPosition=position;');
+        shader.fragmentShader='varying vec3 beamLensPosition;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',[
+          '#include <emissivemap_fragment>',
+          'vec3 spectrum=0.55+0.45*cos(10.0*(beamLensPosition.y+0.38*beamLensPosition.x+0.1*beamLensPosition.z)+vec3(0.0,2.094,4.188));',
+          'diffuseColor.rgb=spectrum*0.65;',
+          'totalEmissiveRadiance=spectrum*0.9;',
+        ].join('\n'));
+      };
+      lens.customProgramCacheKey=()=>'beam-rainbow-lens';
+    }
+    this.variants.set(key,lens);
+    return lens;
+  }
+  async entity(e:EntityView):Promise<T.Mesh<T.BufferGeometry,T.Material|T.Material[]>>{if(helperScenery(e)){const proxy=new T.Mesh(new T.SphereGeometry(1,8,6),new T.MeshBasicMaterial({color:0x7398a6,wireframe:true,transparent:true,opacity:.16,depthWrite:false}));proxy.userData.ownedGeometry=true;proxy.userData.ownedMaterial=true;proxy.userData.nativeNotice='原生远景或辅助对象，特殊材质未复现';return proxy;}const a=e.type==='Decal'?{geometry:this.decalGeometry??=new T.PlaneGeometry(1,1),materials:e.materials?.length?e.materials:['default']}:await this.geometry(e.mesh,['Guy','Monster'].includes(e.type));const names=a.materials.map((name,i)=>e.materials?.[i]||name);const materials=await Promise.all(names.map(n=>this.material(n)));if(['Inanimate','Decal','Animating','Procedurally_Animating','Outline_Override'].includes(e.type)&&materials.some(m=>m.userData.unsupportedEffect)){rememberEntityPurpose(e,"effect");return this.entity(e);}const beam=e.type==='Promesst_Light'?beamEntityColor(e):undefined;const tinted=materials.map((m,i)=>{if(beam!==undefined){return isBeamColor(beam)&&/^BasicTint_A$/i.test(names[i])?this.beamLens(beam):m;}if(!e.tint||e.tint.every(v=>v===1))return m;const key=m.name+':'+e.tint.join(',');let v=this.variants.get(key);if(!v){v=m.clone();v.color.multiply(new T.Color(...e.tint));v.onBeforeCompile=m.onBeforeCompile;v.customProgramCacheKey=m.customProgramCacheKey;this.variants.set(key,v);}return v;});const visibility=e.accessoryMask,inventory=Number(e.nativeProperties?.find(p=>p.field.name==='inventory_flags')?.value??0);const filtered=tinted.map(m=>{const mask=Number(m.userData.mask??0)>>>0;if(visibility!==undefined&&mask&&(mask&(visibility>>>0))===0||e.type==='Guy'&&(/prom_wand/.test(m.name)&&!(inventory&1024)||/prom_torc/.test(m.name)&&!(inventory&2048)||/prom_prism/.test(m.name)&&!(inventory&4096))){const key='hidden:'+m.uuid;let hidden=this.variants.get(key);if(!hidden){hidden=m.clone();hidden.visible=false;this.variants.set(key,hidden);}return hidden;}return m;});const mesh=new T.Mesh(a.geometry,filtered);if(e.type==='Decal')mesh.position.z=.015;return mesh;}
   async prune(root:T.Object3D,geometryBudget=128*2**20,textureBudget=256*2**20){
     const usedGeometry=new Set<T.BufferGeometry>(),usedMaterial=new Set<T.Material>(),usedTexture=new Set<T.Texture>(),usedTextureNames=new Set<string>();
     root.traverse(o=>{const mesh=o as T.Mesh;if(!mesh.isMesh)return;usedGeometry.add(mesh.geometry);for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material]){usedMaterial.add(material);for(const name of material.userData.nativeTextureNames??[])if(typeof name==='string')usedTextureNames.add(name);for(const v of Object.values(material))if(v instanceof T.Texture)usedTexture.add(v);}});
