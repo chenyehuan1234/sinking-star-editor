@@ -2,7 +2,7 @@
 
 A fan-made 3D level editor for the Windows version of Order of the Sinking Star. Design a puzzle from scratch, start with a template from the original game, or build an overworld connecting several levels.
 
-<a href="README.md"><kbd>简体中文</kbd></a> · **English**
+[Bilingual README / 中英双语说明](README.md) · **English**
 
 **Current version v0.12.4** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes in Chinese](docs/RELEASE-NOTES.md#v0124--列表试玩与按组补图) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
