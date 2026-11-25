@@ -3,7 +3,7 @@ import {cameraHistoryIds} from './camera-ids';
 export type ObjectKey=`entity:${number}`|`entry:${string}`;
 export interface EditorGroup {id:string;name:string;members:ObjectKey[]}
 export interface CameraPlan {start:[number,number];columns:number;rows:number}
-export interface EditorMetadata {groups:EditorGroup[];cameraPlan?:CameraPlan}
+export interface EditorMetadata {groups:EditorGroup[];cameraPlan?:CameraPlan;solution?:import('./solution').LevelSolution}
 export const entityKey=(id:number):ObjectKey=>`entity:${id}`;
 export const entryKey=(id:string):ObjectKey=>`entry:${id}`;
 export function validateEditor(v:EditorMetadata|undefined){

@@ -33,8 +33,8 @@ const variants = {
     titles:{reference:'完整规范示例',basics:basics.name,cooperation:cooperation.name,optics:optics.name},
     examples:'下面是合法布局示例。请根据设计目标生成自己的布局。',
     rules:[
-      '每关必填 name（1–100 字）、grid（字符串数组）和 objects（物件数组）。有门闸或开关时加 channels。只输出一个 JSON 对象。不要加其它字段、解释或 Markdown。',
-      'grid 是等宽行，每边 4–64 格，建议先用 6–16 格。每个字符是 .（地板）或 #（实墙）。编辑器会自动加连续底层与外圈墙。at 是整数 [列, 行]，左上为 [0, 0]，向右列增加，向下行增加。只支持单屏平面，边缘不循环。',
+      '每关必填 name（1–100 字）、grid（字符串数组）和 objects（物件数组）。有门闸或开关时加 channels。输出纯 JSON，不要加其它字段、解释或 Markdown。',
+      'grid 是等宽行，每边 4–64 格，建议先用 6–16 格。每个字符是 .（地板）或 #（实墙）。编辑器会自动加连续底层与外圈墙。at 是整数 [列, 行]，左上为 [0, 0]，向右列增加，向下行增加。每关都是单屏平面，边缘不循环。',
       'objects 最多 512 项。每项必填 type 和 at，且只能放在 . 格。共格时分别写每个物件，使用相同的 at。同格内每一对物件都须符合以下规则：exit 可与 hero、rock、crystal 共格；gem_slot 可与 gem、hero、rock、crystal 共格；switch 可与 hero、rock、crystal、gem、mirror、magic_mirror、beam 共格；gate 可与 exit、rock、crystal、switch 共格。反向门闸（inverted: true）还可以与 goblin、dragon 或 beam 共格。共格的门闸和压力开关可以使用不同频道。共格本身不会打开门闸，也不能保证压力板会被触发。',
       'hero 必填 role，可选 group。每个未填 group 的角色独立控制，即使同职业也如此。相同 group 才一起收到动作，遇阻、攻击和运动按游戏规则。不同组在游戏中可切换。角色出现的先后决定初始选择和切换顺序。',
       '职业使用下列代号。warrior 连推石块，thief 拉动可拉物件，wizard 原生传送，cleric 提供保护，bard 魅惑，druid 石化与还原，trader / castaway 单推，moonman 拾取和放下宝石。queen-warrior、queen-trader、queen-thief 分别选择女王的连推、单推和拉动预设。传送、保护与魅惑遵循游戏的限制，不假设它们能对任意目标生效。',
@@ -52,8 +52,8 @@ const variants = {
     titles:{reference:'Format example',basics:'One Rock Opens the Gate',cooperation:'Move Together',optics:'Bending Red Light'},
     examples:'This example shows a valid layout. Create your own board for the requested puzzle.',
     rules:[
-      'Each level requires name (1–100 characters), grid (array of strings), and objects (array of entities). Add channels for gates and switches. Output exactly one JSON object. Omit other fields, explanations, and Markdown.',
-      'Each side of grid must be 4–64 cells, with equally long rows. Start with 6–16 cells per side. Use . for floor and # for solid walls. The editor adds a continuous ground layer and a perimeter wall. at is integer [column, row] with [0, 0] in the top-left. Columns increase right, rows increase down. The board is flat, single-screen, and non-wrapping.',
+      'Each level requires name (1–100 characters), grid (array of strings), and objects (array of entities). Add channels for gates and switches. Output raw JSON. Omit extra fields, explanations, and Markdown.',
+      'Each side of grid must be 4–64 cells, with equally long rows. Start with 6–16 cells per side. Use . for floor and # for solid walls. The editor adds a continuous ground layer and a perimeter wall. at is integer [column, row] with [0, 0] in the top-left. Columns increase right, rows increase down. Each level has a flat, single-screen board with no wrapping.',
       'objects can contain up to 512 items. Each item requires type and at, and must occupy a . cell. Write stacked objects as separate entries with the same at. Every pair in a stack must follow these rules. An exit can share a cell with a hero, rock, or crystal. A gem_slot can share a cell with a gem, hero, rock, or crystal. A switch can share a cell with a hero, rock, crystal, gem, mirror, magic_mirror, or beam. A gate can share a cell with an exit, rock, crystal, or switch. An inverted gate (inverted: true) can also share a cell with a goblin, dragon, or beam. A gate and a colocated switch may use different channels. Sharing a cell alone neither opens the gate nor guarantees that the switch is pressed.',
       'A hero requires role and may specify group. Each hero with no group is independent even if another has the same role. Identical groups receive actions together, with movement, blocking, and threats resolved by the game. Different groups can be selected in game. The order of heroes in objects defines the starting selection and order.',
       'Native roles: warrior pushes multiple blocks, thief pulls eligible objects, wizard teleports, cleric protects, bard charms, druid transmutes and restores, trader / castaway push one block, and moonman picks up and puts down gems. queen-warrior, queen-trader, and queen-thief select the Queen’s multiple-push, single-push, and pull presets. Native restrictions still apply to abilities and targets.',
@@ -82,10 +82,10 @@ export function aiPromptMaterial(language:EditorLanguage,id:AiPromptId,kind:AiPr
   if(kind==='example')return example;
   const header=language==='zh-CN'?(single
     ?`生成 1 关。根对象的 format 固定为 ${aiLevelFormat}，version 固定为数值 ${aiLevelVersion}。其余字段直接放在根对象。`
-    :`必须正好生成 ${count} 关。根对象只含 format（${aiLevelBatchFormat}）、version（数值 ${aiLevelVersion}）和 levels（关卡数组）。每关使用独立名字、布局、频道和控制组，按从易到难排列。示例有两关，输出数量以本句要求为准。`)
+    :`必须正好生成 ${count} 关。把全部关卡写入同一份 JSON 的 levels 数组，数组长度必须为 ${count}。根对象只含 format（${aiLevelBatchFormat}）、version（数值 ${aiLevelVersion}）和 levels。每关可独立游玩，使用自己的名字、布局、频道和控制组，按从易到难排列。下面的两关示例只用于说明结构。`)
     :(single
       ?`Generate 1 level. Put format (${aiLevelFormat}), version (the number ${aiLevelVersion}), and the remaining level fields in the root object.`
-      :`Generate exactly ${count} levels. The root object contains only format (${aiLevelBatchFormat}), version (the number ${aiLevelVersion}), and levels (an array). Give each level its own name, layout, channels, and groups. Order the levels from easiest to hardest. The two-level example shows only the format.`);
-  return [locale.objective[id],header,'',...locale.rules,'',`role: ${Object.keys(aiHeroPresets).join(', ')}`,
+      :`Generate exactly ${count} levels. Put all ${count} levels in the levels array of a single JSON document. The root object contains only format (${aiLevelBatchFormat}), version (the number ${aiLevelVersion}), and levels. Make each level independently playable with its own name, layout, channels, and groups. Order the levels from easiest to hardest. The two-level example shows the structure.`);
+  return [header,locale.objective[id],'',...locale.rules,'',`role: ${Object.keys(aiHeroPresets).join(', ')}`,
     `color: ${Object.keys(aiBeamColors).join(', ')}`,'',locale.examples,example].join('\n');
 }

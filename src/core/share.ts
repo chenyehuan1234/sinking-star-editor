@@ -5,6 +5,7 @@ import {newWorld, validateWorld} from './world';
 import {validateNativeWorld} from './native-world';
 import {validateRegionTransfer} from './regions';
 import {exportWorld} from './export-scope';
+import {solutionFor} from './solution';
 import {nativeScene} from '../native-project';
 import type {EditorProject, WorldLevel, WorldProject} from '../shared';
 import type {NativeWorldProject} from '../v08-types';
@@ -81,6 +82,10 @@ function validateShareDesign(value: unknown): asserts value is ShareDesign {
 }
 
 export function encodeShare(design: ShareDesign, scope: ShareManifest['scope'], editorVersion: string, levels = designLevels(design), primaryId?:string) {
+  if(design.format==='sinking-star-project'&&design.editor?.solution&&!solutionFor(design)){
+    const {solution,...editor}=design.editor;
+    design={...design,editor};
+  }
   validateShareDesign(design);
   const json = JSON.stringify(design);
   const manifest=groupedManifest({format:'sstar-share',version:1,scope,title:design.name,sourceBuild:design.sourceBuild,

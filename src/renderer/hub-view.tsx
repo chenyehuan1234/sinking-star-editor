@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState,type ReactNode} from 'react';
+import React,{useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {uiText,useEditorLanguage} from './language';
 import {readPref,writePref} from './local-preferences';
 import {Icon} from './studio-ui';
@@ -24,15 +24,48 @@ export function HubViewControl({columns,onChange}:{columns:HubColumns;onChange:(
   </label>;
 }
 
-export function HubGridCard({title,cover,metadata,actions,onOpen,children}:{title:string;cover:ReactNode;metadata?:ReactNode;actions?:ReactNode;onOpen?:()=>void;children?:ReactNode}){
+export function HubActionMenu({title,children}:{title:string;children:ReactNode}){
   const [open,setOpen]=useState(false);
-  const menu=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
-  useEffect(()=>{
+  const id=useId(),menu=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
+  useLayoutEffect(()=>{
     if(!open)return;
-    function pointer(event:PointerEvent){if(!menu.current?.contains(event.target as Node))setOpen(false);}
+    const panel=menu.current!,button=trigger.current!;
+    panel.showPopover();
+    function place(){
+      const from=button.getBoundingClientRect(),bounds=panel.getBoundingClientRect();
+      const left=Math.max(8,Math.min(from.right-bounds.width,window.innerWidth-bounds.width-8));
+      const down=from.bottom+6,up=from.top-bounds.height-6;
+      panel.style.left=left+'px';
+      panel.style.top=Math.max(8,down+bounds.height<=window.innerHeight-8?down:up)+'px';
+    }
+    function pointer(event:PointerEvent){
+      const target=event.target as Node;
+      if(!panel.contains(target)&&!button.contains(target))setOpen(false);
+    }
+    function scrolled(event:Event){if(event.target!==panel)setOpen(false);}
+    place();
     window.addEventListener('pointerdown',pointer,true);
-    return()=>window.removeEventListener('pointerdown',pointer,true);
+    window.addEventListener('scroll',scrolled,true);
+    window.addEventListener('resize',place);
+    return()=>{
+      window.removeEventListener('pointerdown',pointer,true);
+      window.removeEventListener('scroll',scrolled,true);
+      window.removeEventListener('resize',place);
+    };
   },[open]);
+  function close(){setOpen(false);trigger.current?.focus();}
+  return <div className="hub-menu hub-grid-menu" onKeyDown={event=>{
+    if(event.key==='Escape'&&open){event.preventDefault();event.stopPropagation();close();}
+  }} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
+    <button type="button" ref={trigger} className="hub-icon" aria-expanded={open} aria-controls={open?id:undefined}
+      aria-label={uiText('更多操作 · {0}',title)} title={uiText('更多操作')} onClick={()=>setOpen(value=>!value)}><Icon name="more"/></button>
+    {open&&<div id={id} ref={menu} className="hub-popover hub-floating-actions" popover="manual" onClick={event=>{
+      if((event.target as Element).closest('button:not(:disabled), a'))close();
+    }}>{children}</div>}
+  </div>;
+}
+
+export function HubGridCard({title,cover,metadata,actions,inlineActions,onOpen,children}:{title:string;cover:ReactNode;metadata?:ReactNode;actions?:ReactNode;inlineActions?:ReactNode;onOpen?:()=>void;children?:ReactNode}){
   return <article className="hub-grid-card">
     {cover}
     <div className="hub-grid-caption">
@@ -40,16 +73,8 @@ export function HubGridCard({title,cover,metadata,actions,onOpen,children}:{titl
         {onOpen?<button type="button" onClick={onOpen} className="hub-grid-title" title={title}>{title}</button>:<strong className="hub-grid-title" title={title}>{title}</strong>}
         {metadata&&<small>{metadata}</small>}
       </div>
-      {actions&&<div ref={menu} className="hub-menu hub-grid-menu" onKeyDown={e=>{
-        if(e.key==='Escape'&&open){e.stopPropagation();setOpen(false);trigger.current?.focus();}
-      }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false);}}>
-        <button type="button" ref={trigger} className="hub-icon" aria-expanded={open} aria-label={uiText('更多操作 · {0}',title)} title={uiText('更多操作')} onClick={()=>setOpen(value=>!value)}><Icon name="more"/></button>
-        {open&&<div className="hub-popover" onClick={e=>{
-          if(!(e.target as Element).closest('button, a'))return;
-          setOpen(false);
-          trigger.current?.focus();
-        }}>{actions}</div>}
-      </div>}
+      {inlineActions?<div className="hub-grid-actions">{inlineActions}{actions&&<HubActionMenu title={title}>{actions}</HubActionMenu>}</div>
+        :actions&&<HubActionMenu title={title}>{actions}</HubActionMenu>}
     </div>
     {children}
   </article>;

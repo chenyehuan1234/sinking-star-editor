@@ -7,6 +7,7 @@ import os from 'node:os';
 import {community} from './app';
 import {localDatabase} from './sqlite';
 import {digest,encodeShare,independentDesign,parseShare,shareLevel} from '../src/core/share';
+import {attachSolution,solutionFor,solutionRevision} from '../src/core/solution';
 import {newWorld} from '../src/core/world';
 import type {EditorProject} from '../src/shared';
 import type {SharedWork} from '../src/share-types';
@@ -228,5 +229,18 @@ test('community serves guest search and downloads and enforces author ownership 
     assert.equal((await call('works/'+id,'DELETE',undefined,next.token)).status,200);
     assert.equal((await (await call('works?mine=1','GET',undefined,next.token)).json()).works.length,0);
     assert.equal((await call('works/'+id+'/download')).status,404);
+    await db.query('UPDATE storage_usage SET value=0');
+    const standalone=design().levels.find(level=>level.id==='solo')!.project;
+    const solution={version:1 as const,design:solutionRevision(standalone),steps:[{actor:1,changes:[]}]};
+    const solved=encodeShare(attachSolution(standalone,solution),'level','0.13.0');
+    const response=await call('works','POST',solved.bytes,next.token,{...meta,title:'含解法的单关'});
+    assert.equal(response.status,201);
+    const {id:solvedId}=await response.json();
+    const publishedLevel=await (await call('works/'+solvedId)).json();
+    assert.equal(publishedLevel.hasSolution,true);
+    assert.equal('hasSolution' in publishedLevel.manifest,false);
+    const fetched=parseShare(Buffer.from(await (await call('works/'+solvedId+'/download')).arrayBuffer())).design;
+    assert.ok(fetched.format==='sinking-star-project');
+    assert.deepEqual(solutionFor(fetched),solution);
   }finally{await db.close();}
 });

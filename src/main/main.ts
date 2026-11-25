@@ -58,6 +58,8 @@ if(lock)app.whenReady().then(async()=>{
   const rememberProject=async(w:WorldProject,file:string)=>{
     projectPaths.set(pathKey(w.id),file);
     projectWindows.recordFile(tab(),file);
+    if(tab().libraryFile===file)return;
+    tab().libraryFile=undefined;
     await atomicWrite(lastProject,JSON.stringify({file}));
     await library.remember(file);
   };

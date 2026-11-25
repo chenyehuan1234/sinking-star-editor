@@ -124,7 +124,7 @@ function webJson(route:string,init:RequestInit){
 function webRequest(route:string,method='GET',input?:unknown){
   return webJson(route,{method,headers:input===undefined?undefined:{'content-type':'application/json'},body:input===undefined?undefined:JSON.stringify(input)});
 }
-export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePreview,onDraftClear,onImported,onDownloaded,onProjects,onDownloads,onChooseSource,onPublishBusy,connectionOffline,onConnectionChange,renderLive,onTemporaryPlay,playBusy,playback,renderGroupThumbnail}:{bridge?:Bridge;mine?:boolean;visible?:boolean;draft?:ShareDraft|null;generatePreview?:(id:string,compact:boolean,draftId:string)=>Promise<string|CommunityImage>;onDraftClear?:(id:string)=>void;onImported?:(item:HomeProject)=>void;onDownloaded?:()=>void;onProjects?:()=>void;onDownloads?:()=>void;onChooseSource?:()=>void;onPublishBusy?:(busy:boolean)=>void;connectionOffline?:boolean;onConnectionChange?:(online:boolean)=>void;onTemporaryPlay?:(id:string,level?:string)=>void;playBusy?:boolean;playback?:React.ReactNode;renderGroupThumbnail?:(level:LevelView)=>string;renderLive?:(props:{id:string;title:string;load:()=>Promise<LevelView|null>;close:()=>void;fallback:React.ReactNode})=>React.ReactNode}){
+export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePreview,onDraftClear,onImported,onDownloaded,onProjects,onDownloads,onChooseSource,onPublishBusy,connectionOffline,onConnectionChange,renderLive,onTemporaryPlay,onWatchSolution,playBusy,playback,renderGroupThumbnail}:{bridge?:Bridge;mine?:boolean;visible?:boolean;draft?:ShareDraft|null;generatePreview?:(id:string,compact:boolean,draftId:string)=>Promise<string|CommunityImage>;onDraftClear?:(id:string)=>void;onImported?:(item:HomeProject)=>void;onDownloaded?:()=>void;onProjects?:()=>void;onDownloads?:()=>void;onChooseSource?:(update?:SharedWork)=>void|Promise<void>;onPublishBusy?:(busy:boolean)=>void;connectionOffline?:boolean;onConnectionChange?:(online:boolean)=>void;onTemporaryPlay?:(id:string,level?:string)=>void;onWatchSolution?:(item:SharedWork,level?:string)=>void;playBusy?:boolean;playback?:React.ReactNode;renderGroupThumbnail?:(level:LevelView)=>string;renderLive?:(props:{id:string;title:string;load:()=>Promise<LevelView|null>;close:()=>void;fallback:React.ReactNode})=>React.ReactNode}){
  useEditorLanguage();
   const request=bridge?.request??webRequest;
   const [columns,setColumns]=useHubColumns(mine?'published':'community');
@@ -141,7 +141,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const [username,setUsername]=useState(''),[auth,setAuth]=useState<''|'login'|'signup'|'recover'|'device'|'device-recover'|'legacy'|'account'>(''),[recovery,setRecovery]=useState('');
   const [tasks,setTasks]=useState<ReadonlySet<string>>(()=>new Set()),[error,setError]=useState(''),[notice,setNotice]=useState<CommunityNotice|null>(null);
   const running=useRef(new Set<string>());
-  const busy=tasks.has('action'),draftBusy=tasks.has('draft');
+  const busy=tasks.has('action'),draftBusy=tasks.has('draft'),preparingSource=tasks.has('source');
   const downloadCount=[...tasks].filter(key=>key.startsWith('download:')).length;
   const [readError,setReadError]=useState<{key:string;text:string}|null>(null);
   const [readResult,setReadResult]=useState<{key:string;revision:number;value:CommunityRead}|null>(null);
@@ -227,7 +227,9 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   useEffect(()=>setReplacement('world'),[workId]);
   useEffect(()=>{if(draft){
     const {manifest}=draft;
-    setPublishing(true);setTitle(update?.title??(manifest.scope==='project'?manifest.title:manifest.levels.find(level=>level.id===manifest.primaryId)?.title??manifest.levels[0]?.title??manifest.title));
+    const existing=update&&update.id===draft.updateId?update:null;
+    if(!draft.updateId){setUpdate(null);setDescription('');setTagInput('');setVersion('1.0');}
+    setPublishing(true);setTitle(existing?.title??(manifest.scope==='project'?manifest.title:manifest.levels.find(level=>level.id===manifest.primaryId)?.title??manifest.levels[0]?.title??manifest.title));
     setReviewPublication(false);setPreviewLevel('world');setGenerated({});setImages(true);setSelectedImages(['world',...manifest.scope==='level'?Object.keys(draft.previews):[]]);
   }},[draft]);
   useEffect(()=>()=>{if(imagePreview)URL.revokeObjectURL(imagePreview);},[imagePreview]);
@@ -235,7 +237,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   async function run(fn:()=>Promise<void>,key='action'){
     if(running.current.has(key))return;
     running.current.add(key);setTasks(new Set(running.current));setError('');
-    if(key==='draft')onPublishBusy?.(true);
+    if(key==='draft'||key==='source')onPublishBusy?.(true);
     try{await fn();}catch(e){
       const message=errorText(e);
       if(vpnHint(message))onConnectionChange?.(false);
@@ -244,7 +246,8 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     }
     finally{
       running.current.delete(key);setTasks(new Set(running.current));
-      if(key==='draft'){setPreviewProgress('');onPublishBusy?.(false);}
+      if(key==='draft')setPreviewProgress('');
+      if(key==='draft'||key==='source')onPublishBusy?.(false);
     }
   }
   function show(id:string){setWorkId(id);setError('');setReport(false);setEditingInfo(false);if(!bridge)location.hash=id?'work/'+id:'';}
@@ -259,8 +262,9 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     show('');setType(directory);setTag(next);setQuery('');setPage(0);setExpanded({});
   }
   function startPublish(existing?:SharedWork){
+    if(draft||running.current.has('source')||running.current.has('draft'))return;
     setUpdate(existing??null);setTitle(existing?.title??'');setDescription(existing?.description??'');setTagInput(existing?.tags?.join('，')??'');setVersion(existing?'':'1.0');setError('');setNotice(null);
-    if(bridge){onChooseSource?.();return;}
+    if(bridge){void run(async()=>{await onChooseSource?.(existing);},'source');return;}
     setPublishing(true);
   }
   function logout(){void run(async()=>{await request('/api/account/logout','POST');clearPages();setUsername('');setAuth('');setRecovery('');if(mine)show('');refresh(n=>n+1);setNotice({text:'已退出登录。'});});}
@@ -319,6 +323,16 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     if(!onTemporaryPlay||item.localSample)return null;
     const name=item.manifest.levels.find(stage=>stage.id===level)?.title??item.title;
     return <button className="hub-icon" type="button" title={uiText("临时试玩")} aria-label={uiText("临时试玩 {0}", name)} disabled={playBusy} onClick={()=>onTemporaryPlay(item.id,level)}><Icon name="play"/></button>;
+  }
+  function solutionAction(item:SharedWork){
+    if(!onWatchSolution||item.localSample||item.manifest.scope!=='level'||item.hasSolution===false)return null;
+    const label=uiText('观看解法');
+    return <button className="hub-icon" type="button" title={label} aria-label={label} aria-haspopup="dialog" onClick={()=>onWatchSolution(item,primaryLevel(item))}><Icon name="solution"/></button>;
+  }
+  function updateAction(item:SharedWork){
+    if(!item.owner||item.localSample)return null;
+    const label=uiText(bridge?'更新作品':'发布新版本');
+    return <button className="hub-icon" type="button" title={label} aria-label={label} disabled={preparingSource||draftBusy||Boolean(draft)} onClick={()=>startPublish(item)}><Icon name={bridge?'refresh':'export'}/></button>;
   }
   const groupKey=(item:SharedWork,group:LevelSection)=>JSON.stringify([item.id,item.version,group.id]);
   function toggleGroupThumbnails(item:SharedWork,group:LevelSection,open:boolean){
@@ -418,7 +432,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     <header className="hub-header"><div><h1 id="community-title">{mine?uiText("我的发布"):uiText("关卡社区")}</h1></div><div className="hub-actions">
       {(!ownList||username)&&<button className="hub-icon" title={uiText("刷新社区")} aria-label={uiText("刷新社区")} disabled={checking} onClick={refreshPage}><Icon name="refresh"/></button>}
       {username?<button className="hub-button" onClick={bridge?()=>{setAuth('account');setRecovery('');}:logout}><Icon name="user"/>{username}{!bridge&&uiText(" · 退出")}</button>:<button className="hub-button" onClick={()=>{setAuth(bridge?'device':'login');setRecovery('');}}><Icon name="user"/>{uiText("登录")}</button>}
-      <button className="hub-primary" disabled={draftBusy||Boolean(draft)} onClick={()=>startPublish()}><Icon name="export"/>{uiText("发布作品")}</button>
+      <button className="hub-primary" disabled={preparingSource||draftBusy||Boolean(draft)} onClick={()=>startPublish()}><Icon name="export"/>{uiText("发布作品")}</button>
     </div></header>
     {checking&&<p className="hub-message" role="status">{uiText("正在重新连接社区…")}</p>}
     {connectionError&&<div className="hub-message hub-error hub-row" role="alert"><span>{connectionError}{vpnHint(connectionError)&&uiText(" 如果当前网络无法访问社区，请连接 VPN 后重试。")}</span><button className="hub-button" disabled={checking} onClick={refreshPage}>{uiText("重试")}</button></div>}
@@ -495,7 +509,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
           }
           setPreviewProgress('正在发布作品和关卡缩略图…');
           setReviewPublication(false);
-          result=await bridge.publish({title,description,version,tags,id:update?.id,draftId:draft.id,images:images||customCover,cover:attachCover,previews:[...previews]});
+          result=await bridge.publish({title,description,version,tags,id:draft.updateId,draftId:draft.id,images:images||customCover,cover:attachCover,previews:[...previews]});
           if(noThumbnail&&!result.warning)result.warning='作品已上架，部分缩略图生成失败，可在作品详情补传。';
         }
         else{
@@ -517,6 +531,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
         <label>{uiText("作品名称")}<input required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>{uiText("简介")}<textarea maxLength={800} value={description} onChange={e=>setDescription(e.target.value)}/></label>
         <TagEditor value={tagInput} onChange={setTagInput}/>
         <label>{uiText("作品版本")}<input required maxLength={40} value={version} onChange={e=>setVersion(e.target.value)}/></label>
+        {draft?.hasSolution&&<p className="hub-muted">{uiText('发布时会附带当前关卡的解法。')}</p>}
         {draft&&<fieldset className="hub-image-choice"><legend>{uiText("生成并选择预览")}</legend>
           <div className="hub-actions"><select aria-label={uiText("要生成的预览")} value={previewLevel} onChange={e=>setPreviewLevel(e.target.value)}><option value="world">{uiText("作品封面")}</option>{draft.manifest.levels.map(level=><option key={level.id} value={level.id}>{level.title}</option>)}</select><button type="button" className="hub-button" disabled={draftBusy} onClick={()=>void run(generateImage,'draft')}>{uiText("生成预览")}</button></div>
           <label className="hub-image-enabled"><input type="checkbox" checked={images} onChange={e=>setImages(e.target.checked)}/>{uiText("公开选中的图片")}</label>
@@ -533,6 +548,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       </form>
     </section>}
     {playback}
+    {preparingSource&&update&&<p className="hub-message" role="status">{uiText('正在读取原关卡的已保存版本…')}</p>}
     {activePreview()}
     {workId&&<><div className="hub-actions"><button className="hub-button" onClick={()=>mine?show(''):selectDirectory(activeDirectory)}>{mine?uiText("‹ 返回我的发布"):uiText("‹ 返回作品列表")}</button>{directoryTabs}<HubViewControl columns={columns} onChange={setColumns}/></div>{work?.id===workId?<article className="hub-work hub-card">
       <div className="hub-detail-intro">{thumbnail(work,undefined,'hub-detail-cover')}
@@ -540,7 +556,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       <p className="hub-description">{work.description||uiText("作者未填写简介。")}</p>
       {tagsFor(work)}
       <p className="hub-muted">{label(work.manifest.scope)} · {work.manifest.levels.length}{uiText(" 关 · 游戏 Build ")}{work.manifest.sourceBuild}{!work.localSample&&(uiText(" · 编辑器 {0} · {1}", work.manifest.editorVersion, size(work.size)))}</p>
-      {!work.localSample&&<div className="hub-actions">{previewAction(work)}{downloadAction(work)}{work.owner&&<>{bridge&&<button className="hub-icon" title={uiText("修改作品信息")} aria-label={uiText("修改作品信息")} onClick={()=>{setError('');setEditingTags(work.tags?.join('，')??'');setEditingInfo(true);}}><Icon name="rename"/></button>}<button className="hub-icon" title={uiText("发布新版本")} aria-label={uiText("发布新版本")} disabled={draftBusy||Boolean(draft)} onClick={()=>startPublish(work)}><Icon name="export"/></button><button className="hub-icon hub-remove" title={uiText("下架")} aria-label={uiText("下架")} disabled={busy} onClick={()=>{if(confirm(uiText("下架此作品？")))void run(async()=>{await request(workUrl(work.id),'DELETE');if(currentView.current.visible&&currentView.current.route===route)show('');setNotice({text:'作品已下架。'});refreshAfterChange();});}}><Icon name="trash"/></button></>}{!work.owner&&<button className="hub-icon" title={uiText("举报")} aria-label={uiText("举报")} onClick={()=>setReport(v=>!v)}><Icon name="warning"/></button>}</div>}</div></div>
+      {!work.localSample&&<div className="hub-actions">{previewAction(work)}{downloadAction(work)}{solutionAction(work)}{work.owner&&<>{bridge&&<button className="hub-icon" title={uiText("修改作品信息")} aria-label={uiText("修改作品信息")} onClick={()=>{setError('');setEditingTags(work.tags?.join('，')??'');setEditingInfo(true);}}><Icon name="rename"/></button>}{updateAction(work)}<button className="hub-icon hub-remove" title={uiText("下架")} aria-label={uiText("下架")} disabled={busy} onClick={()=>{if(confirm(uiText("下架此作品？")))void run(async()=>{await request(workUrl(work.id),'DELETE');if(currentView.current.visible&&currentView.current.route===route)show('');setNotice({text:'作品已下架。'});refreshAfterChange();});}}><Icon name="trash"/></button></>}{!work.owner&&<button className="hub-icon" title={uiText("举报")} aria-label={uiText("举报")} onClick={()=>setReport(v=>!v)}><Icon name="warning"/></button>}</div>}</div></div>
       {visible&&work.owner&&editingInfo&&<HubModal title={uiText("修改作品信息")} onClose={()=>setEditingInfo(false)}>
         <form className="hub-manage-form" onSubmit={event=>{
           event.preventDefault();const data=Object.fromEntries(new FormData(event.currentTarget));
@@ -572,6 +588,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
         const open=grouped&&(expanded[item.id]??Boolean(query.trim()&&!match.rootMatch&&match.count));
         if(columns)return <HubGridCard key={item.id} title={item.title} cover={thumbnail(item)} onOpen={()=>show(item.id)}
           metadata={<>{item.author} · {label(item.manifest.scope)}{grouped&&uiText(" · {0} 关",item.manifest.levels.length)} · {date(sort==='updated'?item.updated:item.created)}</>}
+          inlineActions={mine&&item.owner&&!item.localSample?<>{solutionAction(item)}{updateAction(item)}</>:solutionAction(item)}
           actions={!item.localSample&&<>{previewAction(item)}{downloadAction(item)}{playAction(item)}</>}>{tagsFor(item)}</HubGridCard>;
         return <article className="hub-project" key={item.id}><div className="hub-project-row hub-project-with-cover">
           {thumbnail(item)}
@@ -588,6 +605,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
           </div>
           <div className="hub-actions hub-community-row-actions">
             {!grouped&&previewAction(item)}{!grouped&&downloadAction(item)}{playAction(item)}
+            {solutionAction(item)}{mine&&updateAction(item)}
             <button className="hub-icon" title={mine?uiText("管理作品"):uiText("查看详情")} aria-label={mine?uiText("管理作品"):uiText("查看详情")} onClick={()=>show(item.id)}><Icon name={mine?'settings':'chevron'}/></button>
           </div></div>
           {open&&<div className="hub-levels">{directory(item,true)}</div>}

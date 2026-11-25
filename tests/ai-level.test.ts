@@ -35,6 +35,7 @@ test('AI 单关支持中文文件名、UTF-8 BOM 和单个 JSON 代码块，双�
   assert.deepEqual(valid('\uFEFF```json\r\n'+JSON.stringify(examples())+'\r\n```  '),examples());
   for(const language of ['en','zh-CN'] as const)for(const id of aiPromptIds){
     const example=aiPromptMaterial(language,id,'example'),prompt=aiPromptMaterial(language,id,'prompt');
+    assert.match(prompt,language==='en'?/^Generate 1 level\./:/^生成 1 关。/);
     assert.ok(prompt.endsWith(example));
     valid(example);
     assert.doesNotMatch(prompt,/\bsolution\b|答案|解法/);
@@ -62,7 +63,7 @@ test('四套提示词均可指定批量数量，并提供中英文可导入的�
   for(const language of ['en','zh-CN'] as const)for(const id of aiPromptIds){
     const example=aiPromptMaterial(language,id,'example',5),prompt=aiPromptMaterial(language,id,'prompt',5);
     assert.ok(prompt.endsWith(example));
-    assert.match(prompt,language==='en'?/exactly 5 levels/:/正好生成 5 关/);
+    assert.match(prompt,language==='en'?/^Generate exactly 5 levels\..*all 5 levels in the levels array/:/^必须正好生成 5 关。.*levels 数组，数组长度必须为 5/);
     assert.doesNotMatch(prompt,/\bsolution\b|答案|解法/);
     const parsed=parseAiLevelDocument(example);
     assert.ok('levels' in parsed);

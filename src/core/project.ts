@@ -3,6 +3,7 @@ import {copyMissingEntryReferences,entryReferenceKey,resolveManagedEntry} from '
 import {resolveEntityAppearance} from '../render-purpose';
 import{applyWater,waterView,validateWaterOp,WATER_TEMPLATE}from'./water';
 import {validateEditor,gameplayWorld,gameplayProject} from '../editor-organization';
+import {validateSolution} from './solution';
 import{applyCharacterControl}from'./character-control';import{applyTopology,topologyView,validateTopology}from'./topology';
 import{applyStamp,stampPaint,validateBundle}from'./regions';
 import { GamePackage } from './package';
@@ -30,6 +31,7 @@ export function validateProject(value: unknown): asserts value is EditorProject 
   if(p.title!==undefined&&(typeof p.title!=='string'||!p.title.trim()||p.title.length>100))throw Error('关卡标题须为 1–100 字');
   if(p.base){if(![2,3].includes(p.version)||!['blank','template'].includes(p.base.kind))throw new Error('无效的场景基础');if(p.base.kind==='blank'&&![p.base.width,p.base.height].every(n=>Number.isInteger(n)&&n>=4&&n<=128))throw new Error('空白场景尺寸无效');if(p.base.kind==='template'&&p.base.template!==p.template)throw new Error('模板基础与资源模板不一致');}
   validateEditor(p.editor);validateCamera(p.camera);validateTopology(p.topology);
+  if(p.editor?.solution!==undefined)validateSolution(p.editor.solution);
   for(const o of p.operations){
     if(!o||!['terrainPaint','levelSettings','water','waterCreate','waterResize','control','stamp','transform','clone','delete','properties','prefab','terrain','profile','duplicate'].includes(o.kind)||!Number.isInteger(o.id)||o.id<0||o.id>0xffffffff)throw new Error('无效的编辑操作');
     if(o.kind==='levelSettings')validateLevelSettings(o.values);

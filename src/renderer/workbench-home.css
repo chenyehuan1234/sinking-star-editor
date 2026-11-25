@@ -72,10 +72,20 @@
 .hub-grid-title,.hub-grid-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hub-grid-title{display:block;min-height:28px;padding:0;border:0;background:none;text-align:left;color:inherit;font:inherit;font-weight:600}
 .hub-grid-copy small{color:var(--hub-muted)}
-.hub-grid-menu .hub-popover{z-index:5;display:grid;min-width:max-content}
+.hub-grid-actions{display:flex;align-items:center;gap:5px;flex:none}
+.hub-grid-actions>.hub-icon,.hub-grid-actions .hub-grid-menu>.hub-icon{width:36px;min-height:36px}
+.hub-floating-actions:popover-open{display:grid;position:fixed;inset:auto;margin:0;min-width:min(185px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
 .hub-grid-menu .hub-popover .hub-icon{display:flex;align-items:center;justify-content:flex-start;width:100%;gap:8px;padding:5px 10px;min-height:34px}
-.hub-grid-menu .hub-popover .hub-icon::after{content:attr(title)}
+.hub-grid-menu .hub-popover .hub-icon::after{content:attr(data-action-label)}
+.hub-grid-menu .hub-popover .hub-icon:not([data-action-label])::after{content:attr(title)}
+.hub-grid-menu .hub-popover .hub-icon:focus-visible,.hub-grid-menu .hub-popover button:focus-visible{outline-offset:-2px}
 .hub-grid-card :is(button,a):focus-visible,.hub-view-control select:focus-visible{outline:2px solid var(--hub-accent,#a3d8bf);outline-offset:2px}
+.hub-replay-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px 12px}
+.hub-replay-controls label{display:grid;gap:4px;min-width:0;text-align:center;font-variant-numeric:tabular-nums}
+.hub-replay-controls input{width:100%;accent-color:var(--hub-accent)}
+.hub-replay-controls small{grid-column:1/-1;color:var(--hub-muted)}
+.hub-replay-controls .hub-button,.hub-grid-menu>.hub-icon,.hub-grid-menu .hub-popover :is(button,a){min-height:44px}
+.hub-grid-menu>.hub-icon{width:44px}
 @container (max-width:720px){.hub-cols-4{--hub-columns:3}}
 @container (max-width:520px){.hub-cols-3,.hub-cols-4{--hub-columns:2}}
 @container (max-width:300px){.hub-grid{--hub-columns:1}}

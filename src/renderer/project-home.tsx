@@ -1,13 +1,13 @@
 import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import type {HomeDirectory,HomePlaySource,HomeProject,HomeShareSource,LibraryAddResult,ThumbnailSource,DownloadedLevel} from '../home-types';
-import type {ShareDraft} from '../share-types';
+import type {HomeDirectory,HomePlaySource,HomeProject,HomeShareSource,HomeSolutionSource,LibraryAddResult,ThumbnailSource,DownloadedLevel} from '../home-types';
+import type {ShareDraft,SharedWork} from '../share-types';
 import type {PreparationProgress as PlayProgress} from '../shared';
 import {matchDirectory,searchKey} from '../level-catalog';
 import {CommunityPanel} from './community-panel';
 import {GroupedLevels} from './grouped-levels';
 import {HubSidebar} from './hub-sidebar';
-import {HubGridCard,HubViewControl,useHubColumns} from './hub-view';
+import {HubActionMenu,HubGridCard,HubViewControl,useHubColumns} from './hub-view';
 import {HubModal} from './hub-modal';
 import {AiLevelImport} from './ai-level-import';
 import {PreparationProgress} from './preparation-progress';
@@ -42,6 +42,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
  const language=useEditorLanguage();
   const api=window.workbenchHome!;
   const [columns,setColumns]=useHubColumns('local');
+  const [libraryColumns,setLibraryColumns]=useHubColumns('library');
   const [{page,communityPage},navigate]=useState<{page:Page;communityPage:'community'|'published'|null}>({page:'local',communityPage:null});
   const [entries,setEntries]=useState<HomeProject[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [directories,setDirectories]=useState<Record<string,HomeDirectory>>({}),[downloads,setDownloads]=useState<DownloadedLevel[]>([]);
@@ -49,20 +50,21 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [groups,setGroups]=useState<Record<string,string[]>>({}),[query,setQuery]=useState(''),[downloadQuery,setDownloadQuery]=useState('');
   const [libraryFilter,setLibraryFilter]=useState<'local'|'community'>('local');
   const [preview,setPreview]=useState<{key:string;level:string;title:string;source:ThumbnailSource}|null>(null);
+  const [solution,setSolution]=useState<{source:HomeSolutionSource;title:string}|null>(null);
   const [playStatus,setPlayStatus]=useState(''),[playError,setPlayError]=useState(false),[playProgress,setPlayProgress]=useState<PlayProgress|null>(null);
   const [playBusy,setPlayBusy]=useState(false),launching=useRef(false);
   const [picking,setPicking]=useState<{key:string;ids:string[]}|null>(null);
   const [collected,setCollected]=useState<{key:string;result:LibraryAddResult}|null>(null);
   const [menu,setMenu]=useState(false),[draft,setDraft]=useState<ShareDraft|null>(null);
   const [aiImport,setAiImport]=useState(false);
-  const [choosingShare,setChoosingShare]=useState(false);
+  const [choosingShare,setChoosingShare]=useState<{update?:SharedWork}|null>(null);
   const [submittingShare,setSubmittingShare]=useState(false);
   const [communityOnline,setCommunityOnline]=useState<boolean|null>(null);
   const [selected,setSelected]=useState<HomeProject|null>(null),[revision,setRevision]=useState(0),[busy,setBusy]=useState(false);
   const [manage,setManage]=useState<ManageItem|null>(null),[newName,setNewName]=useState(''),[manageError,setManageError]=useState('');
   const scroller=useRef<HTMLDivElement>(null),previousScroll=useRef<number|null>(null),generation=useRef(0);
   const communityPageOpen=page==='community'||page==='published';
-  function setPage(next:Page){setPreview(null);navigate(old=>({page:next,communityPage:next==='community'||next==='published'?next:old.communityPage}));}
+  function setPage(next:Page){setPreview(null);setSolution(null);navigate(old=>({page:next,communityPage:next==='community'||next==='published'?next:old.communityPage}));}
   function aiImported(items:DownloadedLevel[],partial:boolean){
     const keys=new Set(items.map(item=>item.key));
     setDownloads(old=>[...items,...old.filter(row=>!keys.has(row.key))]);
@@ -121,7 +123,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   }
   const playFromLibrary=(key:string)=>void launchPlay(()=>api.libraryPlay(key));
   const temporaryPlay=(source:HomePlaySource)=>void launchPlay(()=>api.temporaryPlay(source));
-  const playback=playStatus&&<><p className={'hub-message'+(playError?' hub-error':'')} role={playError?'alert':'status'}>{playStatus}</p>
+  const playback=playStatus&&<><p className={'hub-message'+(playError?' hub-error':'')} role={playError?'alert':'status'}>{uiMessage(playStatus)}</p>
     <PreparationProgress progress={playProgress}/></>;
   function projectPlayButton(key:string,title:string,level?:string){
     return <button className="hub-icon" type="button" title={uiText("临时试玩")} aria-label={uiText("临时试玩 {0}", title)} disabled={playBusy}
@@ -131,11 +133,17 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     const data=await withDeadline(api.sharePreview(id,draftId),22000,'读取场景超时');
     return compact?renderCompactThumbnail(data):communityImage((await renderScenePreview(data,null,()=>true,true)).image);
   }
-  async function prepareShare(source:HomeShareSource){
+  async function prepareShare(source:HomeShareSource,updateId?:string){
     if(submittingShare)throw Error('已有作品正在提交，请稍后再发另一件作品。');
-    const value=await api.prepareShareFrom(source);
-    setDraft(value);setChoosingShare(false);
+    const value=await api.prepareShareFrom(source,updateId);
+    setDraft(value);setChoosingShare(null);
     if(page!=='published')setPage('community');
+  }
+  async function chooseShare(update?:SharedWork){
+    if(!update){setChoosingShare({});return;}
+    const value=await api.preparePublishedUpdate(update.id);
+    if(value)setDraft(value);
+    else setChoosingShare({update});
   }
   function publishButton(source:HomeShareSource,name:string){
     return <button type="button" className="hub-icon hub-publish" title={uiText("发布")} aria-label={uiText("发布 {0}", name)} disabled={busy||submittingShare} onClick={()=>void action(()=>prepareShare(source))}><Icon name="export"/></button>;
@@ -171,11 +179,51 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   function previewButton(key:string,level:string,title:string,source:ThumbnailSource){
     return <button className="hub-icon" type="button" title={uiText("3D 预览")} aria-label={uiText("3D 预览 {0}", title)} aria-haspopup="dialog" onClick={()=>setPreview({key,level,title,source})}><Icon name="cube"/></button>;
   }
+  function solutionActions(source:HomeShareSource,title:string,canRecord=true){
+    return <>
+      {canRecord&&<button type="button" disabled={playBusy} onClick={()=>void launchPlay(()=>api.recordSolution(source))}><Icon name="record"/>{uiText('录制解法')}</button>}
+      <button type="button" aria-haspopup="dialog" onClick={()=>setSolution({source,title})}><Icon name="play"/>{uiText('观看解法')}</button>
+    </>;
+  }
   const filtered=useMemo(()=>entries.filter(entry=>!entry.singleLevel).map(entry=>({entry,match:matchDirectory(directories[entry.key]?.levels??[],directories[entry.key]?.groups,query,[entry.name])})).filter(({match})=>match.rootMatch||match.count),[entries,directories,query]);
   const matches=downloads.filter(item=>(item.origin??'community')===libraryFilter&&searchKey([item.name,item.author,item.version,...item.manifest.levels.map(level=>level.title)].join(' ')).includes(searchKey(downloadQuery)));
   const standalone=libraryFilter==='local'?entries.filter(entry=>entry.singleLevel&&!entry.missing&&searchKey(entry.name).includes(searchKey(downloadQuery))):[];
   function revealButton(key:string,source:ThumbnailSource,name:string,path?:string){
-    return <button type="button" className="hub-icon" title={path??uiText('在文件夹中显示')} aria-label={uiText('在文件夹中显示 {0}',name)} onClick={()=>void action(()=>api.revealItem(key,source))}><Icon name="folder"/></button>;
+    return <button type="button" className="hub-icon" title={path??uiText('在文件夹中显示')} data-action-label={uiText('在文件夹中显示')} aria-label={uiText('在文件夹中显示 {0}',name)} onClick={()=>void action(()=>api.revealItem(key,source))}><Icon name="folder"/></button>;
+  }
+  function libraryCard(item:HomeProject|DownloadedLevel){
+    const downloaded='manifest' in item;
+    const kind=downloaded?'library':'project',level=downloaded?'primary':item.cover;
+    const source:HomeShareSource={kind,key:item.key};
+    const cover=<ProjectCover id={item.key} level={level} revision={(downloaded?Date.parse(item.at):item.modified)+revision} source={kind} alt={item.name}/>;
+    const meta=downloaded?<>{item.origin==='local'?'Build '+item.version:uiText('{0} · 版本 {1}',item.author,item.version)} · {item.manifest.levels.length}{uiText(' 关')}</>
+      :new Date(item.modified).toLocaleDateString(language);
+    const edit=()=>void action(()=>downloaded?api.openLibraryItem(item.key):api.open(item.key));
+    const editLabel=downloaded&&item.manifest.scope!=='level'?'编辑副本':'编辑单关';
+    const editButton=<button type="button" className="hub-icon" title={uiText(editLabel)} aria-label={`${uiText(editLabel)} ${item.name}`} disabled={busy} onClick={edit}><Icon name="template"/></button>;
+    const playButton=downloaded?<button type="button" className="hub-icon" title={uiText('试玩')} aria-label={uiText('试玩 {0}',item.name)} disabled={busy||playBusy} onClick={()=>playFromLibrary(item.key)}><Icon name="play"/></button>
+      :projectPlayButton(item.key,item.name,item.cover);
+    const actions=<>
+      {previewButton(item.key,level,item.name,kind)}
+      {(!downloaded||item.manifest.scope==='level')&&solutionActions(source,item.name,!downloaded||item.origin==='local')}
+      {(!downloaded||item.manifest.scope==='level')&&publishButton(source,item.name)}
+      {downloaded&&<button type="button" className="hub-icon" title={uiText('另存分享包')} aria-label={uiText('另存分享包')} disabled={busy} onClick={()=>void action(async()=>{await api.downloadSave(item.key);})}><Icon name="save"/></button>}
+      {revealButton(item.key,kind,item.name,downloaded?undefined:item.path)}
+      {managementButtons(kind,item)}
+    </>;
+    const stages=downloaded&&item.manifest.levels.length>1&&<details className="hub-library-levels"><summary>{uiText('展开 ')}{item.manifest.levels.length}{uiText(' 关')}</summary>
+      <ul>{item.manifest.levels.map(stage=><li key={stage.id}><span>{stage.title}</span><HubActionMenu title={stage.title}>
+        {previewButton(item.key,stage.id,stage.title,kind)}
+        {solutionActions({...source,level:stage.id},stage.title,item.origin==='local')}
+        {!stage.requires?.length&&publishButton({...source,level:stage.id},stage.title)}
+      </HubActionMenu></li>)}</ul></details>;
+    return libraryColumns?<HubGridCard key={item.key} title={item.name} cover={cover} metadata={meta} onOpen={edit}
+      actions={<>{playButton}{editButton}{actions}</>}>{stages}</HubGridCard>:
+      <article key={item.key} className="hub-download-row hub-card">
+        <div className="hub-library-intro">{cover}<div><strong>{item.name}</strong><small>{meta}</small></div></div>
+        <div className="hub-actions">{playButton}{editButton}<HubActionMenu title={item.name}>{actions}</HubActionMenu></div>
+        {stages}
+      </article>;
   }
   return <div className="hub-shell hub-desktop" hidden={!active} ref={scroller}>
     <HubSidebar label={uiText("工作台导航")} feedback={kind=>void action(()=>api.feedback(kind))}>
@@ -187,10 +235,12 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       load={async()=>(await api.preview(preview.key,preview.level,preview.source))?.level??null}
       close={()=>setPreview(null)}
       fallback={(preview.source==='project'||preview.level==='primary')&&<ProjectCover id={preview.key} level={preview.level} revision={revision} source={preview.source} alt={preview.title}/>}/>}
+    {active&&solution&&<LiveLevelPreview title={uiText('观看解法 · {0}',solution.title)} loadReplay={()=>api.watchSolution(solution.source)} close={()=>setSolution(null)}/>}
     {communityPage&&<CommunityPanel bridge={api} visible={active&&communityPageOpen} mine={communityPage==='published'} draft={draft} generatePreview={generateSharePreview}
       renderLive={({id,...props})=><LiveLevelPreview key={id} {...props}/>} playBusy={playBusy} playback={playback} renderGroupThumbnail={renderCompactThumbnail}
       onTemporaryPlay={(id,level)=>temporaryPlay({kind:'community',id,level})}
-      onChooseSource={()=>setChoosingShare(true)} onPublishBusy={setSubmittingShare} connectionOffline={communityOnline===false} onConnectionChange={setCommunityOnline}
+      onWatchSolution={(item,level)=>setSolution({source:{kind:'community',id:item.id,level,content:item.manifest.sha256},title:item.manifest.levels.find(row=>row.id===level)?.title??item.title})}
+      onChooseSource={chooseShare} onPublishBusy={setSubmittingShare} connectionOffline={communityOnline===false} onConnectionChange={setCommunityOnline}
       onDraftClear={id=>{setDraft(old=>old?.id===id?null:old);void api.shareClear(id);}} onImported={item=>{setSelected(item);if(page==='local')void load();}}
       onDownloaded={()=>void api.downloads().then(setDownloads).catch(e=>setError(String(e)))} onProjects={()=>setPage('local')} onDownloads={()=>{setLibraryFilter('community');setPage('library');}}/>}
     {communityPageOpen?null:page==='library'?<section className="hub-main" aria-labelledby="level-library-title">
@@ -200,38 +250,11 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       </div></header>
       {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
       {playback}
-      <div className="hub-filters"><div className="hub-segment" aria-label={uiText("关卡来源")}>{([['local','我的关卡'],['community','已下载']] as const).map(([id,label])=><button key={id} aria-pressed={libraryFilter===id} onClick={()=>setLibraryFilter(id)}>{uiText(label)}</button>)}</div><label className="hub-search"><Icon name="search"/><input value={downloadQuery} onChange={e=>setDownloadQuery(e.target.value)} aria-label={uiText("搜索关卡库")} placeholder={uiText("搜索关卡、作者或版本")}/></label></div>
+      <div className="hub-filters"><div className="hub-segment" aria-label={uiText("关卡来源")}>{([['local','我的关卡'],['community','已下载']] as const).map(([id,label])=><button key={id} aria-pressed={libraryFilter===id} onClick={()=>setLibraryFilter(id)}>{uiText(label)}</button>)}</div><label className="hub-search"><Icon name="search"/><input value={downloadQuery} onChange={e=>setDownloadQuery(e.target.value)} aria-label={uiText("搜索关卡库")} placeholder={uiText("搜索关卡、作者或版本")}/></label><HubViewControl columns={libraryColumns} onChange={setLibraryColumns}/></div>
       {loading&&libraryFilter==='local'&&!standalone.length&&<p className="hub-message" role="status">{uiText("正在读取关卡目录…")}</p>}
-      {standalone.map(item=><article key={item.key} className="hub-download-row hub-card">
-        <div className="hub-library-intro">
-          <ProjectCover id={item.key} level={item.cover} revision={item.modified+revision} alt={item.name}/>
-          <div><strong>{item.name}</strong><small>{new Date(item.modified).toLocaleDateString(language)}</small></div>
-        </div>
-        <div className="hub-actions">
-          {previewButton(item.key,item.cover,item.name,'project')}
-          {projectPlayButton(item.key,item.name,item.cover)}
-          <button type="button" className="hub-icon" title={uiText("打开单关")} aria-label={uiText("打开单关 {0}",item.name)} disabled={busy} onClick={()=>void action(()=>api.open(item.key))}><Icon name="template"/></button>
-          {publishButton({kind:'project',key:item.key},item.name)}
-          {revealButton(item.key,'project',item.name,item.path)}
-          {managementButtons('project',item)}
-        </div>
-      </article>)}
-      {matches.map(item=><article key={item.key} className="hub-download-row hub-card">
-        <div className="hub-library-intro">
-          <ProjectCover id={item.key} level="primary" revision={0} source="library" alt={item.name}/>
-          <div><strong>{item.name}</strong><small>{item.origin==='local'?'Build '+item.version:uiText("{0} · 版本 {1}", item.author, item.version)} · {item.manifest.levels.length}{uiText(" 关")}</small>
-          </div>
-        </div><div className="hub-actions">
-          {previewButton(item.key,'primary',item.name,'library')}
-          <button className="hub-icon" title={uiText("试玩")} aria-label={uiText("试玩 {0}", item.name)} disabled={busy||playBusy} onClick={()=>playFromLibrary(item.key)}><Icon name="play"/></button>
-          <button className="hub-icon" title={item.manifest.scope==='level'?uiText("编辑单关"):uiText("编辑副本")} aria-label={(item.manifest.scope==='level'?uiText("编辑单关 "):uiText("编辑副本 "))+item.name} disabled={busy} onClick={()=>void action(()=>api.openLibraryItem(item.key))}><Icon name="template"/></button>
-          {item.manifest.scope==='level'&&publishButton({kind:'library',key:item.key},item.name)}
-          <button className="hub-icon" title={uiText("另存分享包")} aria-label={uiText("另存分享包")} disabled={busy} onClick={()=>void action(async()=>{await api.downloadSave(item.key);})}><Icon name="save"/></button>
-          {revealButton(item.key,'library',item.name)}
-          {managementButtons('library',item)}
-        </div>{item.manifest.levels.length>1&&<details className="hub-library-levels"><summary>{uiText("展开 ")}{item.manifest.levels.length}{uiText(" 关")}</summary>
-          <ul>{item.manifest.levels.map(level=><li key={level.id}><span>{level.title}</span><div className="hub-actions">{previewButton(item.key,level.id,level.title,'library')}{!level.requires?.length&&publishButton({kind:'library',key:item.key,level:level.id},level.title)}</div></li>)}</ul>
-        </details>}</article>)}
+      <div className={libraryColumns?"hub-grid hub-cols-"+libraryColumns:"hub-group-items"}>
+        {[...standalone,...matches].map(libraryCard)}
+      </div>
       {!matches.length&&!standalone.length&&!(loading&&libraryFilter==='local')&&<div className="hub-empty"><Icon name="cube" size={30}/><h2>{downloadQuery?uiText("找不到匹配的关卡"):uiText("这里还没有关卡")}</h2></div>}
     </section>
     :<section className="hub-main hub-local-projects" aria-labelledby="my-projects-title">
@@ -284,14 +307,17 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
               onOpenKeys={ids=>setGroups(old=>({...old,[entry.key]:ids}))} columns={picked?0:columns} renderLevel={level=>columns&&!picked?<HubGridCard title={level.title}
                 cover={<ProjectCover id={entry.key} level={level.id} revision={entry.modified+revision} alt={level.title}/>}
                 onOpen={()=>void action(()=>api.open(entry.key,level.id))}
-                actions={<>{previewButton(entry.key,level.id,level.title,'project')}{projectPlayButton(entry.key,level.title,level.id)}{publishButton({kind:'project',key:entry.key,level:level.id},level.title)}</>}/>:<div className="hub-level-item">
+                actions={<>{previewButton(entry.key,level.id,level.title,'project')}{projectPlayButton(entry.key,level.title,level.id)}{solutionActions({kind:'project',key:entry.key,level:level.id},level.title)}{publishButton({kind:'project',key:entry.key,level:level.id},level.title)}</>}/>:<div className="hub-level-item">
                 <ProjectCover id={entry.key} level={level.id} revision={entry.modified+revision} alt={level.title}/>
                 {picked?<label className="hub-level-pick"><input type="checkbox" checked={picked.includes(level.id)} disabled={busy} onChange={e=>pickLevel(entry.key,level.id,e.target.checked)}/><span title={level.title}>{level.title}</span></label>
                   :<button type="button" className="hub-level-open" onClick={()=>void action(()=>api.open(entry.key,level.id))}>{level.title}<Icon name="chevron" size={14}/></button>}
                 {!picked&&<div className="hub-actions hub-level-actions">
                   {previewButton(entry.key,level.id,level.title,'project')}
                   {projectPlayButton(entry.key,level.title,level.id)}
-                  {!entry.singleLevel&&publishButton({kind:'project',key:entry.key,level:level.id},level.title)}
+                  <HubActionMenu title={level.title}>
+                    {solutionActions({kind:'project',key:entry.key,level:level.id},level.title)}
+                    {!entry.singleLevel&&publishButton({kind:'project',key:entry.key,level:level.id},level.title)}
+                  </HubActionMenu>
                 </div>}
               </div>}/>:<p className="hub-muted">{entry.directoryPending?uiText("正在读取原版目录…"):uiText("暂无小关。")}</p>}
           </section>}
@@ -299,7 +325,8 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       })}</div>
     </section>}
     {active&&aiImport&&<AiLevelImport api={api} onClose={()=>setAiImport(false)} onImport={aiImported}/>}
-    {active&&choosingShare&&<ShareSourcePicker api={api} onClose={()=>setChoosingShare(false)} onPrepare={prepareShare}/>}
+    {active&&choosingShare&&<ShareSourcePicker api={api} scope={choosingShare.update?.manifest.scope}
+      onClose={()=>setChoosingShare(null)} onPrepare={source=>prepareShare(source,choosingShare.update?.id)}/>}
     {active&&manage&&<HubModal title={manage.operation==='rename'?uiText("重命名"):uiText("删除")} onClose={()=>{if(!busy)setManage(null);}}>
       <form className="hub-manage-form" onSubmit={event=>{event.preventDefault();void submitManagement();}}>
         {manage.operation==='rename'

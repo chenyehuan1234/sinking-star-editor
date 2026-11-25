@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {aiPromptIds,aiPromptMaterial,aiPromptNames,type AiPromptContent,type AiPromptId} from '../ai-level-prompts';
+import {aiPromptIds,aiPromptMaterial,aiPromptNames,validAiPromptCount,type AiPromptContent,type AiPromptId} from '../ai-level-prompts';
 import {aiLevelLimits} from '../ai-level';
 import {uiText,useEditorLanguage} from './language';
 import {Icon} from './studio-ui';
@@ -7,12 +7,24 @@ import './ai-level.css';
 
 declare global {interface Window {aiPrompts?:{copy(id:AiPromptId,kind:AiPromptContent,count:number):Promise<void>}}}
 
+const countPreference='sstar:aiPromptLevelCount';
+
 export function AiPromptLibrary(){
   const language=useEditorLanguage();
   const [selected,select]=useState<AiPromptId>('reference');
-  const [count,setCount]=useState(1);
+  const [count,setCount]=useState(()=>{
+    try {
+      const saved=Number(localStorage.getItem(countPreference));
+      if(validAiPromptCount(saved))return saved;
+    }catch{}
+    return 3;
+  });
   const [message,setMessage]=useState('');
   const [copying,setCopying]=useState(false);
+  function changeCount(value:number){
+    setCount(value);setMessage('');
+    try {localStorage.setItem(countPreference,String(value));}catch{}
+  }
   async function copy(kind:AiPromptContent){
     setCopying(true);setMessage('');
     try {
@@ -30,7 +42,7 @@ export function AiPromptLibrary(){
         </select>
       </label>
       <label>{uiText('生成关卡数')}
-        <select value={count} disabled={copying} onChange={event=>{setCount(Number(event.target.value));setMessage('');}}>
+        <select value={count} disabled={copying} onChange={event=>changeCount(Number(event.target.value))}>
           {Array.from({length:aiLevelLimits.levels},(_,index)=><option key={index} value={index+1}>{index+1}</option>)}
         </select>
       </label>

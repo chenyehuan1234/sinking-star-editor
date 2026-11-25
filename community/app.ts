@@ -1,6 +1,7 @@
 import {randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {digest,groupedManifest,parseShare,publishedSceneBytes,shareLevel} from '../src/core/share';
+import {solutionFor} from '../src/core/solution';
 import {searchKey} from '../src/level-catalog';
 import {coverLimit,fullImageLimit,fullImageSize,previewImagesLimit,scenePreviewLimit,shareExtension,shareLimit,tagLength,tagLimit,type ShareManifest,type SharedWork} from '../src/share-types';
 import type {Database, Objects, Statement} from './database';
@@ -47,11 +48,14 @@ function checkImage(bytes:Buffer,full=false){
 const workSelect=`SELECT w.id,w.account,w.created,w.updated,w.active,r.id AS release,r.title,r.description,r.version,r.manifest,r.bytes,r.cover,r.previews,r.full_images,r.tags,a.username
   FROM works w JOIN releases r ON r.id=w.latest JOIN accounts a ON a.id=w.account`;
 type WorkRecord={id:string;account:string;created:string;updated:string;active:number;release:string;title:string;description:string;version:string;manifest:string;bytes:number;cover:string|null;previews:string;full_images:string;tags:string;username:string};
-type WorkRow=Omit<WorkRecord,'manifest'|'previews'|'full_images'|'tags'>&{manifest:ShareManifest;previews:Record<string,string>;full_images:Record<string,string>;tags:string[]};
-const readWork=(row:WorkRecord):WorkRow=>({...row,manifest:JSON.parse(row.manifest),previews:JSON.parse(row.previews),full_images:JSON.parse(row.full_images),tags:JSON.parse(row.tags)});
+type WorkRow=Omit<WorkRecord,'manifest'|'previews'|'full_images'|'tags'>&{manifest:ShareManifest;previews:Record<string,string>;full_images:Record<string,string>;tags:string[];hasSolution?:boolean};
+const readWork=(row:WorkRecord):WorkRow=>{
+  const {hasSolution,...manifest}=JSON.parse(row.manifest) as ShareManifest&{hasSolution?:boolean};
+  return {...row,manifest,previews:JSON.parse(row.previews),full_images:JSON.parse(row.full_images),tags:JSON.parse(row.tags),hasSolution};
+};
 function publicWork(row:WorkRow,account?:string):SharedWork {
   return {id:row.id,title:row.title,description:row.description,author:row.username,owner:row.account===account,version:row.version,
-    updated:new Date(row.updated).toISOString(),created:new Date(row.created).toISOString(),manifest:row.manifest,cover:Boolean(row.cover),previews:Object.keys(row.previews),tags:row.tags,size:row.bytes,scenePreview:true,fullImagePreview:true};
+    updated:new Date(row.updated).toISOString(),created:new Date(row.created).toISOString(),manifest:row.manifest,cover:Boolean(row.cover),previews:Object.keys(row.previews),tags:row.tags,size:row.bytes,scenePreview:true,fullImagePreview:true,hasSolution:row.hasSolution};
 }
 async function takeQuota(db:Database,key:string,amount:number,limit:number){
   const updated=await db.query(`INSERT INTO limits (key,value) SELECT ?,? WHERE ?<=?
@@ -162,8 +166,11 @@ export function community(database:Database,objects:Objects){
     const title=clean(metadata?.title,100,'作品名称'),description=clean(metadata?.description,800,'简介',true),version=clean(metadata?.version,40,'版本');
     const tags=metadata?.tags===undefined?existing?.tags??[]:cleanTags(metadata.tags);
     const bytes=await body(request,shareLimit);
-    let manifest;
-    try{const parsed=parseShare(bytes);manifest=groupedManifest(parsed.manifest,parsed.design);}catch(e){throw inputError((e as Error).message);}
+    let manifest,hasSolution=false;
+    try{
+      const parsed=parseShare(bytes);manifest=groupedManifest(parsed.manifest,parsed.design);
+      hasSolution=parsed.design.format==='sinking-star-project'&&Boolean(solutionFor(parsed.design));
+    }catch(e){throw inputError((e as Error).message);}
     if(manifest.scope==='group')throw inputError('单关依赖其他关卡。请发布完整工程，或选择可独立游玩的单关。');
     const id=existing?.id??random(),release=random(),key=`design/${id}/${release}`;
     const [root,stages]=searchFields(title,description,author.username,manifest,tags);
@@ -172,7 +179,7 @@ export function community(database:Database,objects:Objects){
     statements.push({
       sql:`INSERT INTO releases (id,work,previous,version,title,description,manifest,search_root,search_levels,scope,bytes,tags)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-      args:[release,id,existing?.release??null,version,title,description,JSON.stringify(manifest),root,stages,manifest.scope,bytes.length,JSON.stringify(tags)],
+      args:[release,id,existing?.release??null,version,title,description,JSON.stringify({...manifest,hasSolution}),root,stages,manifest.scope,bytes.length,JSON.stringify(tags)],
     });
     await writeObject(key,bytes,()=>database.batch(statements),
       async()=>Boolean((await database.query('SELECT id FROM releases WHERE id=?',[release])).length));

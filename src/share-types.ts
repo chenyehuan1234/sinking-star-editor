@@ -13,9 +13,11 @@ export interface SharedWork {
   localSample?:boolean;
   scenePreview?:boolean;
   fullImagePreview?:boolean;
+  hasSolution?:boolean;
 }
 export interface ShareDraft {
-  id: string; manifest: ShareManifest; size: number; cover?: string; previews: Record<string, string>; fullImages?:Record<string,string>;
+  id: string; manifest: ShareManifest; size: number; cover?: string; previews: Record<string, string>; fullImages?:Record<string,string>; hasSolution?:boolean;
+  updateId?:string;
 }
 export type CommunityPreviewSource='scene'|'standalone'|'stage'|'local';
 export interface CommunityImage {thumbnail:string;full?:string}

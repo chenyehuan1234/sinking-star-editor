@@ -30,6 +30,7 @@ export interface ProjectTab extends ProjectTabLabel {
   startScene?:string;
   singleLevel?:boolean;
   levelDraft?:EditorProject;
+  libraryFile?:string;
 }
 
 export class ProjectWindows {
@@ -88,6 +89,10 @@ export class ProjectWindows {
   editor(contents:WebContents){return this.editors.get(contents.id);}
   isOpen(file:string){
     return [...this.editors.values()].some(tab=>tab.file&&this.pathKey(tab.file)===this.pathKey(file));
+  }
+  hasUnsavedChanges(file:string){
+    const key=this.pathKey(file);
+    return [...this.editors.values()].some(tab=>tab.dirty&&tab.file&&this.pathKey(tab.file)===key);
   }
 
   focusRecent(){
@@ -195,12 +200,12 @@ export class ProjectWindows {
     return host;
   }
 
-  private createTab(host:ProjectWindow,start:ProjectStart,file?:string,startScene?:string,levelDraft?:EditorProject){
+  private createTab(host:ProjectWindow,start:ProjectStart,file?:string,startScene?:string,levelDraft?:EditorProject,libraryFile?:string){
     const view=new WebContentsView({webPreferences:webPreferences(this.preload)}),contents=view.webContents;
     const tab:ProjectTab={
       id:randomUUID(),title:file?path.basename(file).replace(/(?:\.sstar(?:(?:-native)?-world)?)?\.json$/i,''):
         levelDraft?.title??this.text(start==='blank-level'?'新建单关':start==='native'?'原版三层世界':start==='blank'?'新建工程':'正在打开工程'),
-      dirty:false,busy:false,view,owner:host,start,file,startScene,levelDraft
+      dirty:false,busy:false,view,owner:host,start,file,startScene,levelDraft,libraryFile
     };
     this.secure(contents);
     this.editors.set(contents.id,tab);
@@ -286,12 +291,12 @@ export class ProjectWindows {
     await this.openPath(host,result.filePaths[0]);
   }
 
-  async openPath(host:ProjectWindow,file:string,scene?:string){
+  async openPath(host:ProjectWindow,file:string,scene?:string,library=false){
     file=await fs.realpath(file);
     if(host.window.isDestroyed()||host.closing)return;
     const existing=[...this.editors.values()].find(tab=>tab.file&&this.pathKey(tab.file)===this.pathKey(file));
     if(existing){this.activate(existing);if(scene){existing.startScene=scene;existing.view.webContents.send('home:openScene',scene);}return;}
-    this.createTab(host,'file',file,scene);
+    this.createTab(host,'file',file,scene,undefined,library?file:undefined);
   }
 
   openLevelDraft(host:ProjectWindow,level:EditorProject){

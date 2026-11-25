@@ -11,6 +11,7 @@ export type DownloadResult={kind:'project';project:HomeProject}|{kind:'level';it
 export interface SceneThumbnail {image:string;fallback?:boolean}
 export type ThumbnailSource='project'|'library';
 export type HomeShareSource={kind:ThumbnailSource;key:string;level?:string};
+export type HomeSolutionSource=HomeShareSource|{kind:'community';id:string;level?:string;content:string};
 export type HomePlaySource={kind:'project';key:string;level?:string}|{kind:'community';id:string;level?:string};
 export type CommunitySignIn={mode:'device';username:string}|{mode:'recover';username:string;recovery:string}|{mode:'legacy';username:string;password:string};
 export type CommunityRead={data:unknown;stale:boolean;checked?:true};
@@ -37,7 +38,8 @@ export interface HomeApi {
   thumbnailSave(key:string, level:string, image:SceneThumbnail,signature:string,source?:ThumbnailSource):Promise<void>;
   useCover(image:string):Promise<void>;
   prepare(project:WorldProject, level:string|undefined, cover?:string|CommunityImage):Promise<ShareDraft>;
-  prepareShareFrom(source:HomeShareSource):Promise<ShareDraft>;
+  prepareShareFrom(source:HomeShareSource,updateId?:string):Promise<ShareDraft>;
+  preparePublishedUpdate(id:string):Promise<ShareDraft|null>;
   shareSave(draftId?:string):Promise<string|null>;
   shareDraft():Promise<ShareDraft|null>;
   shareClear(draftId?:string):Promise<void>;
@@ -56,6 +58,8 @@ export interface HomeApi {
   openLibraryItem(key:string):Promise<void>;
   libraryPlay(key:string):Promise<string>;
   temporaryPlay(source:HomePlaySource):Promise<string>;
+  recordSolution(source:HomeShareSource):Promise<string>;
+  watchSolution(source:HomeSolutionSource):Promise<import('./solution').SolutionView>;
   onLibraryPlayProgress(listener:(message:string,progress?:PreparationProgress)=>void):()=>void;
   libraryAddFile():Promise<DownloadedLevel|null>;
   libraryAddLevels(key:string,ids:string[]):Promise<LibraryAddResult>;

@@ -4,11 +4,12 @@ interface Owner {format:'sinking-star-test-campaign';worldId:string;sourceHash:s
 interface Session {worldId:string;sourceHash:string;active:boolean}
 const sharedCampaigns={resume:'Editor_Playtest',fresh:'Editor_Playtest_Fresh',library:'Editor_Playtest_Library',single:'Editor_Playtest_Single'} as const;
 export type PlaytestCampaign=keyof typeof sharedCampaigns;
+export const playtestCampaignName=(mode:PlaytestCampaign)=>sharedCampaigns[mode];
 export class CampaignManager {
   constructor(readonly workspace:string,readonly saves=path.join(os.homedir(),'Saved Games','Order of the Sinking Star')){}
   private async sharedPlaytestDirectory(create:boolean,mode:PlaytestCampaign){
     if(create)await fs.mkdir(this.saves,{recursive:true});
-    const name=sharedCampaigns[mode];
+    const name=playtestCampaignName(mode);
     const root=await fs.realpath(this.saves),dir=path.join(root,name);
     const owner=path.join(dir,'_editor-shared-playtest.json');
     if(create){

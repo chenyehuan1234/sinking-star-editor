@@ -6,8 +6,11 @@ import {HomeLibrary,imageBytes} from './home-library';
 import {digest,designLevels,encodeShare,independentDesign,parseShare,previewScene,retargetDesignId,shareLevel,singleWorld,type ShareDesign} from '../core/share';
 import {nativeScene,nativeWorkbench} from '../native-project';
 import {coverLimit,fullImageLimit,scenePreviewLimit,shareExtension,shareLimit,type CommunityImage,type CommunityPreviewSource,type ShareDraft,type SharedWork} from '../share-types';
-import type {CommunitySignIn,HomePlaySource,HomeShareSource,LevelImportChoice,LibraryAddResult,SceneThumbnail,ThumbnailSource} from '../home-types';
-import type {RunRequest,WorldProject} from '../shared';
+import type {CommunitySignIn,HomePlaySource,HomeShareSource,HomeSolutionSource,LevelImportChoice,LibraryAddResult,SceneThumbnail,ThumbnailSource} from '../home-types';
+import type {EditorProject,RunRequest,WorldProject} from '../shared';
+import {attachSolution,solutionFor} from '../core/solution';
+import {SolutionLibrary} from './solution-library';
+import {PublicationSources,publicationIdentity} from './publication-sources';
 import {atomicWrite,type EditorService} from './service';
 import {directoriesOverlap} from './game-installation';
 import {version as editorVersion} from '../../package.json';
@@ -45,15 +48,18 @@ async function limited(res:Response, limit:number){
   finally{void reader.cancel().catch(()=>{});reader.releaseLock();}
   return Buffer.concat(parts,size);
 }
-type PendingShare = ShareDraft & {bytes:Buffer;source:WorldProject;selected?:string};
+type PendingShare = ShareDraft & {bytes:Buffer;source:WorldProject;selected?:string;localSource?:HomeShareSource};
+type PublicationTarget=Pick<SharedWork,'id'|'manifest'>;
 
 export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:()=>EditorService,backgroundGame:()=>Promise<boolean>,lastProject:string){
   const drafts=new Map<number,PendingShare>();
   const downloads=new DownloadLibrary(path.join(app.getPath('userData'),'home','downloads'));
+  const solutions=new SolutionLibrary(path.join(app.getPath('userData'),'home','solutions'));
   const picked=new Map<number,{key:string;file:string}>();
   const address=process.env.SINKING_STAR_COMMUNITY_URL?.trim()||defaultCommunity;
   let community:URL|undefined;
   try{community=connectUrl(address);}catch{/* A development override must not prevent offline startup. */}
+  const publicationSources=new PublicationSources(path.join(app.getPath('userData'),'home','publication-sources',digest(community?.href??address).slice(0,24)));
   const cacheRoot=path.join(app.getPath('userData'),'home','community-cache-v1',digest(community?.href??address).slice(0,24));
   const catalogs=new CommunityCache(path.join(cacheRoot,'lists'),{freshMs:5*minute,keepMs:7*day,diskBytes:12*mib,entries:96});
   const details=new CommunityCache(path.join(cacheRoot,'details'),{freshMs:5*minute,keepMs:7*day,diskBytes:12*mib,entries:160});
@@ -203,13 +209,25 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const previews=Object.fromEntries(files.filter((entry):entry is readonly [string,string]=>Boolean(entry[1])));
     return {cover,previews};
   }
-  function storeDraft(host:ReturnType<ProjectWindows['homeOwner']>,bundle:{bytes:Buffer;manifest:ShareDraft['manifest']},source:WorldProject,selected?:string,images:Pick<ShareDraft,'cover'|'previews'|'fullImages'>={previews:{}}){
-    if(bundle.manifest.scope==='group')throw Error('这关依赖其他关卡。请选择可独立游玩的单关，或发布原来的完整工程。');
-    const summary={id:randomUUID(),manifest:bundle.manifest,size:bundle.bytes.length,...images};
+  const solutionKey=(source:HomeShareSource,scene:EditorProject)=>JSON.stringify([source.kind,source.key,source.level??scene.name]);
+  async function shareSolution(bundle:{bytes:Buffer;manifest:ShareDraft['manifest']},source?:HomeShareSource){
+    if(bundle.manifest.scope!=='level')return {bundle,hasSolution:false};
+    const {design}=parseShare(bundle.bytes);
+    if(design.format!=='sinking-star-project')return {bundle,hasSolution:false};
+    const solution=source?await solutions.get(solutionKey(source,design),design):solutionFor(design);
+    if(!solution)return {bundle,hasSolution:false};
+    if(solution===solutionFor(design))return {bundle,hasSolution:true};
+    return {bundle:encodeShare(attachSolution(design,solution),'level',editorVersion,bundle.manifest.levels),hasSolution:true};
+  }
+  async function storeDraft(host:ReturnType<ProjectWindows['homeOwner']>,input:{bytes:Buffer;manifest:ShareDraft['manifest']},source:WorldProject,selected?:string,images:Pick<ShareDraft,'cover'|'previews'|'fullImages'>={previews:{}},localSource?:HomeShareSource,target?:PublicationTarget){
+    if(input.manifest.scope==='group')throw Error('这关依赖其他关卡。请选择可独立游玩的单关，或发布原来的完整工程。');
+    if(target&&target.manifest.scope!==input.manifest.scope)throw Error('更新所选范围与原作品不同，请选择同类型的关卡或工程。');
+    const {bundle,hasSolution}=await shareSolution(input,localSource);
+    const summary={id:randomUUID(),manifest:bundle.manifest,size:bundle.bytes.length,...images,hasSolution,updateId:target?.id};
     if(!host.window.isDestroyed()){
       const id=hostId(host);
       if(!drafts.has(id))host.window.webContents.once('destroyed',()=>drafts.delete(id));
-      drafts.set(id,{...summary,bytes:bundle.bytes,source,selected});
+      drafts.set(id,{...summary,bytes:bundle.bytes,source,selected,localSource});
     }
     return summary;
   }
@@ -382,8 +400,11 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     await fs.writeFile(file,await downloads.bytes(key),{flag:'wx'});
     return file;
   });
-  handle('renameLibraryItem',(_host,key,title)=>downloads.rename(key,title));
-  handle('removeLibraryItem',(_host,key)=>downloads.remove(key,file=>shell.trashItem(file)));
+  async function checkClosedLibraryItem(key:string){
+    if(windows.isOpen(await downloads.file(key)))throw Error('请先关闭该关卡的编辑标签');
+  }
+  handle('renameLibraryItem',async(_host,key,title)=>{await checkClosedLibraryItem(key);await downloads.rename(key,title);});
+  handle('removeLibraryItem',async(_host,key)=>{await checkClosedLibraryItem(key);await downloads.remove(key,file=>shell.trashItem(file));});
   handle('libraryAddFile',async host=>{
     const choice=await dialog.showOpenDialog(host.window,{title:windows.text('添加到本机关卡库'),filters:[{name:windows.text('关卡文件'),extensions:['json','gz']}],properties:['openFile']});
     if(choice.canceled||!choice.filePaths[0])return null;
@@ -394,7 +415,8 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const {document}=await library.inspect(key),result:LibraryAddResult={saved:0,failed:[]};
     if(document.format==='sinking-star-project'){
       if(ids.some(id=>id!==document.name))throw Error('所选关卡已变化，请重新展开工程');
-      await downloads.saveLocal(encodeShare(document,'level',editorVersion).bytes);
+      const {bundle}=await shareSolution(encodeShare(document,'level',editorVersion),{kind:'project',key});
+      await downloads.saveLocal(bundle.bytes);
       return {saved:1,failed:[]};
     }
     const world=await worldForShare(document);
@@ -404,14 +426,16 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       const title=titles.get(id)??id;
       try{
         if(!titles.has(id))throw Error('关卡已移动或删除，请刷新工程列表');
-        const {bytes}=await engine.prepareShare(world,id,editorVersion);
-        await downloads.saveLocal(bytes,title);
+        const {bundle}=await shareSolution(await engine.prepareShare(world,id,editorVersion),{kind:'project',key,level:id});
+        await downloads.saveLocal(bundle.bytes,title);
         result.saved++;
       }catch(error){result.failed.push({id,title,reason:error instanceof Error?error.message:String(error)});}
     }
     return result;
   });
   handle('openLibraryItem',async(host,key)=>{
+    const editable=await downloads.editableFile(key);
+    if(editable){await windows.openPath(host,editable,undefined,true);return;}
     const bytes=await downloads.bytes(key),{manifest,design}=parseShare(bytes);
     if(design.format==='sinking-star-project'){
       windows.openLevelDraft(host,{...design,title:(await downloads.item(key)).name||manifest.levels[0].title});
@@ -450,6 +474,73 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const world=design.format==='sinking-star-project'?singleWorld(design,title,primary):design;
     return engine.adaptWorld(world).then(adapted=>engine.runLaunch(adapted,{mode:'world',levelIds:[],start:'fresh'},choice,primary));
   }
+  async function solutionScene(source:HomeSolutionSource):Promise<EditorProject>{
+    if(!source||!['project','library','community'].includes(source.kind))throw Error('解法来源无效。');
+    if(source.kind==='project'){
+      const {document}=await library.inspect(source.key);
+      const level=source.level;
+      if(document.format==='sinking-star-project'&&(!level||level===document.name))return document;
+      if(document.format==='sinking-star-world'){
+        const match=document.levels.find(row=>row.id===level)?.project;
+        if(match)return match;
+      }
+      if(document.format==='sinking-star-native-world'&&level&&level!=='overworld'){
+        const match=nativeScene(document,level);if(match)return match;
+      }
+      throw Error('请选择一个小关。');
+    }
+    let bytes:Buffer;
+    if(source.kind==='community'){
+      if(!/^[a-f0-9]{32}$/.test(source.id)||!/^[a-f0-9]{64}$/.test(source.content))throw Error('解法来源无效。');
+      const work=await readCommunityWork(source.id);
+      if(work.manifest.sha256!==source.content)throw Error('作品内容已更新，请刷新后重试');
+      bytes=source.level&&work.manifest.scope!=='level'?await fetchCommunityShare(source.id,source.level):await loadCommunityDesign(source.id,source.content);
+    }else bytes=await downloads.bytes(source.key);
+    const {manifest,design}=parseShare(bytes),level=source.level??manifest.primaryId??manifest.levels[0]?.id;
+    const scene=level&&previewScene(design,manifest,level);
+    if(!scene)throw Error('请选择一个小关。');
+    return scene;
+  }
+  handle('recordSolution',async(host,source:HomeShareSource)=>{
+    if(!source||!['project','library'].includes(source.kind))throw Error('解法来源无效。');
+    if(!await backgroundGame())throw Error('请先连接 Steam 原游戏再试玩');
+    const original=await solutionScene(source);
+    type Completion={ok:true;steps:number}|{ok:false;error:unknown};
+    let complete!:(result:Completion)=>void;
+    const recording=new Promise<Completion>(resolve=>{complete=resolve;});
+    const progress=(message:string)=>{
+      if(!host.window.isDestroyed())host.window.webContents.send('home:libraryPlayProgress',message);
+    };
+    await launchHomePlay(host,async engine=>{
+      const project=await engine.adaptProject(original),view=await engine.preview(project);
+      const world=singleWorld(project);
+      return engine.runLaunch(world,{mode:'single',levelIds:[project.name]},{temporary:true},undefined,session=>{
+        const finish=solutions.observe({...session,levelKey:solutionKey(source,original),project:original,view,codec:engine.codec!},()=>{
+          progress('已记录通关，正在关闭本次试玩…');
+          void session.requestExit().then(closed=>{if(!closed)progress('已记录通关，请关闭本次试玩窗口。');});
+        });
+        return async normalExit=>{
+          try{complete({ok:true,steps:(await finish(normalExit)).steps.length});}
+          catch(error){complete({ok:false,error});}
+        };
+      });
+    });
+    progress('正在录制解法。通关后自动保存并退出游戏。');
+    const result=await recording;
+    if(!result.ok)throw result.error;
+    return windows.text('已保存解法 · {0} 步',result.steps);
+  });
+  handle('watchSolution',async(_host,source:HomeSolutionSource)=>{
+    const scene=await solutionScene(source);
+    const solution=source.kind==='community'?solutionFor(scene):await solutions.get(solutionKey(source,scene),scene);
+    if(!solution)throw Error('此关卡的当前版本没有可观看的解法。');
+    if(!await backgroundGame())throw Error('连接 Steam 游戏后可查看实时 3D');
+    const engine=service(),level=await engine.preview(await engine.adaptProject(scene));
+    const known=new Set(level.entities.map(entity=>entity.id));
+    if(solution.steps.some(step=>step.actor!==undefined&&!known.has(step.actor)||step.changes.some(change=>!known.has(change.id))))
+      throw Error('关卡物件已变化，无法应用这份解法。');
+    return {level,solution};
+  });
   handle('temporaryPlay',async(host,source:HomePlaySource)=>{
     if(!source||!['project','community'].includes(source.kind))throw Error('试玩来源无效');
     if(!await backgroundGame())throw Error('请先连接 Steam 原游戏再试玩');
@@ -479,17 +570,31 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(id!==undefined&&id!==draft.id)throw Error('发布草稿已切换，请重新确认要发布的作品。');
     return draft;
   }
-  handle('prepareShareFrom',async(host,choice:HomeShareSource)=>{
+  async function ownedPublication(id:string):Promise<PublicationTarget>{
+    if(typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))throw Error('作品标识无效');
+    return communityDeadline(communityTimeout,async signal=>{
+      const account=await author.restore(signal);
+      if(!account)throw Error('请登录后查看自己的作品');
+      const work=await readCommunityWork(id,signal);
+      if(work.id!==id||!work.owner)throw Error('只有作者可以更新作品。');
+      return work;
+    });
+  }
+  async function buildShareDraft(host:ReturnType<ProjectWindows['homeOwner']>,choice:HomeShareSource,target?:PublicationTarget){
+    if(target){
+      const file=choice.kind==='project'?library.file(choice.key):await downloads.file(choice.key);
+      if(windows.hasUnsavedChanges(file))throw Error('原关卡有未保存的修改。请先保存，再更新作品。');
+    }
     if(choice.kind==='project'){
       const {document,row}=await library.inspect(choice.key);
       if(document.format==='sinking-star-project'){
         if(choice.level&&choice.level!==document.name)throw Error('关卡已变化，请刷新工程列表。');
         const bundle=encodeShare(document,'level',editorVersion);
-        return storeDraft(host,bundle,singleWorld(document),document.name,await projectImages(choice.key,bundle.manifest,row.cover));
+        return storeDraft(host,bundle,singleWorld(document),document.name,await projectImages(choice.key,bundle.manifest,row.cover),choice,target);
       }
       const source=await worldForShare(document);
       const bundle=await service().prepareShare(source,choice.level,editorVersion);
-      return storeDraft(host,bundle,source,choice.level,await projectImages(choice.key,bundle.manifest,choice.level??row.cover));
+      return storeDraft(host,bundle,source,choice.level,await projectImages(choice.key,bundle.manifest,choice.level??row.cover),choice,target);
     }
     if(choice.kind!=='library')throw Error('作品来源无效。');
     const bytes=await downloads.bytes(choice.key);
@@ -502,9 +607,59 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const source=selectedDesign.format==='sinking-star-project'?singleWorld(selectedDesign,bundle.manifest.levels[0].title,selected):
       selectedDesign.format==='sinking-star-world'?selectedDesign:await worldForShare(selectedDesign);
     const thumbnail=(!choice.level||choice.level===(manifest.primaryId??manifest.levels[0].id))?await downloads.thumbnail(choice.key):null;
-    return storeDraft(host,bundle,source,selected,{cover:thumbnail?.image,previews:{}});
+    return storeDraft(host,bundle,source,selected,{cover:thumbnail?.image,previews:{}},choice,target);
+  }
+  handle('prepareShareFrom',async(host,choice:HomeShareSource,id?:string)=>buildShareDraft(host,choice,id===undefined?undefined:await ownedPublication(id)));
+  async function publicationDesign(choice:HomeShareSource){
+    if(choice.kind==='project'){
+      const {document}=await library.inspect(choice.key);
+      if(!choice.level||document.format==='sinking-star-project')return document;
+      return document.format==='sinking-star-world'?document.levels.find(row=>row.id===choice.level)?.project:nativeScene(document,choice.level);
+    }
+    const {manifest,design}=parseShare(await downloads.bytes(choice.key));
+    return choice.level&&manifest.scope!=='level'?previewScene(design,manifest,choice.level):design;
+  }
+  async function legacyPublicationSource(target:PublicationTarget,catalog:Awaited<ReturnType<HomeLibrary['directories']>>){
+    const {design}=parseShare(await loadCommunityDesign(target.id,target.manifest.sha256));
+    const identity=publicationIdentity(design),candidates:HomeShareSource[]=[];
+    if(design.format==='sinking-star-project'){
+      const ids=new Set([design.name,target.manifest.primaryId??target.manifest.levels[0]?.id]);
+      for(const row of catalog.projects){
+        if(row.missing)continue;
+        for(const level of catalog.directories[row.key]?.levels??[]){
+          if(ids.has(level.id))candidates.push({kind:'project',key:row.key,level:row.singleLevel?undefined:level.id});
+        }
+      }
+      for(const item of await downloads.list()){
+        if(item.origin!=='local')continue;
+        for(const level of item.manifest.levels){
+          if(ids.has(level.id))candidates.push({kind:'library',key:item.key,level:item.manifest.scope==='level'?undefined:level.id});
+        }
+      }
+    }else{
+      for(const row of catalog.projects)if(!row.missing&&!row.singleLevel)candidates.push({kind:'project',key:row.key});
+    }
+    let match:HomeShareSource|undefined;
+    for(const candidate of candidates){
+      const local=await publicationDesign(candidate).catch(()=>undefined);
+      if(!local||publicationIdentity(local)!==identity)continue;
+      if(match)return;
+      match=candidate;
+    }
+    return match;
+  }
+  handle('preparePublishedUpdate',async(host,id:string)=>{
+    const target=await ownedPublication(id);
+    const catalog=await library.directories(await recent());
+    const link=await publicationSources.read(id);
+    if(link){
+      const local=await publicationDesign(link.source).catch(()=>undefined);
+      if(local&&publicationIdentity(local)===link.identity)return buildShareDraft(host,link.source,target);
+    }
+    const match=await legacyPublicationSource(target,catalog);
+    return match?buildShareDraft(host,match,target):null;
   });
-  handle('shareDraft',host=>{const draft=drafts.get(hostId(host));if(!draft)return null;const {id,manifest,size,cover,previews,fullImages}=draft;return {id,manifest,size,cover,previews,fullImages};});
+  handle('shareDraft',host=>{const draft=drafts.get(hostId(host));if(!draft)return null;const {id,manifest,size,cover,previews,fullImages,hasSolution,updateId}=draft;return {id,manifest,size,cover,previews,fullImages,hasSolution,updateId};});
   handle('shareClear',(host,id?:string)=>{const key=hostId(host);if(id===undefined||drafts.get(key)?.id===id)drafts.delete(key);});
   handle('publishedThumbnail',async(_host,id:string,version:string,level:string,image?:string)=>{
     if(!/^[a-f0-9]{32}$/.test(id)||typeof version!=='string'||version.length>40||typeof level!=='string'||level.length>100)throw Error('预览来源无效');
@@ -625,6 +780,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   handle('publish',async(host,input)=>{
     const draft=shareDraft(host,input.draftId);
     const {title,description,version,id,images,tags}=input;
+    if(draft.updateId!==id)throw Error('发布草稿的目标作品已变化，请重新打开更新。');
     const route=id?'/api/works/'+id:'/api/works';
     const metadata=JSON.stringify({title,description,version,tags});
     if(Buffer.byteLength(metadata)>4096)throw Error('作品说明过长');
@@ -654,6 +810,12 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
         :'作品已上架，部分预览图未上传，可在作品详情中补传。';
     }
     if(!work)throw Error('社区未确认发布结果');
+    if(draft.localSource){
+      const {design}=parseShare(draft.bytes);
+      await publicationSources.remember(work.id,draft.localSource,publicationIdentity(design)).catch(()=>{
+        work!.warning??='作品已上架，但本机未能记住来源。';
+      });
+    }
     await invalidateWork(work.id);
     if(drafts.get(hostId(host))===draft)drafts.delete(hostId(host));
     return work;
@@ -714,6 +876,11 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   });
   ipcMain.handle('home:useCover',async(event,image)=>{
     const tab=editor(event);if(!tab.file)throw Error('请先保存工程，再设为首页封面');
+    if(tab.libraryFile===tab.file){
+      const key=path.basename(tab.file,'.sstar.json');
+      imageBytes(image,coverLimit);
+      await downloads.thumbnailSave(key,{image},await downloads.signature(key));return;
+    }
     const key=await library.remember(tab.file),{row}=await library.inspect(key);
     await library.thumbnailSave(key,row.cover,{image});
   });
@@ -723,13 +890,21 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const cover=typeof image==='string'?image:image?.thumbnail;
     const bundle=await service().prepareShare(project,level,editorVersion);
     let images:Pick<ShareDraft,'cover'|'previews'|'fullImages'>={cover,previews:{}};
+    let replaySource:HomeShareSource|undefined;
     if(tab.file){
-      const key=await library.remember(tab.file);
-      const row=(await library.inspect(key)).row;
-      images=await projectImages(key,bundle.manifest,level??row.cover,cover);
+      if(tab.libraryFile===tab.file){
+        const key=path.basename(tab.file,'.sstar.json');
+        replaySource={kind:'library',key};
+        if(!cover)images.cover=(await downloads.thumbnail(key))?.image;
+      }else{
+        const key=await library.remember(tab.file);
+        const row=(await library.inspect(key)).row;
+        images=await projectImages(key,bundle.manifest,level??row.cover,cover);
+        replaySource={kind:'project',key,level:row.singleLevel?undefined:level};
+      }
     }
     if(typeof image==='object'&&image.full)images.fullImages={world:image.full};
-    const summary=storeDraft(host,bundle,project,level,images);
+    const summary=await storeDraft(host,bundle,project,level,images,replaySource);
     if(host.window.isDestroyed())return summary;
     windows.showHome(host);
     host.window.webContents.send('home:shareDraft');

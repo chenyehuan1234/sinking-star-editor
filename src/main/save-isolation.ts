@@ -16,13 +16,18 @@ const fastTimeBuild='69ddb71fb6768a097f9bff204201f3a9ce960f1a325f5ed3a5c9160dc64
 // Build 26825502 tests the same world-progress condition in the action
 // callback and in the controller polling path. Keep both later input checks.
 const fastTimeBranches=[{offset:0xa974e,instruction:'7e38'},{offset:0x265d1e,instruction:'0f8e02010000'}];
+const victoryHistory={offset:0x25efe1,before:'4084ed0f8484000000488d3d',branch:'90e984000000'};
 export const SOURCE_EXE='_editor-source.exe.disabled';
 export const RUNTIME_EXE='SinkingStarPlaytest.exe';
 export function isolationSupported(source:Buffer){return Boolean(locateNativeSavePath(source))||sha256(source)===legacyProgram;}
 export const isolationUnavailable='无法识别当前游戏的存档路径结构，已停止试玩以保护正式存档';
 export function isolatedFolder(id:string){if(!/^[a-f0-9]{12}$/.test(id))throw Error('测试存档标识无效');return 'SStar_Editor_'+id;}
 
-export function patchSaveDirectory(source:Buffer,id:string,allowFastTime=false){
+export function solutionRecordingSupported(source:Buffer){
+ return sha256(source)===fastTimeBuild&&source.toString('hex',victoryHistory.offset-3,victoryHistory.offset+9)===victoryHistory.before;
+}
+
+export function patchSaveDirectory(source:Buffer,id:string,allowFastTime=false,recordSolution=false){
  const sourceHash=sha256(source),layout=locateNativeSavePath(source);
  if(!layout&&sourceHash!==legacyProgram)throw Error(isolationUnavailable);
  const folder=isolatedFolder(id),replacement=Buffer.from(folder),buffer=Buffer.from(source);
@@ -38,6 +43,12 @@ export function patchSaveDirectory(source:Buffer,id:string,allowFastTime=false){
  const fastTime=allowFastTime&&sourceHash===fastTimeBuild&&fastTimeBranches.every(({offset,instruction})=>source.toString('hex',offset,offset+instruction.length/2)===instruction);
  if(fastTime)for(const {offset,instruction} of fastTimeBranches){
   const length=instruction.length/2;buffer.fill(0x90,offset,offset+length);changes.push({offset,length});
+ }
+ if(recordSolution){
+  if(!solutionRecordingSupported(source))throw Error('当前游戏版本尚未验证通关记录，暂时无法录制解法。');
+  // Use the ordinary serializer on victory. The fresh isolated campaign still records completion normally.
+  const branch=Buffer.from(victoryHistory.branch,'hex');branch.copy(buffer,victoryHistory.offset);
+  changes.push({offset:victoryHistory.offset,length:branch.length});
  }
  return {buffer,folder,offset,changes,sourceHash,hash:sha256(buffer),fastTime};
 }

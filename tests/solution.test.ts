@@ -1,0 +1,134 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {newCampaign,readCampaign} from '../src/core/campaign';
+import {attachSolution,recordNativeSolution,solutionFor,solutionRevision,validateSolution} from '../src/core/solution';
+import {encodeShare,parseShare} from '../src/core/share';
+import type {PropertyCodec} from '../src/core/properties';
+import type {EditorProject,EntityView,LevelView} from '../src/shared';
+import {SolutionLibrary} from '../src/main/solution-library';
+import {DownloadLibrary} from '../src/main/download-library';
+import {patchSaveDirectory,solutionRecordingSupported} from '../src/main/save-isolation';
+
+const project:EditorProject={format:'sinking-star-project',version:3,name:'fixture',title:'Test',template:'mirror_1',sourceHash:'a'.repeat(64),sourceBuild:'test',operations:[]};
+const scene:LevelView={name:'fixture',manifest:'',typeCount:3,entities:[
+  {id:1,type:'Guy',position:[0,0,0]}, {id:2,type:'Guy',position:[0,1,0]},
+  {id:3,type:'Gate',position:[2,0,0]}, {id:4,type:'Switch',position:[1,0,0]},
+].map(item=>({...item as EntityView,yaw:0,editable:true,cloneable:true,bytes:0,mesh:'fixture'}))};
+const number=(value:number,width=4)=>{const b=Buffer.alloc(width);b.writeUIntLE(value,0,width);return b;};
+const wide=(value:number)=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(BigInt(value));return b;};
+const types=['Guy','Gate','Switch'];
+function step(serial:number,actor:number,objects:[number,number,number][]){
+  return Buffer.concat([wide(serial),number(1),number(actor),Buffer.alloc(33),number(objects.length),...objects.map(([id,type,value])=>{
+    const patch=Buffer.from([25,0,type,0,value,0xfd]);
+    return Buffer.concat([Buffer.from([1]),number(id),wide(type),wide(patch.length),patch]);
+  })]);
+}
+function history(){
+  return Buffer.concat([number(73),number(0),wide(25),wide(types.length),...types.flatMap(type=>[wide(type.length),Buffer.from(type),wide(1)]),
+    number(0),wide(4),wide(5),number(0),Buffer.from([8]),Buffer.alloc(14),wide(4),
+    step(1,1,[[1,0,1],[3,1,1],[4,2,1]]),step(2,2,[[2,0,1]]),step(3,2,[]),step(4,1,[[1,0,4]])]);
+}
+const codec={parseTransient:({type,diff}:{type:string;diff:Buffer})=>{
+  const name=type==='Guy'?'position.x':type==='Gate'?'open':'pressed';
+  return {complete:true,fields:[{schema:{name},value:type==='Guy'?diff[0]:Boolean(diff[0])}]};
+}} as unknown as PropertyCodec;
+
+test('原版记录保持逐步边界、角色切换和机关状态，忽略撤销后的支线',()=>{
+  const replay=recordNativeSolution(history(),scene,codec,solutionRevision(project));
+  assert.deepEqual(replay.steps,[{actor:1,changes:[{id:1,position:[1,0,0]},{id:3,open:true},{id:4,pressed:true}]},
+    {actor:2,changes:[{id:2,position:[1,1,0]}]},{actor:2,changes:[]}]);
+  assert.throws(()=>recordNativeSolution(history().subarray(0,135),scene,codec,solutionRevision(project)),/无效/);
+});
+
+test('单关分享可附带解法，改名保留而玩法改变时不再附带',()=>{
+  const replay=recordNativeSolution(history(),scene,codec,solutionRevision(project));
+  const attached=attachSolution(project,replay),renamed={...attached,name:'renamed',title:'New name'};
+  const {design}=parseShare(encodeShare(renamed,'level','0.13.0').bytes);
+  assert.ok(design.format==='sinking-star-project');
+  assert.deepEqual(solutionFor(design),replay);
+  const changed={...renamed,operations:[{kind:'delete' as const,id:1}]};
+  assert.equal(solutionFor(changed),undefined);
+  const stale=parseShare(encodeShare(changed,'level','0.13.0').bytes).design;
+  assert.ok(stale.format==='sinking-star-project');assert.equal(stale.editor?.solution,undefined);
+  assert.throws(()=>validateSolution({...replay,steps:[{changes:[{id:1,position:[0,0,0],raw:'game save'}]}]}),/无效/);
+});
+
+test('仅已通关的录制会覆盖该关的已有解法',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sstar-solution-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const store=new SolutionLibrary(path.join(dir,'library')),name='ed_123456789abc_fixture';
+  const levelKey='local fixture';
+  const session={folder:dir,level:name,levelKey,project,view:scene,codec};
+  const status=path.join(dir,'Status.sokoban_status');
+  await fs.writeFile(path.join(dir,name+'.history'),history());
+  await fs.writeFile(status,newCampaign(name));
+  await assert.rejects(store.observe(session,()=>assert.fail('未通关时不能请求退出'))(true),/请先通关/);
+  const b=newCampaign(name),delta=Buffer.concat([number(1),number(name.length,2),Buffer.from(name),Buffer.from([1])]);
+  const position=119+2+name.length+2+readCampaign(b).menu.length;
+  const victory=Buffer.concat([b.subarray(0,position),delta,b.subarray(position+4)]);
+  let ready!:()=>void;
+  const savedBeforeExit=new Promise<void>(resolve=>{ready=resolve;});
+  const finish=store.observe(session,ready);
+  t.after(()=>finish(true).catch(()=>{}));
+  await fs.writeFile(status,victory);
+  await savedBeforeExit;
+  const saved=await store.get(levelKey,project);
+  assert.ok(saved);
+  const replay=await finish(true);
+  assert.deepEqual(replay,saved);
+  assert.deepEqual(await store.get(levelKey,project),replay);
+  assert.equal(await store.get('different library entry',project),undefined);
+
+  const malformed=Buffer.from(history());malformed.writeUInt32LE(74);
+  await fs.writeFile(path.join(dir,name+'.history'),malformed);
+  const requestExit=new Promise<void>(resolve=>{ready=resolve;});
+  const failed=store.observe(session,ready);
+  await requestExit;
+  await assert.rejects(failed(true),/已保留原始记录/);
+  assert.deepEqual(await fs.readFile(path.join(dir,'library','last-unreadable.history')),malformed);
+  assert.deepEqual(await store.get(levelKey,project),replay);
+
+  await fs.writeFile(status,newCampaign(name));
+  await assert.rejects(store.observe(session,()=>assert.fail('未通关时不能请求退出'))(true),/请先通关/);
+  assert.deepEqual(await store.get(levelKey,project),replay);
+});
+
+test('本机关卡使用固定可编辑文件，保存后的名称和内容用于关卡库，社区下载保持副本',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sstar-library-edit-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const store=new DownloadLibrary(dir),pack=encodeShare(project,'level','0.13.0');
+  const item=await store.saveLocal(pack.bytes,'AI 导入测试'),before=await store.signature(item.key);
+  const [file,second]=await Promise.all([store.editableFile(item.key),store.editableFile(item.key)]);
+  assert.ok(file);assert.equal(file,second);assert.equal(file,await store.file(item.key));
+  assert.notEqual(await store.signature(item.key),before);
+  const edited={...project,title:'更新后的关卡',operations:[{kind:'delete' as const,id:1}]};
+  await fs.writeFile(file,JSON.stringify(edited));
+  assert.equal(await store.editableFile(item.key),file);
+  assert.equal((await store.list())[0].name,edited.title);
+  assert.deepEqual(parseShare(await store.bytes(item.key)).design,edited);
+  await store.rename(item.key,'再改名');
+  assert.equal((await store.item(item.key)).name,'再改名');
+  assert.deepEqual(parseShare(await fs.readFile(path.join(dir,item.key+'.gz'))).design,project);
+  const remote=await store.save(pack.bytes,{id:'remote',title:'Remote',version:'1',author:'player',manifest:pack.manifest},'community');
+  assert.equal(await store.editableFile(remote.key),undefined);
+  assert.deepEqual(await store.bytes(remote.key),pack.bytes);
+});
+
+test('录制保留通关记录的改动只应用于受支持的独立试玩副本',
+  {skip:!process.env.SINKING_STAR_GAME},async()=>{
+    const buffer=await fs.readFile(path.join(process.env.SINKING_STAR_GAME!,'sinking_star.exe'));
+    if(!solutionRecordingSupported(buffer)){
+      assert.throws(()=>patchSaveDirectory(buffer,'123456789abc',false,true),/尚未验证|存档路径/);
+      return;
+    }
+    const ordinary=patchSaveDirectory(buffer,'123456789abc'),recording=patchSaveDirectory(buffer,'123456789abc',false,true);
+    assert.equal(recording.changes.length,ordinary.changes.length+1);
+    const {offset,length}=recording.changes.at(-1)!;
+    assert.equal(ordinary.buffer.subarray(offset,offset+length).toString('hex'),'0f8484000000');
+    assert.equal(recording.buffer.subarray(offset,offset+length).toString('hex'),'90e984000000');
+    assert.ok(recording.buffer.subarray(0,offset).equals(ordinary.buffer.subarray(0,offset)));
+    assert.ok(recording.buffer.subarray(offset+length).equals(ordinary.buffer.subarray(offset+length)));
+  });

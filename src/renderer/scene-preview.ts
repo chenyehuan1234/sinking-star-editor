@@ -66,8 +66,9 @@ async function render(level:LevelView,saved:HomeCamera|null,live:()=>boolean,lar
   }finally{view.dispose();}
 }
 
-export async function buildPreviewScene(level:LevelView,assets:ViewAssets,live:()=>boolean){
+export async function buildPreviewScene(level:LevelView,assets:ViewAssets,live:()=>boolean,priority?:ReadonlySet<number>){
   const scene=new T.Scene(),root=new T.Group();scene.add(root);scene.background=new T.Color('#283239');
+  const models=new Map<number,T.Object3D>();
   const light=new T.DirectionalLight(0xffedcf,3);light.position.set(-3,-5,10);scene.add(light,new T.HemisphereLight(0xd4efff,0x69736a,2));
   const geo=new T.BoxGeometry(1,1,1),mat=new T.MeshStandardMaterial({color:0x87978b});
   const waterGeo=new T.PlaneGeometry(1,1),waterMat=new T.MeshStandardMaterial({color:0x377384,transparent:true,opacity:.58});
@@ -94,10 +95,11 @@ export async function buildPreviewScene(level:LevelView,assets:ViewAssets,live:(
       if(water.kind===1)continue;
       const mesh=new T.Mesh(waterGeo,waterMat);mesh.scale.set(water.width,water.height,1);mesh.position.set(water.x+(water.width-1)*.5,water.y+(water.height-1)*.5,water.gridZ??water.z);root.add(mesh);
     }
-    const entities=level.entities.filter(e=>e.position&&e.mesh&&(gameplayObject(e)||e.type==='Level_Entry')).slice(0,100);
+    const entities=level.entities.filter(e=>e.position&&e.mesh&&(gameplayObject(e)||e.type==='Level_Entry'));
+    if(priority)entities.sort((a,b)=>Number(priority.has(b.id))-Number(priority.has(a.id)));
     const deadline=performance.now()+4500;
     let loaded=0;
-    for(const entity of entities){
+    for(const entity of entities.slice(0,100)){
       if(!live())throw Error('预览已取消');
       const remaining=deadline-performance.now();if(remaining<25)break;
       const model=await withDeadline(assets.entity(entity),Math.min(remaining,900),'模型读取超时').catch(()=>undefined);
@@ -106,11 +108,11 @@ export async function buildPreviewScene(level:LevelView,assets:ViewAssets,live:(
         root.add(model);
         throw Error('预览已取消');
       }
-      model.position.fromArray(entity.position!);if(entity.rotation)model.quaternion.fromArray(entity.rotation);if(entity.scale)model.scale.fromArray(entity.scale);root.add(model);loaded++;
+      model.position.fromArray(entity.position!);if(entity.rotation)model.quaternion.fromArray(entity.rotation);if(entity.scale)model.scale.fromArray(entity.scale);root.add(model);models.set(entity.id,model);loaded++;
     }
-    if(entities.length&&!loaded)throw Error('场景模型暂时不可用');
-    if(!live()||!root.children.length)throw Error('该场景暂无可渲染模型');
-    return {scene,root,dispose};
+    if(!priority&&entities.length&&!loaded)throw Error('场景模型暂时不可用');
+    if(!live()||!root.children.length&&!priority?.size)throw Error('该场景暂无可渲染模型');
+    return {scene,root,models,dispose};
   }catch(error){dispose();throw error;}
 }
 

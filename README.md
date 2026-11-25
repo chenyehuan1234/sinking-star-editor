@@ -6,9 +6,9 @@ A fan-made 3D level editor for the Windows version of Order of the Sinking Star.
 
 面向 Windows 的《沉星之序》（Order of the Sinking Star）非官方 3D 关卡编辑器。你可以从空白场景设计一道谜题，也可以导入原版模板，或制作串联多个小关的大地图。
 
-**Current version v0.13.0** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes / 更新记录](docs/RELEASE-NOTES.md#v0130--ai-关卡导入与批量生成) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**Current version v0.13.1** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes / 更新记录](docs/RELEASE-NOTES.md#v0131--单关解法录制与社区快速更新) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
-**当前版本 v0.13.0** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0130--ai-关卡导入与批量生成) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**当前版本 v0.13.1** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0131--单关解法录制与社区快速更新) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## Download and first launch / 下载与首次启动
 
