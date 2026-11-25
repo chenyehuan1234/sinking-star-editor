@@ -4,7 +4,7 @@ import {PlaytestTiming} from './playtest-timing';
 import {registerMaterialResolver} from '../render-purpose';
 import {linkViewGiver} from '../core/view-giver';
 import {gameplayProject,reservedEntityIds} from '../editor-organization';
-import {decodeGateKey,gateValues} from '../gate-config';
+import {placementPreset} from '../mechanism-placement';
 import {nativeQuaternion} from '../editor-math';
 import {rotationValues} from '../core/mechanisms';
 import {TestProfiles,testRevision} from './test-profiles';
@@ -44,7 +44,6 @@ import type{WorldProject,WorldIssue}from'../shared';
 import{ExeReflection}from'../core/reflection';import{PropertyCodec}from'../core/properties';
 import{WorldCompiler,newWorld,validateWorld,worldIssues}from'../core/world';
 import{prefabs,validateReferences}from'../core/mechanisms';import{CampaignManager,type PlaytestCampaign}from'./campaigns';
-import {resolveBeam} from '../beam-emitter';
 import {buildObjectCatalog,currentCatalogLabels} from '../core/object-catalog';
 import type {ObjectCatalog} from '../catalog-types';
 import {NativeAssets} from './assets';
@@ -153,7 +152,8 @@ export class EditorService {
       for(const type of['Settings','Guy','Wall_Set','Camera_Control','Marker','Level_Entry','Inanimate'])if(!codec.reflection.types.has(type))throw Error(`当前版本缺少必要原生类型：${type}`);
       for(const name of['mirror_1','heroes1_1','3d_intro_heroes'])pkg.get(`data-common/${name}.entities`);
       assetFiles=await fs.readdir(path.join(root,'data-pc'));materials=new GamePackage(await fs.readFile(path.join(root,'data/materials.package')));
-      let localization='';try{localization=await fs.readFile(path.join(root,'data/strings/s-cn.localization'),'utf8');}catch{}regions=nativeRegions(pkg,codec,localization);
+      const [chinese,english]=await Promise.all(['s-cn','en'].map(language=>fs.readFile(path.join(root,'data/strings',language+'.localization'),'utf8').catch(()=>'')));
+      regions=nativeRegions(pkg,codec,chinese,english);
     }
     try{const acf=await fs.readFile(path.resolve(root,'../../appmanifest_499170.acf'),'utf8');build=acf.match(/"buildid"\s+"(\d+)"/)?.[1]??'unknown';}catch{}
     await fs.mkdir(this.workspace,{recursive:true});
@@ -233,7 +233,7 @@ export class EditorService {
    if(request.action==='create'&&request.role!==undefined){if(request.kind!=='play'||!['main','aux'].includes(request.role))throw Error('镜头用途无效');if(request.role==='aux'&&edit.kind==='clone'){if(!edit.sourceTemplate){const original=auxiliaryCameraOverride(p.camera,edit.sourceId,edit.ids[edit.sourceId]);if(original)config.controls=[...(config.controls??[]),original];}const used=new Set(file.records.filter(r=>r.type==='Camera_Control').map(r=>String(c.get(r,'entity_name',''))));let name='extra_view',n=2;while(used.has(name))name='extra_view_'+n++;config=cameraEditConfig(config,{kind:'patch',id:edit.ids[edit.sourceId],values:{entity_name:name,minus_one_if_not_primary:-1}});}}if(request.action==='delete'){config.controls=config.controls?.filter(v=>v.id!==request.id);if(config.screenCameraId===request.id)delete config.screenCameraId;}preview({...p,camera:config});return config;
   }
   async levelCreateBlank(width=16,height=16){await this.unchanged();return createBlank(this.sourceHash,this.build,width,height);}
-  async presetPreview(key:string){const catalog=await this.objectCatalog(),configured=decodeGateKey(key),p=resolveBeam(catalog,key)??catalog.presets.find(p=>p.key===(configured?.key??key)&&p.parsed);if(configured&&p?.type!=='Gate')throw Error('配置只用于门闸');if(!p)throw new Error('预设不存在');const source=parseEntities(this.pkg.get(`data-common/${p.template}.entities`));const file:import('../core/entities').EntityFile={prefix:source.prefix,types:source.types,records:[]};placeNative(this.pkg,this.codec!,file,{kind:'prefab',id:900*0x100000+1,template:p.template,sourceId:p.sourceId,position:[0,0,0],assembly:p.type!=='Level_Entry'&&p.placement==='assembly',standaloneFreezer:p.type==='Freezer'||undefined,values:configured?gateValues(configured.draft):p.placementValues});const yaw=configured?.draft.yaw??p.placementYaw;if(yaw!==undefined){file.records=file.records.map(r=>r.id===900*0x100000+1?this.codec!.patch(r,rotationValues(r.type,nativeQuaternion(yaw))):r);}return levelView(this.pkg,p.template,file,this.codec);}
+  async presetPreview(key:string){const catalog=await this.objectCatalog(),p=placementPreset(catalog,key);if(!p?.parsed)throw new Error('预设不存在');const source=parseEntities(this.pkg.get(`data-common/${p.template}.entities`));const file:import('../core/entities').EntityFile={prefix:source.prefix,types:source.types,records:[]};placeNative(this.pkg,this.codec!,file,{kind:'prefab',id:900*0x100000+1,template:p.template,sourceId:p.sourceId,position:[0,0,0],assembly:p.type!=='Level_Entry'&&p.placement==='assembly',standaloneFreezer:p.type==='Freezer'||undefined,values:p.placementValues});const yaw=p.placementYaw;if(yaw!==undefined){file.records=file.records.map(r=>r.id===900*0x100000+1?this.codec!.patch(r,rotationValues(r.type,nativeQuaternion(yaw))):r);}return levelView(this.pkg,p.template,file,this.codec);}
   private thumbnailPath(key:string){if(typeof key!=='string'||!/^[a-f0-9]{16,128}$/.test(key))throw new Error('缩略图标识无效');return path.join(this.workspace,'cache','thumbnails-v04',this.sourceHash,key+'.png');}
   async thumbnailRead(key:string){try{const file=this.thumbnailPath(key),data=await fs.readFile(file);await fs.utimes(file,new Date(),new Date()).catch(()=>{});return'data:image/png;base64,'+data.toString('base64');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}}
   async thumbnailWrite(key:string,png:string){const file=this.thumbnailPath(key);if(typeof png!=='string'||!png.startsWith('data:image/png;base64,')||png.length>2_000_000)throw new Error('缩略图数据无效');const data=Buffer.from(png.slice(22),'base64');if(data.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw new Error('缩略图必须是 PNG');await atomicWrite(file,data);queueCacheTrim(this.workspace);}

@@ -1,3 +1,34 @@
+# v0.12.7 · 自选色门闸与开关
+
+## 中文
+
+### 门闸与压力开关
+
+- 「机关」素材库新增独立的「自选颜色门闸」和「自选颜色压力开关」。门闸提供 1 格朝下、1 格朝上、1.5 格朝下、水平横向四款，压力开关提供四种原版样式。
+- 门闸与压力开关支持调色板及 **RGB 0–255** 数值。选中已经放置的门闸改色时，门框和活动门体同步更新，频道、开合方向与响应设置保留。
+- 修复自选色压力开关在游戏里变成平面色块的问题。开关继续使用带贴图与凹凸细节的原版材质，早期使用平面材质的自选色放置记录在构建时兼容处理。
+- 普通门闸的素材预设统一为默认关闭，踩下同频道压力开关时打开。明确设置的「反向响应」和「未连接时初始打开」继续生效。放置门闸时可自动分配空闲频道，按 Tab 在同频道、同颜色的配对件间切换。
+- 修复复制粘贴单个普通门闸或压力开关后，Tab 误切换侧栏的问题。在粘贴预览中可切换配对件，普通复制保留原频道和颜色。
+
+### 镜头与英文界面
+
+- 规则分屏中的视角卷轴可以关联额外固定视角。构建使用空闲的原生总览槽，保留已设置的总览。两个槽都已占用时，可另放卷轴。
+- 补齐镜头名称、用途与操作、原版关卡区域和分区，以及工程内新建小关默认名称的英文显示。原版区域的名称从游戏英文文本读取，并可按中英文搜索。
+
+## English
+
+- Added separate **Custom Color Gates** and **Custom Color Pressure Switches** families. Gates have four forms: one unit down, one unit up, 1.5 units down, and horizontal. Switches have four original styles.
+- Use the color picker or RGB values from 0 to 255. Editing a placed gate updates the frame and moving barrier together while keeping its channel, direction, and response settings.
+- Restored the original textured material for custom pressure switches. Builds also handle custom switches placed with the older flat material.
+- New ordinary gate presets are closed by default and open when a matching pressure switch is pressed. Explicit inverted responses and unconnected-open settings are respected. Auto-assigned channels and matching colors carry between paired pieces. Tab now switches paired pieces in the paste preview after copying an individual gate or pressure switch.
+- Scrolls in regular split-screen can unlock an additional fixed view through a free native overview slot. Completed English labels for cameras, original regions, and default names of levels created inside projects.
+
+## Windows 下载与验证 / Downloads and verification
+
+- 提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。程序未签名。编辑与试玩需要本机安装 Steam 版《沉星之序》。
+- 发布流程校验安装包、ZIP 和附件哈希，本次未运行回归测试。
+- Includes the unsigned Windows x64 installer, portable ZIP, and SHA-256 checksums. Editing and playtesting require a local Steam installation. Release files were verified. Regression tests were skipped for this release.
+
 # v0.12.6 · 镜头、素材与工程修复
 
 ## 中文

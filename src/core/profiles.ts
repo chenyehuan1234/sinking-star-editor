@@ -10,7 +10,7 @@ export function applyProfile(pkg:GamePackage,c:PropertyCodec,target:EntityRecord
   const source=parseEntities(pkg.get(`data-common/${op.template}.entities`)).records.find(r=>r.id===op.sourceId);
   if(!source||source.type!==target.type||!c.parse(source).complete)throw new Error('只能切换同类对象的完整原版配置');
   const values:Record<string,PropertyValue>={};
-  for(const f of objectFields(c,target.type))if(f.access==='design'&&profileField(target.type,f.name))values[f.name]=c.get(source,f.name,f.name==='materials'?[]:nativeFieldDefault(target.type,f.name,f.kind));
+  for(const f of objectFields(c,target.type))if(f.access==='design'&&profileField(target.type,f.name)&&!(op.preserveGateResponse&&target.type==='Gate'&&f.name==='notted'))values[f.name]=c.get(source,f.name,f.name==='materials'?[]:nativeFieldDefault(target.type,f.name,f.kind));
   return c.patch(target,values);
 }
 export function duplicateRecords(c:PropertyCodec,f:EntityFile,op:DuplicateOp){

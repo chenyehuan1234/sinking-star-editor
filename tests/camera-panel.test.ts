@@ -1,6 +1,6 @@
 import {cameraFrame,cameraObjectFrame,cameraViewFrame} from '../src/camera-math';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {cameraPanelState,cameraPanelSelection,cameraNumber,cameraUsage,filterPanelCameras} from '../src/camera-panel-state';
+import {cameraDisplayName,cameraPanelState,cameraPanelSelection,cameraNumber,cameraUsage,filterPanelCameras} from '../src/camera-panel-state';
 import type {CameraView,NativeCameraView,CameraObjectRequest} from '../src/shared';
 import {GamePackage,sha256} from '../src/core/package';import {ExeReflection} from '../src/core/reflection';import {PropertyCodec} from '../src/core/properties';
 import {createBlank} from '../src/core/blank';import {applyProject,levelView} from '../src/core/project';import {writeEntities} from '../src/core/entities';import {EditorService} from '../src/main/service';
@@ -14,6 +14,13 @@ test('面板首次打开只有规则与清单展开，损坏偏好安全回退�
 test('清单可按名称、用途和ID搜索，不排序或更改原生名称',()=>{
  const cameras=[camera(1,'View'),camera(2,'side',false),camera(3,'overhead_downstairs',true,true)],before=JSON.stringify(cameras);
  assert.deepEqual(filterPanelCameras(cameras,'VIEW').map(c=>c.id),[1]);assert.deepEqual(filterPanelCameras(cameras,'额外').map(c=>c.id),[2]);assert.deepEqual(filterPanelCameras(cameras,'3').map(c=>c.id),[3]);assert.deepEqual(cameras.map(cameraUsage),['正常游玩','额外视角','地图总览']);assert.equal(JSON.stringify(cameras),before);
+});
+test('英文相机清单搜索翻译后的名称和用途，用户名称保持原样',()=>{
+ const cameras=[camera(1,'镜头 1'),camera(2,'斜向取景',false)];
+ assert.equal(cameraDisplayName(cameras[0],'en'),'Camera 1');
+ assert.equal(cameraDisplayName(cameras[1],'en'),'斜向取景');
+ assert.deepEqual(filterPanelCameras(cameras,'Normal Play','en').map(c=>c.id),[1]);
+ assert.deepEqual(filterPanelCameras(cameras,'Camera 1','en').map(c=>c.id),[1]);
 });
 test('恢复选择以稳定ID校验，失效镜头回主镜头，区域不会被误选为相机',()=>{
  const view={controls:[camera(4,'side',false),camera(8,'main')],regions:[{id:9}]}as CameraView;

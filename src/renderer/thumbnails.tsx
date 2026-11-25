@@ -1,3 +1,4 @@
+import {colorSwitchSourceKey} from '../mechanism-color';
 import {uiText, useEditorLanguage} from './language';
 import React,{useEffect,useState} from 'react';import * as T from 'three';
 import {ViewAssets} from './native-assets';import type {LevelView,RegionBundle} from '../shared';import type {ObjectPreset} from '../catalog-types';import {Icon} from './studio-ui';
@@ -8,7 +9,7 @@ export function cachedRegionView(bundle:RegionBundle){let view=regionViews.get(b
 let renderer:T.WebGLRenderer|undefined,assets:ViewAssets|undefined,chain=Promise.resolve(),rendered=0;
 import {entryModelSize} from '../association';
 async function renderThumb(p:ObjectPreset){
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode((p.type==='Promesst_Light'?'thumbnail-beam-color-1:':p.type==='Gate'?'thumbnail-gate-colors-2:':p.type==='View_Giver'?'thumbnail-view-giver-1:':p.type==='Freezer'||p.type==='Level_Entry'?'thumbnail-association-1:':'thumbnail-alpha3-native-4:')+p.key));const key=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode((p.type==='Promesst_Light'?'thumbnail-beam-color-1:':p.type==='Gate'?'thumbnail-gate-colors-2:':p.type==='Switch'&&colorSwitchSourceKey(p.key)?'thumbnail-switch-texture-2:':p.type==='View_Giver'?'thumbnail-view-giver-1:':p.type==='Freezer'||p.type==='Level_Entry'?'thumbnail-association-1:':'thumbnail-alpha3-native-4:')+p.key));const key=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
   const cached=await window.editor.thumbnailRead(key);if(cached)return cached;
   renderer??=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setSize(128,128,false);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.3;
   if(rendered++%32===0&&assets){assets.dispose();assets=undefined;}assets??=new ViewAssets(()=>{},()=>{});const level=await presetView(p.key),scene=new T.Scene(),root=new T.Group();scene.add(root);scene.background=new T.Color('#242a30');

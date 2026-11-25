@@ -5,6 +5,7 @@ import {OBJECT_BY_TYPE} from './object-definitions';
 import {validateNativeProperties} from './object-catalog';
 import {transform} from './mechanisms';
 import type {PrefabOp} from '../shared';
+import {legacyFlatSwitch} from '../mechanism-color';
 
 export function editableType(type:string){const d=OBJECT_BY_TYPE.get(type);return Boolean(d&&!['internal','excluded'].includes(d.placement));}
 export function independentFreezer(c:PropertyCodec,r:EntityRecord){
@@ -43,13 +44,22 @@ export function placeNative(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:Pref
     const clear:Record<string,PropertyValue>={entity_name:''};
     for(const field of c.parse(r).fields)if(field.schema.pid)clear[field.schema.name]=ids.get(Number(field.value))??0;
     else if(field.schema.pidArray)clear[field.schema.name]=(field.value as number[]).flatMap(n=>ids.has(n)?[ids.get(n)!]:[]);
+    if(r===root&&!op.assembly&&r.type==='Gate'&&!c.get(r,'is_monster_gate',false))Object.assign(clear,{open:false,notted:false});
+    if(r===root&&r.type==='View_Giver')clear.viewpoint_name='';
     if(op.standaloneFreezer&&r===root&&r.type==='Freezer')Object.assign(clear,{judge_unlock_level:0,partial_solve_count:-1,unfrozen:false,unlock_is_or_gate:false,hide_requirements:false,fast_unfreeze:false,disappear_to_nothing:false});
     let out=c.patch(r,clear);
     const p=['x','y','z'].map((a,i)=>Number(c.get(r,'position.'+a))-origin[i]+op.position[i])as[number,number,number];
     out={...transform(c,out,p),id:ids.get(r.id)!,typeIndex:f.types.indexOf(r.type)};
     if(out.typeIndex<0)throw new Error('当前实体类型表不支持此对象');
-    if(r===root&&op.values){validateNativeProperties(c,r.type,op.values);out=c.patch(out,op.values);}
-    if(r===root&&r.type==='Wardrobe')out=clearDetachedGroupFlags(c,out);
+    if(r===root&&op.values){
+      const values={...op.values};
+      if(r.type==='Switch'&&legacyFlatSwitch(String(c.get(r,'mesh','')),values)){
+        delete values.materials;
+        for(const axis of ['x','y','z','w'])delete values['tint_color_b.'+axis];
+      }
+      validateNativeProperties(c,r.type,values);out=c.patch(out,values);
+    }
+    if(r===root&&['Wardrobe','Gate','Switch','View_Giver'].includes(r.type))out=clearDetachedGroupFlags(c,out);
     if(r===root&&op.standaloneFreezer)out=independentFreezer(c,out);
     f.records.push(out);
   }

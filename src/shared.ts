@@ -16,7 +16,7 @@ export interface WaterCreateOp {kind:'waterCreate';id:number;position:Vec3;width
 export interface WaterResizeOp {kind:'waterResize';id:number;position:Vec3;width:number;height:number}
 export interface WaterPaintOp {kind:'water';id:number;mode:WaterPaintMode;direction:WaterDirection;cells:[number,number][]}
 export interface WaterView {id:number;x:number;y:number;z:number;width:number;height:number;cells:number[];gridZ?:number;kind?:number;detectHoles?:boolean;name?:string;error?:string}
-export interface ProfileOp {kind:'profile';id:number;template:string;sourceId:number}
+export interface ProfileOp {kind:'profile';id:number;template:string;sourceId:number;preserveGateResponse?:true}
 export type CopyPolicy='preserve'|'independent';
 export interface DuplicateOp {copyPolicy?:CopyPolicy;kind:'duplicate';id:number;copies:{id:number;newId:number}[];offset:Vec3;associations?:'independent'|'shared'}
 export interface RegionEntrance {id:number;title:string;levelId:string;position:Vec3;appearance:string;unlocks:number[];unlockAny:boolean}
@@ -59,7 +59,7 @@ export interface WorldMap {width:number;height:number;tiles:Tile[];origin?:[numb
 export interface WorldProject {native?:import('./native-project').NativeDocumentMeta;levelGroups?:import('./native-project').LevelFolder[];sourceEvidence?:import('./core/compatibility').SourceEvidence;format:'sinking-star-world';version:1|2|3|4;id:string;name:string;sourceHash:string;sourceBuild:string;map:WorldMap;levels:WorldLevel[]}
 export interface WorldIssue {severity:'error'|'warning';message:string;entryId?:string;levelId?:string;entityId?:number;entityIds?:number[];category?:'reference'|'channel'|'dependency'|'native'}
 export interface PrefabView {key:string;label:string;type:string;template:string;sourceId:number;values?:Record<string,number|boolean>}
-export interface NativeLevelRegion {id:string;title:string;layer:'ground'|'underground'|'sky'|'other';levels:string[];cell?:[number,number];cells?:[number,number][];subregions?:{cell:[number,number];levels:string[]}[];nameSource?:'native-volume'|'overlap'|'unmarked';areaKey?:string}
+export interface NativeLevelRegion {id:string;title:string;englishTitle?:string;layer:'ground'|'underground'|'sky'|'other';levels:string[];cell?:[number,number];cells?:[number,number][];subregions?:{cell:[number,number];levels:string[]}[];nameSource?:'native-volume'|'overlap'|'unmarked';areaKey?:string}
 export interface GameInstallation {path:string;build:string;directoryValid:boolean;compatibility:'unchecked'|'data-checked'|'unverified';reason?:string;saved?:boolean}
 export interface GameDiscovery {installations:GameInstallation[];workspace:string;workspaceLocked:boolean;pendingWorkspace?:string}
 export interface PreparationProgress {phase:'scan'|'copy'|'verify'|'replace'|'cleanup';copiedBytes:number;totalBytes:number;filesCopied:number;totalFiles:number;currentFile?:string}

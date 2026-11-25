@@ -4,6 +4,21 @@ import{applyProject,levelView}from'../src/core/project';import{createBlank}from'
 import{validateNativeProperties}from'../src/core/object-catalog';
 const root=process.env.SINKING_STAR_GAME??'',available=fs.existsSync(root+'/sinking_star.exe'),pkg=available?new GamePackage(fs.readFileSync(root+'/data/levels.package')):null,c=available?new PropertyCodec(new ExeReflection(fs.readFileSync(root+'/sinking_star.exe'))):null;
 const fixture=()=>createBlank(sha256(pkg!.buffer),'26006400');
+test('放置原版反向普通门闸时清除隐含响应，换外观保留明确设置',{skip:!available},()=>{
+ const p=fixture(),template='3d_intro_heroes',gate=parseEntities(pkg!.get('data-common/'+template+'.entities')).records.find(r=>r.type==='Gate'&&c!.get(r,'notted',false)&&!c!.get(r,'is_monster_gate',false))!,id=900*0x100000+1;
+ assert.ok(gate);
+ p.operations.push({kind:'prefab',id,template,sourceId:gate.id,position:[4,4,0],values:{flavor:'9007199254740993'}});
+ const read=()=>applyProject(pkg!,p,c!).records.find(r=>r.id===id)!;
+ assert.equal(c!.get(read(),'notted'),false);
+ assert.equal(c!.get(read(),'open'),false);
+ p.operations.push({kind:'profile',id,template,sourceId:gate.id,preserveGateResponse:true});
+ assert.equal(c!.get(read(),'notted'),false);
+ p.operations.push({kind:'properties',id,values:{notted:true,open:true}},{kind:'profile',id,template,sourceId:gate.id,preserveGateResponse:true});
+ const final=read();
+ assert.equal(c!.get(final,'notted'),true);
+ assert.equal(c!.get(final,'open'),true);
+ assert.equal(c!.get(final,'flavor'),'9007199254740993');
+});
 test('切换魔镜配置恢复原生缺省 true，不继承旧普通镜状态；整数越界拒绝',{skip:!available},()=>{const p=fixture(),mirror=parseEntities(pkg!.get('data-common/mirror_1.entities')).records.find(r=>r.type==='Mirror')!,id=900*0x100000+1;p.operations.push({kind:'prefab',id,template:'mirror_1',sourceId:mirror.id,position:[4,4,0]},{kind:'properties',id,values:{is_magic:false}},{kind:'profile',id,template:'mirror_1',sourceId:mirror.id});const f=applyProject(pkg!,p,c!),r=f.records.find(r=>r.id===id)!;assert.equal(c!.get(r,'is_magic'),true);assert.throws(()=>validateNativeProperties(c!,'Switch',{flavor:'18446744073709551616'}));});
 test('空白关是真正干净的场景，碰撞、战士、边界和二进制往返正确',{skip:!available},()=>{const p=fixture(),f=applyProject(pkg!,p,c!),v=levelView(pkg!,p.template,f,c!);assert.equal(v.terrain?.length,256);assert.deepEqual(v.entities.find(e=>e.type==='Guy')?.position,[8,8,0]);assert.equal(f.records.filter(r=>r.type==='Guy').length,1);assert.equal(c!.get(f.records.find(r=>r.type==='Guy')!,'skill_flags'),1);assert.ok(!f.records.some(r=>['Group','Mirror','Door','Fence','Ocean_Map'].includes(r.type)));assert.deepEqual(writeEntities(parseEntities(writeEntities(f))),writeEntities(f));const ids=new Set(f.records.map(r=>r.id));assert.equal(ids.size,f.records.length);const rock=parseEntities(pkg!.get('data-common/3d_intro_vanilla.entities')).records.find(r=>r.type==='Rock')!;const moved=structuredClone(p);moved.operations.push({kind:'prefab',id:900*0x100000+1,template:'3d_intro_vanilla',sourceId:rock.id,position:[30,8,0]});const settings=applyProject(pkg!,moved,c!).records.find(r=>r.type==='Settings')!;assert.ok(Number(c!.get(settings,'grid.corner.x'))+Number(c!.get(settings,'grid.squares_x'))>30,'所有玩法对象都必须落在逻辑网格内');for(const r of f.records)for(const p of c!.parse(r).fields)if(p.schema.pid&&Number(p.value))assert.ok(ids.has(Number(p.value)),`${r.type}.${p.schema.name} 仍引用旧关卡`);});
 test('允许删除最后的角色并保存草稿，构建时阻止缺角色或出口',{skip:!available},()=>{const p=fixture(),f=applyProject(pkg!,p,c!),id=f.records.find(r=>r.type==='Guy')!.id;p.operations.push({kind:'delete',id});assert.equal(applyProject(pkg!,p,c!).records.filter(r=>r.type==='Guy').length,0);const w=newWorld(p.sourceHash,p.sourceBuild);w.levels=[{id:'blank',title:'空白测试',project:p}];w.map.entries=[{id:'entry_blank',levelId:'blank',title:'空白测试',x:5,y:5}];assert.throws(()=>new WorldCompiler(pkg!,c!).build(w),/缺少主角/);p.operations=[];assert.throws(()=>new WorldCompiler(pkg!,c!).build(w),/缺少出口/);});

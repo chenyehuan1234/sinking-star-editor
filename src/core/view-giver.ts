@@ -27,7 +27,7 @@ export function linkViewGiver(pkg:GamePackage,c:PropertyCodec,p:EditorProject,r:
     const override=auxiliaryCameraOverride(p.camera,camera.id,cameraId);
     if(override)project.camera.controls=[...(project.camera.controls??[]),override];
    }
-   const old=String(c.get(camera,'entity_name','')),base=(old||'view').slice(0,120)+(copied?'_aux':''),occupied=new Set(file.records.filter(e=>e.type==='Camera_Control'&&e.id!==cameraId).map(e=>String(c.get(e,'entity_name',''))));
+   const old=String(c.get(camera,'entity_name','')),base=(old||'view').slice(0,120)+(copied?'_aux':''),occupied=new Set(['overview',...file.records.filter(e=>e.type==='Camera_Control'&&e.id!==cameraId).map(e=>String(c.get(e,'entity_name','')))]);
    // Also avoid adopting an existing unresolved name used by another scroll.
    if(copied||!old)for(const e of file.records)if(e.type==='View_Giver'&&!r.ids.includes(e.id))occupied.add(String(c.get(e,'viewpoint_name','')));
    let name=base,n=2;while(occupied.has(name))name=base+'_'+n++;

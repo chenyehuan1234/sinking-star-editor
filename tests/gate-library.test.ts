@@ -2,10 +2,12 @@ import {gateForceValues,gateForceAppearance} from '../src/gate-appearance';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {configureGate,gateDraft,gateLibraryDraft,resolveGate} from '../src/gate-config';
-import {gateColorValues,gateColors,gateLibraryColors,gateColorCorrections} from '../src/gate-library';
+import {gateColorValues,gateColors,gateForms,gateLibraryColors,gateColorCorrections} from '../src/gate-library';
 import type {EntityView} from '../src/shared';
 import {assetFamilies} from '../src/asset-variants';
 import type {ObjectCatalog,ObjectPreset} from '../src/catalog-types';
+import {configureColorSwitch,entityMechanismColorChanges,legacyFlatSwitch,mechanismHex,mechanismRgb,mechanismTint,nextFreeChannel,resolveColorSwitch} from '../src/mechanism-color';
+import {colorGate,legacyGatePlacement,matchingPressureSwitch,toggleGatePair,type GatePair} from '../src/mechanism-placement';
 
 function fixture(){
  const make=(digit:string,mesh:string,height:number,reverse=false):ObjectPreset=>({key:digit.repeat(24),type:'Gate',mesh:'GAME_SOKO_Gate_Glyph_A'+mesh,materials:['',''],values:{height,negate_direction:reverse},signature:{height,negate_direction:reverse,sideways:mesh==='_Side'},label:'门闸',category:'mechanism',template:'gate_'+digit,sourceId:1,tags:[],parsed:true,placement:'single',verification:'native-data'});
@@ -13,6 +15,71 @@ function fixture(){
  const catalog:ObjectCatalog={version:1,schemaRevision:3,sourceHash:'a'.repeat(64),exeHash:'b'.repeat(64),build:'fixture',generatedAt:'',presets,types:[],totals:{levels:0,entities:0,types:0,meshes:0,textures:0,presets:4}};
  return{catalog,presets};
 }
+test('普通门闸的四种外观统一默认关闭，明确设置的反向响应和未连接打开保留',()=>{
+ const {catalog,presets}=fixture();
+ for(const preset of presets){
+  preset.signature.notted=true;
+  preset.values.open=true;
+  const stock=configureGate(catalog,preset,gateLibraryDraft(catalog,preset));
+  assert.equal(stock.placementValues?.notted,false);
+  assert.equal(stock.placementValues?.open,false);
+  const custom=configureGate(catalog,preset,gateLibraryDraft(catalog,preset,{notted:true,open:true}));
+  assert.equal(resolveGate(catalog,custom.key)?.placementValues?.notted,true);
+  assert.equal(resolveGate(catalog,custom.key)?.placementValues?.open,true);
+ }
+});
+test('旧素材记忆不继承反向响应，改过的手动频道仍可使用',()=>{
+ const {catalog,presets}=fixture(),source=presets[0];
+ source.values.flavor=4;
+ const migrated=gateLibraryDraft(catalog,source,legacyGatePlacement(source,{notted:true,open:true,flavor:'17'}));
+ assert.equal(migrated.notted,false);
+ assert.equal(migrated.open,false);
+ assert.equal(migrated.autoChannel,false);
+ assert.equal(migrated.flavor,'17');
+});
+test('RGB 自选门闸、活动门体与压力开关使用同色，并保留原生来源',()=>{
+ const {catalog,presets}=fixture();
+ const source={...presets[0],key:'1'.repeat(24),type:'Switch',mesh:'GAME_SOKO_Gate_Button_A',signature:{special_type:0}};
+ catalog.presets=[...presets,source];
+ const rgb=mechanismRgb('#e73a9f');
+ assert.deepEqual(rgb,[231,58,159]);assert.equal(mechanismHex(rgb),'#e73a9f');
+ const gate=colorGate(catalog,'#e73a9f')!;
+ assert.equal(gate.label,'自选颜色门闸');
+ assert.equal(gateDraft(gate).autoChannel,true);
+ const pressureSwitch=matchingPressureSwitch(catalog,gate)!;
+ assert.deepEqual(pressureSwitch.materials,source.materials);
+ assert.equal(pressureSwitch.placementValues!.materials,undefined);
+ assert.equal(pressureSwitch.placementValues!['tint_color_b.x'],undefined);
+ assert.ok(legacyFlatSwitch(source.mesh,{...mechanismTint('#e73a9f'),materials:['BasicTint_A'],flavor:'7'}));
+ const forms=gateForms.map(form=>colorGate(catalog,'#e73a9f',undefined,form));
+ assert.deepEqual(forms.map(form=>form?.mesh),presets.map(p=>p.mesh));
+ assert.deepEqual(forms.map(form=>form?.placementValues?.height),[1,1,1.5,1]);
+ const gateEntity={type:'Gate',nativeProperties:[{field:{name:'force_field_color.w'},value:.4},{field:{name:'force_field_brightness'},value:3},{field:{name:'flavor'},value:'7'}]} as EntityView;
+ const edited=entityMechanismColorChanges(gateEntity,'#178acd');
+ assert.equal(edited['tint_color_a.y'],edited['force_field_color.y']);
+ assert.equal(edited['force_field_color.w'],.4);
+ assert.equal(edited.force_field_brightness,3);
+ assert.equal(edited.flavor,undefined);
+ for(const axis of ['x','y','z']){
+  const gateColor=gate.placementValues!['tint_color_a.'+axis];
+  assert.equal(gate.placementValues!['force_field_color.'+axis],gateColor);
+  assert.equal(pressureSwitch.placementValues!['tint_color_a.'+axis],gateColor);
+ }
+ assert.equal(resolveColorSwitch(catalog,pressureSwitch.key)?.sourceId,source.sourceId);
+ assert.throws(()=>configureColorSwitch(source,'#broken'));
+ assert.equal(configureColorSwitch(source,'#e73a9f','9007199254740993').placementValues!.flavor,'9007199254740993');
+});
+test('Tab 来回切换先保留频道，门闸与开关放齐后分配空闲频道',()=>{
+ const initial:GatePair={side:'gate',channel:'1',gateKey:'gate',switchKey:'switch',gateYaw:0,auto:true,placedGate:false,placedSwitch:false};
+ const unused=()=>nextFreeChannel(['1','2','4','9007199254740993']);
+ const pressureSwitch=toggleGatePair({...initial,placedGate:true},90,unused);
+ assert.equal(pressureSwitch.side,'switch');assert.equal(pressureSwitch.channel,'1');
+ const unfinished=toggleGatePair(pressureSwitch,0,unused);
+ assert.equal(unfinished.channel,'1');assert.equal(unfinished.gateYaw,90);
+ const completed=toggleGatePair({...pressureSwitch,placedSwitch:true},0,unused);
+ assert.equal(completed.side,'gate');assert.equal(completed.channel,'3');assert.equal(completed.placedGate,false);assert.equal(completed.placedSwitch,false);
+ assert.equal(toggleGatePair({...pressureSwitch,placedSwitch:true,auto:false},0,unused).channel,'1');
+});
 test('门闸外观朝向与开合反转分开，反转不再替换朝上或朝下模型',()=>{
  const {catalog,presets}=fixture(),before=JSON.stringify(catalog);
  for(const p of presets)for(const reverse of [false,true]){const draft={...gateDraft(p),negate_direction:reverse,flavor:'9007199254740993'},configured=configureGate(catalog,p,draft);assert.equal(configured.mesh,p.mesh);assert.equal(configured.placementValues?.flavor,draft.flavor);assert.equal(configured.placementValues?.negate_direction,reverse);assert.equal(resolveGate(catalog,configured.key)?.mesh,p.mesh);}

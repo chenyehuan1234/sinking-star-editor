@@ -3,3 +3,7 @@
 .studio .s-gate-config-button{position:absolute;right:3px;top:24px;display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:2px;background:var(--tone-303b44,#303b44);border:1px solid var(--tone-52626e,#52626e);border-radius:3px;color:var(--tone-c4cfd7,#c4cfd7)}.studio .s-gate-card.s-variant-card .s-asset-pick>span:last-child:not(.s-thumb){height:28px;line-height:13px;white-space:normal;overflow:hidden}.s-gate-card.s-variant-card .s-thumb{height:calc(100% - 30px)}.s-gate-appearance{display:flex;align-items:center;gap:6px;margin:8px 0}.s-gate-appearance>span{margin-right:auto}
 
 .s-gate-directions .s-gate-color-reset{flex-basis:100%;text-align:left;font-size:11px}
+.s-mechanism-rgb{display:grid;grid-template-columns:minmax(70px,1.5fr) repeat(3,minmax(42px,1fr));align-items:end;gap:5px;max-width:100%}
+.s-gate-popover .s-mechanism-rgb label,.s-mechanism-rgb label{display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0}
+.s-mechanism-rgb input{width:100%;min-width:0;padding:0 3px;box-sizing:border-box}
+.s-mechanism-rgb code{white-space:nowrap;font-size:10px}

@@ -40,7 +40,7 @@ export function validateProject(value: unknown): asserts value is EditorProject 
     }
     if(o.kind==='water'||o.kind==='waterCreate'||o.kind==='waterResize')validateWaterOp(o);
     if(o.kind==='control'&&(!Array.isArray(o.ids)||!o.ids.includes(o.id)||!o.ids.length||o.ids.length>2000||new Set(o.ids).size!==o.ids.length||o.ids.some(id=>!Number.isInteger(id)||id<1||id>0xffffffff)||o.targetId!==undefined&&(!Number.isInteger(o.targetId)||o.targetId<1||o.targetId>0xffffffff)))throw Error('原生角色控制设置无效');
-    if(o.kind==='profile'&&(!validName(o.template)||!Number.isInteger(o.sourceId)||o.sourceId<0||o.sourceId>0xffffffff))throw new Error('原版配置无效');
+    if(o.kind==='profile'&&(!validName(o.template)||!Number.isInteger(o.sourceId)||o.sourceId<0||o.sourceId>0xffffffff||o.preserveGateResponse!==undefined&&o.preserveGateResponse!==true))throw new Error('原版配置无效');
     if(o.kind==='stamp'){if(p.version!==3)throw new Error('区域快照需要 v3 工程');validateBundle(o.bundle);if(o.bundle.sourceHash!==p.sourceHash||o.bundle.sourceBuild!==p.sourceBuild)throw Error('区域快照与工程源版本不一致');if(!Number.isInteger(o.yaw)||o.yaw%90)throw new Error('区域旋转必须为90度倍数');}
     if(o.kind==='duplicate'&&o.copyPolicy!==undefined&&!['preserve','independent'].includes(o.copyPolicy))throw Error('复制策略无效');
     if(o.kind==='duplicate'&&o.associations!==undefined&&!['independent','shared'].includes(o.associations))throw new Error('复制关联策略无效');

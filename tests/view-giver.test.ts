@@ -87,6 +87,27 @@ test('单屏构建用卷轴解锁命名总览，规则分屏保留原生 ID，�
  assert.equal(c!.get(extraScroll,'map_overview_id_2'),0);
 });
 
+test('分屏中从正常游玩镜头复制的卷轴视角写入原生总览槽，主镜头与工程关联保留',{skip:!available},()=>{
+ const p=fixture(),main=view(p).camera!.controls[0];
+ p.camera={mode:'screens',screenCameraId:main.id,controls:[{id:main.id,fov:39}]};
+ const {project,cameraId}=link(p,main.id);
+ const pose:CameraPose={position:[3,4,20],target:[3,4,0],up:[0,1,0]};
+ project.camera!.controls=[{id:main.id,screenFov:39},{id:cameraId,nativePose:pose,fov:35}];
+ const authored=applyProject(pkg!,project,c!),before=writeEntities(authored);
+ const built=parseEntities(buildChanges(pkg!,project,c!).get(`data-common/${project.name}.entities`)!);
+ const scroll=built.records.find(r=>r.id===id)!,aux=built.records.find(r=>r.id===cameraId)!;
+ assert.equal(c!.get(scroll,'viewpoint_name'),'overview');
+ assert.equal(c!.get(scroll,'map_overview_id'),cameraId);
+ assert.equal(c!.get(scroll,'map_overview_id_2'),0);
+ assert.equal(c!.get(aux,'is_for_map_overview'),true);
+ assert.equal(c!.get(aux,'minus_one_if_not_primary'),-1);
+ assert.equal(c!.get(aux,'position.z'),20);
+ assert.equal(c!.get(aux,'fov_vertical'),35);
+ assert.deepEqual(built.records.find(r=>r.id===main.id)!.diff,authored.records.find(r=>r.id===main.id)!.diff);
+ assert.deepEqual(writeEntities(applyProject(pkg!,project,c!)),before);
+ assert.deepEqual(validateReferences(c!,built),[]);
+});
+
 test('同名辅助镜头选择后获得唯一原生名称，不篡改其他相机与未知目标',{skip:!available},()=>{
  const p=fixture(),main=view(p).camera!.controls[0],a=link(p,main.id),f=applyProject(pkg!,a.project,c!),edit=newCameraClone(c!,f,f,a.cameraId,[2,0,0]);assert.equal(edit.kind,'clone');if(edit.kind!=='clone')return;
  const other=edit.ids[a.cameraId];a.project.camera=cameraEditConfig(a.project.camera,edit);a.project.camera=cameraEditConfig(a.project.camera,{kind:'patch',id:other,values:{entity_name:view(a.project).camera!.controls.find(v=>v.id===a.cameraId)!.name}});
