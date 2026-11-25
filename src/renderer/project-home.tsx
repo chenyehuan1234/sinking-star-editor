@@ -9,6 +9,7 @@ import {GroupedLevels} from './grouped-levels';
 import {HubSidebar} from './hub-sidebar';
 import {HubGridCard,HubViewControl,useHubColumns} from './hub-view';
 import {HubModal} from './hub-modal';
+import {AiLevelImport} from './ai-level-import';
 import {PreparationProgress} from './preparation-progress';
 import {ProjectCover} from './project-cover';
 import {LiveLevelPreview} from './live-level-preview';
@@ -21,6 +22,21 @@ import './workbench-home.css';
 type Page='local'|'library'|'community'|'published';
 type ManageItem={scope:'project'|'library';key:string;name:string;operation:'rename'|'remove';missing?:boolean};
 const pages=[['local','folder','我的工程'],['library','cube','关卡库'],['community','world','关卡社区'],['published','export','我的发布']] as const;
+
+function HomeImportMenu({library=false,disabled,onFile,onAi}:{library?:boolean;disabled:boolean;onFile:()=>void;onAi:()=>void}){
+  const [open,setOpen]=useState(false);
+  const trigger=useRef<HTMLButtonElement>(null);
+  function choose(action:()=>void){setOpen(false);trigger.current?.focus();action();}
+  return <div className="hub-menu" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}
+    onKeyDown={event=>{if(event.key==='Escape'&&open){event.stopPropagation();setOpen(false);trigger.current?.focus();}}}>
+    <button type="button" ref={trigger} className={library?'hub-primary':'hub-button'} disabled={disabled}
+      aria-expanded={open} onClick={()=>setOpen(value=>!value)}><Icon name="import"/>{uiText('导入')}<Icon name="down" size={13}/></button>
+    {open&&<div className="hub-popover">
+      <button type="button" onClick={()=>choose(onFile)}><Icon name="folder"/>{uiText(library?'从文件添加':'从文件导入')}</button>
+      <button type="button" onClick={()=>choose(onAi)}><Icon name="template"/>{uiText('AI 导入')}</button>
+    </div>}
+  </div>;
+}
 
 export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:'new'|'new-level'|'open'|'native')=>void}){
  const language=useEditorLanguage();
@@ -38,6 +54,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [picking,setPicking]=useState<{key:string;ids:string[]}|null>(null);
   const [collected,setCollected]=useState<{key:string;result:LibraryAddResult}|null>(null);
   const [menu,setMenu]=useState(false),[draft,setDraft]=useState<ShareDraft|null>(null);
+  const [aiImport,setAiImport]=useState(false);
   const [choosingShare,setChoosingShare]=useState(false);
   const [submittingShare,setSubmittingShare]=useState(false);
   const [communityOnline,setCommunityOnline]=useState<boolean|null>(null);
@@ -46,6 +63,12 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const scroller=useRef<HTMLDivElement>(null),previousScroll=useRef<number|null>(null),generation=useRef(0);
   const communityPageOpen=page==='community'||page==='published';
   function setPage(next:Page){setPreview(null);navigate(old=>({page:next,communityPage:next==='community'||next==='published'?next:old.communityPage}));}
+  function aiImported(items:DownloadedLevel[],partial:boolean){
+    const keys=new Set(items.map(item=>item.key));
+    setDownloads(old=>[...items,...old.filter(row=>!keys.has(row.key))]);
+    if(partial)return;
+    setLibraryFilter('local');setDownloadQuery('');setAiImport(false);setPage('library');
+  }
   async function load(){
     const ticket=++generation.current;
     setLoading(true);
@@ -173,7 +196,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     {communityPageOpen?null:page==='library'?<section className="hub-main" aria-labelledby="level-library-title">
       <header className="hub-header"><div><h1 id="level-library-title">{uiText("关卡库")}</h1><p>{uiText("这里保存可反复导入工程的单关和关卡组。")}</p></div><div className="hub-actions">
         <button className="hub-button" onClick={()=>void action(()=>api.openLevelFile())}><Icon name="folder"/>{uiText("打开单关")}</button>
-        <button className="hub-primary" disabled={busy} onClick={()=>void action(async()=>{if(await api.libraryAddFile()){setDownloads(await api.downloads());setLibraryFilter('local');}})}><Icon name="plus"/>{uiText("从文件添加")}</button>
+        <HomeImportMenu library disabled={busy} onAi={()=>setAiImport(true)} onFile={()=>void action(async()=>{if(await api.libraryAddFile()){setDownloads(await api.downloads());setLibraryFilter('local');}})}/>
       </div></header>
       {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
       {playback}
@@ -214,7 +237,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     :<section className="hub-main hub-local-projects" aria-labelledby="my-projects-title">
       <header className="hub-header"><div><h1 id="my-projects-title">{uiText("我的工程")}</h1><p>{entries.filter(entry=>!entry.missing&&!entry.singleLevel).length}{uiText(" 个本地工程")}</p></div><div className="hub-actions">
         <button className="hub-button" onClick={()=>onAction('open')}><Icon name="folder"/>{uiText("打开")}</button>
-        <button className="hub-button" disabled={busy} onClick={()=>void action(async()=>{const item=await api.importFile();if(item){await load();if(item.singleLevel){setLibraryFilter('local');setPage('library');}else setSelected(item);}})}><Icon name="import"/>{uiText("导入")}</button>
+        <HomeImportMenu disabled={busy} onAi={()=>setAiImport(true)} onFile={()=>void action(async()=>{const item=await api.importFile();if(item){await load();if(item.singleLevel){setLibraryFilter('local');setPage('library');}else setSelected(item);}})}/>
         <button className="hub-button" onClick={()=>onAction('new-level')}><Icon name="plus"/>{uiText("新建单关")}</button>
         <button className="hub-primary" onClick={()=>onAction('new')}><Icon name="plus"/>{uiText("新建工程")}</button>
         <div className="hub-menu"><button className="hub-icon" aria-label={uiText("更多工程操作")} title={uiText("更多工程操作")} aria-expanded={menu} onClick={()=>setMenu(v=>!v)}><Icon name="more"/></button>{menu&&<div className="hub-popover" onKeyDown={e=>{if(e.key==='Escape')setMenu(false);}}>
@@ -275,6 +298,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
         </article>;
       })}</div>
     </section>}
+    {active&&aiImport&&<AiLevelImport api={api} onClose={()=>setAiImport(false)} onImport={aiImported}/>}
     {active&&choosingShare&&<ShareSourcePicker api={api} onClose={()=>setChoosingShare(false)} onPrepare={prepareShare}/>}
     {active&&manage&&<HubModal title={manage.operation==='rename'?uiText("重命名"):uiText("删除")} onClose={()=>{if(!busy)setManage(null);}}>
       <form className="hub-manage-form" onSubmit={event=>{event.preventDefault();void submitManagement();}}>

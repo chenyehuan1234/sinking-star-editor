@@ -3,6 +3,7 @@ import type { EditorApi } from '../shared';
 import type {ProjectTabsApi,ProjectTabState} from '../project-tabs';
 import type {HomeApi} from '../home-types';
 import type {EditorLanguage,EditorLanguageApi} from '../language';
+import type {AiPromptContent,AiPromptId} from '../ai-level-prompts';
 const language:EditorLanguageApi={
   get:()=>ipcRenderer.invoke('editor-language:get'),
   set:value=>ipcRenderer.invoke('editor-language:set',value),
@@ -13,6 +14,7 @@ const language:EditorLanguageApi={
   }
 };
 contextBridge.exposeInMainWorld('editorLanguage',language);
+contextBridge.exposeInMainWorld('aiPrompts',{copy:(id:AiPromptId,kind:AiPromptContent,count=1)=>ipcRenderer.invoke('ai-prompts:copy',id,kind,count)});
 const invoke=(method:string,...args:unknown[])=>ipcRenderer.invoke(`editor:${method}`,...args);
 const api:EditorApi={
 profileAsset:request=>invoke('profileAsset',request),savePerformanceReport:json=>invoke('savePerformanceReport',json),
@@ -54,6 +56,7 @@ if(process.argv.includes('--sstar-project-tabs')){
   const home:HomeApi={
     list:()=>homeInvoke('list'),levels:k=>homeInvoke('levels',k),catalog:()=>homeInvoke('catalog'),addDirectory:()=>homeInvoke('addDirectory'),open:(k,l)=>homeInvoke('open',k,l),
     importFile:()=>homeInvoke('importFile'),openImported:k=>homeInvoke('openImported',k),thumbnail:(k,l,o)=>homeInvoke('thumbnail',k,l,o),
+    chooseAiLevel:()=>homeInvoke('chooseAiLevel'),pasteAiLevel:()=>homeInvoke('pasteAiLevel'),importAiLevel:text=>homeInvoke('importAiLevel',text),
     renameProject:(k,t)=>homeInvoke('renameProject',k,t),removeProject:k=>homeInvoke('removeProject',k),feedback:k=>homeInvoke('feedback',k),
     preview:(k,l,o)=>homeInvoke('preview',k,l,o),thumbnailSave:(k,l,i,s,o)=>homeInvoke('thumbnailSave',k,l,i,s,o),useCover:i=>homeInvoke('useCover',i),
     prepare:(p,l,c)=>homeInvoke('prepare',p,l,c),shareSave:d=>homeInvoke('shareSave',d),shareDraft:()=>homeInvoke('shareDraft'),shareClear:d=>homeInvoke('shareClear',d),

@@ -1,0 +1,27 @@
+.ai-import-dialog form,.ai-import-editor,.ai-prompt-library{display:grid;gap:12px;min-width:0}
+.ai-import-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+.ai-import-editor{align-content:start}
+.ai-preview-stack,.ai-batch-selector{display:grid;align-content:start;gap:8px;min-width:0}
+.ai-batch-selector select{width:100%}
+.ai-import-editor textarea{width:100%;min-height:227px;max-height:52vh;resize:vertical;font:13px/1.5 ui-monospace,monospace;tab-size:2}
+.ai-board{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;justify-items:center;min-width:0;padding:12px;border:1px solid var(--hub-line);border-radius:8px;background:var(--hub-surface)}
+.ai-board header{width:100%;display:grid;gap:3px;overflow-wrap:anywhere}
+.ai-board canvas{display:block;max-width:100%;max-height:38vh;object-fit:contain;background:#303e42;align-self:center}
+.ai-board-empty{grid-template-rows:auto auto;align-content:center;text-align:center;color:var(--hub-muted)}
+.ai-board-legend{justify-self:start;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px}
+.ai-board-legend span{display:inline-flex;align-items:center;gap:5px}
+.ai-board-legend b{min-width:20px;text-align:center;border:1px solid var(--hub-line);border-radius:4px;font:700 11px/18px ui-monospace,monospace}
+.ai-level-issues{max-height:132px;overflow:auto;line-height:1.55}
+.ai-level-issues summary{cursor:pointer}
+.ai-level-issues code{font-size:12px}
+.ai-import-footer button:first-child{margin-right:auto}
+.ai-import-dialog button,.ai-prompt-library button,.ai-prompt-library select{min-height:44px}
+.ai-prompt-library{padding:12px;border:1px solid #45545b;border-radius:8px}
+.ai-prompt-library label,.ai-prompt-settings,.ai-prompt-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-prompt-actions button{display:inline-flex;align-items:center;gap:6px}
+.ai-prompt-library button,.ai-prompt-library select{background:#26343b;color:#f0f2ef;border:1px solid #54646b;border-radius:6px;padding:6px 10px;font:inherit}
+.ai-prompt-library :is(select,button,pre):focus-visible{outline:2px solid #b8e0c8;outline-offset:2px}
+.ai-prompt-library summary{cursor:pointer}
+.ai-prompt-library pre{margin:6px 0 0;padding:10px;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;background:#172027;color:#e5ebe7;font:12px/1.55 ui-monospace,monospace}
+.ai-prompt-status{font-size:13px;color:#b7d1c4}
+@media(max-width:700px){.ai-import-layout{grid-template-columns:minmax(0,1fr)}.ai-board canvas{max-height:27vh}}

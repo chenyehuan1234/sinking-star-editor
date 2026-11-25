@@ -4,7 +4,7 @@ A fan-made 3D level editor for the Windows version of Order of the Sinking Star.
 
 [Bilingual README / 中英双语说明](README.md) · **English**
 
-**Current version v0.12.7** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes in Chinese](docs/RELEASE-NOTES.md#v0127--自选色门闸与开关) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**Current version v0.13.0** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes](docs/RELEASE-NOTES.md#v0130--ai-关卡导入与批量生成) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## Download and first launch
 
@@ -47,6 +47,14 @@ The original overworld in v0.9.
 ![Camera list and framing controls](docs/screenshots/camera-workbench-alpha8.png)
 
 The camera workspace in v0.9 alpha.8.
+
+## AI level import
+
+In v0.13, choose **Import → AI Import** in My Projects or the Level Library. The **AI Level Design** chapter in the built-in guide has prompts and JSON examples you can copy. Paste the result or choose its JSON file, check the top-down preview, and import it to **Level Library → My Levels**. The editor adds the floor, perimeter walls, and camera.
+
+Use the same `at` for objects that share a cell. The prompts list the supported combinations. A gate with `"inverted": true` closes when all linked ordinary pressure switches are pressed.
+
+Choose a level count in the prompt library to generate up to 20 levels in one JSON document. Preview each level and import them together as separate library entries.
 
 ## Level library and community
 

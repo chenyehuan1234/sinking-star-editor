@@ -6,9 +6,9 @@ A fan-made 3D level editor for the Windows version of Order of the Sinking Star.
 
 面向 Windows 的《沉星之序》（Order of the Sinking Star）非官方 3D 关卡编辑器。你可以从空白场景设计一道谜题，也可以导入原版模板，或制作串联多个小关的大地图。
 
-**Current version v0.12.7** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes in Chinese](docs/RELEASE-NOTES.md#v0127--自选色门闸与开关) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**Current version v0.13.0** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes / 更新记录](docs/RELEASE-NOTES.md#v0130--ai-关卡导入与批量生成) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
-**当前版本 v0.12.7** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0127--自选色门闸与开关) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**当前版本 v0.13.0** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0130--ai-关卡导入与批量生成) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## Download and first launch / 下载与首次启动
 
@@ -73,6 +73,20 @@ The original overworld in v0.9.
 The camera workspace in v0.9 alpha.8.
 
 镜头工作台，摄于 v0.9 alpha.8。
+
+## AI level import / AI 关卡导入
+
+In v0.13, use **Import → AI Import** in My Projects or the Level Library. Copy a prompt or JSON example from **AI Level Design** in the built-in guide. Paste the output or choose its JSON file, check the top-down preview, and import it to **Level Library → My Levels**. The editor adds the floor, perimeter walls, and camera.
+
+v0.13 在「我的工程」和「关卡库」提供「导入 → AI 导入」。可以从内置指南的「AI 设计关卡」复制提示词或 JSON 示例。粘贴结果或选择文件，检查俯视预览后导入「关卡库 → 我的关卡」。地板、外圈墙和镜头由编辑器生成。
+
+Choose a level count in the prompt library to generate up to 20 levels in a single JSON document. You can preview each level and import them together as separate library entries.
+
+在提示词库选择「生成关卡数」，一份 JSON 最多可包含 20 关。导入时可逐关预览，一次收录为多个独立关卡条目。
+
+Use the same `at` for objects that share a cell. The prompts list the supported combinations. A gate with `"inverted": true` closes when all linked ordinary pressure switches are pressed.
+
+共格的物件分别写入 `objects`，使用相同的 `at`。支持的组合见提示词。门闸设为 `"inverted": true` 后，在同频道普通压力开关全部压下时关闭。
 
 ## Level library and community / 关卡库与社区
 

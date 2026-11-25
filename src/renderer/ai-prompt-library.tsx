@@ -1,0 +1,48 @@
+import React,{useState} from 'react';
+import {aiPromptIds,aiPromptMaterial,aiPromptNames,type AiPromptContent,type AiPromptId} from '../ai-level-prompts';
+import {aiLevelLimits} from '../ai-level';
+import {uiText,useEditorLanguage} from './language';
+import {Icon} from './studio-ui';
+import './ai-level.css';
+
+declare global {interface Window {aiPrompts?:{copy(id:AiPromptId,kind:AiPromptContent,count:number):Promise<void>}}}
+
+export function AiPromptLibrary(){
+  const language=useEditorLanguage();
+  const [selected,select]=useState<AiPromptId>('reference');
+  const [count,setCount]=useState(1);
+  const [message,setMessage]=useState('');
+  const [copying,setCopying]=useState(false);
+  async function copy(kind:AiPromptContent){
+    setCopying(true);setMessage('');
+    try {
+      if(window.aiPrompts)await window.aiPrompts.copy(selected,kind,count);
+      else await navigator.clipboard.writeText(aiPromptMaterial(language,selected,kind,count));
+      setMessage('已复制到剪贴板。');
+    } catch {setMessage('复制失败，可展开文本后手动复制。');}
+    finally{setCopying(false);}
+  }
+  return <div className="ai-prompt-library">
+    <div className="ai-prompt-settings">
+      <label>{uiText('提示词模板')}
+        <select value={selected} disabled={copying} onChange={event=>{select(event.target.value as AiPromptId);setMessage('');}}>
+          {aiPromptIds.map(id=><option value={id} key={id}>{uiText(aiPromptNames[id])}</option>)}
+        </select>
+      </label>
+      <label>{uiText('生成关卡数')}
+        <select value={count} disabled={copying} onChange={event=>{setCount(Number(event.target.value));setMessage('');}}>
+          {Array.from({length:aiLevelLimits.levels},(_,index)=><option key={index} value={index+1}>{index+1}</option>)}
+        </select>
+      </label>
+    </div>
+    <div className="ai-prompt-actions">
+      <button type="button" disabled={copying} onClick={()=>void copy('prompt')}><Icon name="copy" size={15}/>{uiText('复制提示词')}</button>
+      <button type="button" disabled={copying} onClick={()=>void copy('example')}><Icon name="copy" size={15}/>{uiText('复制示例 JSON')}</button>
+    </div>
+    {message&&<span className="ai-prompt-status" role="status">{uiText(message)}</span>}
+    <details>
+      <summary>{uiText('查看提示词文本')}</summary>
+      <pre tabIndex={0}>{aiPromptMaterial(language,selected,'prompt',count)}</pre>
+    </details>
+  </div>;
+}

@@ -6,13 +6,15 @@ import type {EditorProject} from '../shared';
 import {OBJECT_BY_TYPE} from './object-definitions';
 import {aimCamera} from './camera';
 
+export const blankHeroId=898*0x100000+1;
+
 export function createBlank(hash:string,build:string,width=16,height=16):EditorProject {
   if(![width,height].every(n=>Number.isInteger(n)&&n>=4&&n<=128))throw new Error('空白关卡尺寸为 4–128 格');
   return{format:'sinking-star-project',version:2,sourceHash:hash,sourceBuild:build,template:'mirror_1',base:{kind:'blank',width,height},name:'blank_level',operations:[],camera:{mode:'single'}};
 }
 export function blankFile(pkg:GamePackage,c:PropertyCodec,width:number,height:number):EntityFile {
   const source=parseEntities(pkg.get('data-common/mirror_1.entities')),records:EntityRecord[]=[];
-  let serial=898*0x100000+1;const next=()=>serial++;
+  let serial=blankHeroId;const next=()=>serial++;
   const add=(r:EntityRecord)=>records.push({...r,id:next(),typeIndex:source.types.indexOf(r.type)});
   // Copy only the native environment and camera rig. No islands, narrative NPCs,
   // existence groups, level scripts or old puzzle objects enter a blank scene.

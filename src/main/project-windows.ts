@@ -1,10 +1,11 @@
-import {BrowserWindow,dialog,ipcMain,Menu,screen,WebContentsView,type WebContents,type IpcMainInvokeEvent} from 'electron';
+import {BrowserWindow,clipboard,dialog,ipcMain,Menu,screen,WebContentsView,type WebContents,type IpcMainInvokeEvent} from 'electron';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {ProjectStart,ProjectTabAction,ProjectTabLabel,ProjectTabState} from '../project-tabs';
 import type {EditorProject} from '../shared';
 import {defaultEditorLanguage, isEditorLanguage, translate, type EditorLanguage} from '../language';
+import {aiPromptIds,aiPromptMaterial,validAiPromptCount,type AiPromptContent,type AiPromptId} from '../ai-level-prompts';
 
 const stripHeight=36;
 const defaultTitle='沉星之序 · 关卡工作台';
@@ -41,6 +42,11 @@ export class ProjectWindows {
   constructor(private html:string,private preload:string,private directory:()=>string,private onClose:(tab:ProjectTab)=>void,
     private language:EditorLanguage=defaultEditorLanguage,private saveLanguage:(value:EditorLanguage)=>Promise<void>=async()=>{}){
     ipcMain.handle('editor-language:get',event=>{this.sender(event);return this.language;});
+    ipcMain.handle('ai-prompts:copy',(event,id:AiPromptId,kind:AiPromptContent,count:unknown=1)=>{
+      this.sender(event);
+      if(!aiPromptIds.includes(id)||(kind!=='prompt'&&kind!=='example')||!validAiPromptCount(count))throw Error('Invalid AI prompt');
+      return clipboard.writeText(aiPromptMaterial(this.language,id,kind,count));
+    });
     ipcMain.handle('editor-language:set',(event,value:unknown)=>{
       this.homeOwner(event);
       if(!isEditorLanguage(value))throw Error('Unsupported editor language');

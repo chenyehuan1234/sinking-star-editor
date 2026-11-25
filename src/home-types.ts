@@ -5,6 +5,7 @@ export type HomeLevel = SharedLevel;
 export interface HomeDirectory {groups:SharedGroup[];levels:HomeLevel[]}
 export interface HomeProject { key:string; name:string; path:string; modified:number; count:number; cover:string; singleLevel?:boolean; missing?:boolean; directoryPending?:boolean }
 export interface DownloadedLevel {key:string;name:string;author:string;version:string;at:string;manifest:ShareManifest;work:string;level?:string;source:string;size:number;origin?:'local'|'community'}
+export interface AiLevelImportResult {items:DownloadedLevel[];issues?:import('./ai-level').AiLevelIssue[]}
 export interface LibraryAddResult {saved:number;failed:{id:string;title:string;reason:string}[]}
 export type DownloadResult={kind:'project';project:HomeProject}|{kind:'level';item:DownloadedLevel};
 export interface SceneThumbnail {image:string;fallback?:boolean}
@@ -23,6 +24,9 @@ export interface HomeApi {
   open(key:string, level?:string):Promise<void>;
   revealItem(key:string,source:ThumbnailSource):Promise<void>;
   importFile():Promise<HomeProject|null>;
+  chooseAiLevel():Promise<string|null>;
+  pasteAiLevel():Promise<string|null>;
+  importAiLevel(text:string):Promise<AiLevelImportResult>;
   renameProject(key:string,title:string):Promise<void>;
   removeProject(key:string):Promise<void>;
   feedback(kind:'bug'|'idea'):Promise<void>;

@@ -1,4 +1,4 @@
-import {app,dialog,ipcMain,net,session,shell} from 'electron';
+import {app,clipboard,dialog,ipcMain,net,session,shell} from 'electron';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -17,6 +17,8 @@ import type {ProjectWindows} from './project-windows';
 import {CommunityAuthor,CommunityHttpError} from './community-author';
 import {CommunityCache} from './community-cache';
 import {CommunityConnectionError,communityDeadline,communityTimeout} from '../community-network';
+import {aiLevelLimits} from '../ai-level';
+import {importAiLevel} from './ai-level-import';
 
 const apiRoute=/^\/api\/(?:works(?:\/[a-f0-9]{32}(?:\/(?:report|cover|previews\/[\w.-]{1,100}|download))?)?|account\/(?:signup|login|logout|recover|session))(?:\?[^#]{0,1200})?$/;
 const defaultCommunity='https://sinking-star-community-preview.lingxiao-clubhub.workers.dev';
@@ -265,6 +267,33 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     await library.readFile(file);
     return (await library.inspect(await library.remember(file))).row;
   });
+  handle('chooseAiLevel',async host=>{
+    const choice=await dialog.showOpenDialog(host.window,{title:windows.text('选择 AI 关卡 JSON'),filters:[{name:'JSON',extensions:['json']}],properties:['openFile']});
+    if(choice.canceled)return null;
+    const file=await fs.open(choice.filePaths[0],'r');
+    try {
+      const info=await file.stat();
+      if(!info.isFile())throw Error(windows.text('请选择 JSON 文件或粘贴关卡文本。'));
+      const limit=aiLevelLimits.bytes;
+      if(info.size>limit)throw Error(windows.text('AI 关卡文本上限为 256 KiB。'));
+      const bytes=Buffer.alloc(limit+1);
+      let offset=0;
+      while(offset<bytes.length){
+        const {bytesRead}=await file.read(bytes,offset,bytes.length-offset,offset);
+        if(!bytesRead)break;
+        offset+=bytesRead;
+      }
+      if(offset>limit)throw Error(windows.text('AI 关卡文本上限为 256 KiB。'));
+      try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,offset));}
+      catch{throw Error(windows.text('请选择 UTF-8 编码的 JSON 文件。'));}
+    } finally {await file.close();}
+  });
+  handle('pasteAiLevel',async()=>{
+    const text=await clipboard.readText();
+    if(Buffer.byteLength(text,'utf8')>aiLevelLimits.bytes)throw Error(windows.text('AI 关卡文本上限为 256 KiB。'));
+    return text.trim()?text:null;
+  });
+  handle('importAiLevel',(_host,text:unknown)=>importAiLevel(text,async()=>await backgroundGame()?service():null,downloads,editorVersion));
   handle('openLevelFile',async host=>{
     const folder=path.join(service().workspace,'levels');
     const choice=await dialog.showOpenDialog(host.window,{title:windows.text('打开单关'),defaultPath:folder,filters:[{name:windows.text('沉星之序单关'),extensions:['json']}],properties:['openFile']});

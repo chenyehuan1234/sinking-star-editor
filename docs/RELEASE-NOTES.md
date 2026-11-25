@@ -1,3 +1,30 @@
+# v0.13.0 · AI 关卡导入与批量生成
+
+## 中文
+
+- 「我的工程」和「关卡库」的「导入」菜单新增 **AI 导入**。直接粘贴 JSON 或选择文件，确认俯视预览后保存到「关卡库 → 我的关卡」，可独立编辑、试玩、导入现有工程或发布到社区。
+- 单份 JSON 支持 **1–20 关**。导入前可逐关预览，格式问题定位到对应关卡和字段。所有关卡通过校验后再入库，重复导入同一设计会复用已有条目。
+- 内置指南和导入窗口提供中英文提示词库，含完整规范、基础推块、角色多控、光束与镜面四个模板，可选择生成关卡数并复制 JSON 示例。
+- 简化格式面向单屏平面谜题。编辑器自动生成地面、外圈和镜头，并把角色职业、同步控制组、机关频道、宝石供电、光束、镜子和怪物转换为原生记录。
+- 支持门闸与出口、方块、压力板共格，并扩展压力板、宝石槽和出口的叠放组合。门闸可用 `"inverted": true` 启用反向响应，此时还可与哥布林、龙或光束发射器共格。俯视预览分别标出叠放物件和反向门闸。
+- 社区发布继续使用普通单关分享包。已用 v0.11.0、v0.12.0 和 v0.12.7 的导入器构建同一份包含叠放和反向门闸的分享包，生成的原生关卡数据与 v0.13.0 一致。
+
+## English
+
+- **AI Import** is available under **Import** in My Projects and the Level Library. Paste JSON or choose a file, review the top-down preview, and save to **Level Library → My Levels**. Imported levels can be edited, playtested, added to projects, or published individually.
+- Import **1–20 levels** per document. Preview levels individually and locate validation errors by level and field. The entire batch is validated before saving, and importing the same design again reuses its library entry.
+- The built-in guide and import dialog provide four prompt templates and JSON examples in Chinese and English. Select a level count for the format reference, block pushing, character groups, or beam-and-mirror puzzles.
+- The format is designed for flat, single-screen puzzles. The editor adds the ground, outer walls, and camera and converts roles, control groups, channels, gem power, emitters, mirrors, and enemies to native records.
+- Gates can share cells with exits, blocks, and pressure switches. More combinations are available for switches, gem slots, and exits. Set `"inverted": true` for an inverted gate, which can also share a cell with a goblin, dragon, or beam emitter. The preview shows stacked objects and marks inverted gates.
+- Published levels use the existing single-level share format. A test share containing stacked objects and an inverted gate built byte-identical native level data with v0.11.0, v0.12.0, v0.12.7, and v0.13.0.
+
+## Windows 下载与验证 / Downloads and verification
+
+- 提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值。编辑和试玩需要本机安装 Steam 版《沉星之序》。
+- 类型检查、10 项 AI 导入及本地化测试、原生构建、俯视预览界面检查和旧版分享包兼容性通过。游戏内机关行为待实测。
+- Includes the Windows x64 installer, portable ZIP, and SHA-256 checksums. Editing and playtesting require a local Steam installation.
+- Type checking, 10 targeted AI import and localization tests, the native build, the desktop preview check, and older share-reader compatibility passed. In-game mechanism behavior still needs manual testing.
+
 # v0.12.7 · 自选色门闸与开关
 
 ## 中文
