@@ -4,7 +4,7 @@ import type {HomeDirectory,HomePlaySource,HomeProject,HomeShareSource,HomeSoluti
 import type {ShareDraft,SharedWork} from '../share-types';
 import type {PreparationProgress as PlayProgress} from '../shared';
 import {matchDirectory,searchKey} from '../level-catalog';
-import {CommunityPanel} from './community-panel';
+import {CommunityPanel,warmCommunityCatalog} from './community-panel';
 import {GroupedLevels} from './grouped-levels';
 import {HubSidebar} from './hub-sidebar';
 import {HubActionMenu,HubGridCard,HubViewControl,useHubColumns} from './hub-view';
@@ -84,6 +84,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     if(active&&(page==='local'||page==='library'))void load();
     if(active&&page==='library')void api.downloads().then(setDownloads).catch(e=>setError(String(e)));
   },[active,page]);
+  useEffect(()=>warmCommunityCatalog(api),[api]);
   useEffect(()=>api.onShareDraft(()=>{void api.shareDraft().then(value=>{setDraft(value);if(value)setPage('community');}).catch(e=>setError(String(e)));}),[api]);
   useEffect(()=>api.onLibraryPlayProgress((message,progress)=>{setPlayStatus(message);setPlayProgress(progress??null);}),[api]);
   useLayoutEffect(()=>{
@@ -182,7 +183,8 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   function solutionActions(source:HomeShareSource,title:string,canRecord=true){
     return <>
       {canRecord&&<button type="button" disabled={playBusy} onClick={()=>void launchPlay(()=>api.recordSolution(source))}><Icon name="record"/>{uiText('录制解法')}</button>}
-      <button type="button" aria-haspopup="dialog" onClick={()=>setSolution({source,title})}><Icon name="play"/>{uiText('观看解法')}</button>
+      <button type="button" disabled={playBusy} onClick={()=>void launchPlay(()=>api.launchSolution(source))}><Icon name="solution"/>{uiText('观看解法')}</button>
+      <button type="button" aria-haspopup="dialog" onClick={()=>setSolution({source,title})}><Icon name="cube"/>{uiText('在编辑器预览解法')}</button>
     </>;
   }
   const filtered=useMemo(()=>entries.filter(entry=>!entry.singleLevel).map(entry=>({entry,match:matchDirectory(directories[entry.key]?.levels??[],directories[entry.key]?.groups,query,[entry.name])})).filter(({match})=>match.rootMatch||match.count),[entries,directories,query]);

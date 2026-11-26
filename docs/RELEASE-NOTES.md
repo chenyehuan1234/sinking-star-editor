@@ -1,3 +1,27 @@
+# v0.13.2 · 多物件性能与游戏内解法回放
+
+## 中文
+
+- **多物件场景提速**。重复模型的实心部分、多选描边和机关连线合批绘制。透明表面沿用原来的绘制顺序。优先响应画布操作，素材缩略图等画布空闲时再绘制。
+- **点选、放置和拖动更快**。预览后台复用未变动的关卡物件与编辑记录，放置和移动只向画布提交差量。在 612 件可见物件的压力测试中，每帧绘制调用由 1,384 次降到 783 次，拖动反馈 P95 约 18 毫秒。在 1,332 件的测试中，绘制调用由 3,064 次降到 1,749 次，拖动 P95 约 47 毫秒。高密度场景操作时会临时降低画布分辨率，停下后恢复。
+- **本机录制的解法可在原版游戏内观看**。兼容 Steam Build 26825502。回放使用游戏的原生历史记录，逐步还原角色、移动方块、压力板和门闸状态。Z／X 和手柄 LB／RB 或十字键左右支持长按步进，也可拖动底部进度条跳转。社区解法和仅带预览数据的旧解法继续使用编辑器的 3D 回放。
+- **社区列表先显示缓存**。首页提前读取本机的工程和单关目录。发布、改名、补传图片后，旧列表可继续浏览，新数据到达后替换。线上社区已同步相机校验，修复包含「匹配主镜头曝光」历史的工程无法发布的问题。
+
+## English
+
+- **Faster editing in dense scenes.** The viewport batches the opaque parts of repeated models, selection outlines, and mechanism links. Transparent surfaces keep their original draw order. The viewport gets priority while thumbnails wait for idle time.
+- **More responsive selection, placement, and dragging.** Preview updates reuse unchanged objects and edit history. A test with 612 visible objects cut per-frame draw calls from 1,384 to 783, with drag feedback at about 18 ms P95. With 1,332 visible objects, draw calls fell from 3,064 to 1,749, with drag feedback at about 47 ms P95. The viewport temporarily lowers render resolution during motion in dense scenes and restores it when motion stops.
+- **Watch local recordings in the original game.** Supported on Steam Build 26825502. Native playback restores character moves, blocks, pressure switches, and gates step by step. Hold Z/X, LB/RB, or the left/right D-pad directions to step repeatedly, or drag the timeline to seek. Community solutions and older preview-only solutions remain viewable in the editor's 3D player.
+- **Community lists open from the local cache.** Project and single-level catalogs load locally while the editor home is open. After publishing, renaming, or adding images, the list stays visible until refreshed data arrives. The live community validator now accepts projects with camera exposure-matching edits.
+
+## Windows 下载与校验 / Downloads and verification
+
+提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值。本次快速发布校验打包产物。开发期间已完成针对性的性能、预览和原版回放验证。
+
+Includes the Windows x64 installer, portable ZIP, and SHA-256 checksums. This quick release verifies packaged files. Targeted performance, preview, and native playback checks were completed during development.
+
+---
+
 # v0.13.1 · 单关解法录制与社区快速更新
 
 ## 中文

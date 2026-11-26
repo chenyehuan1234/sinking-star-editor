@@ -1,6 +1,34 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
+import {createBlank,blankHeroId} from '../src/core/blank';
+import type {ProjectReplayCheckpoint} from '../src/core/project';
 import {GamePackage,sha256} from '../src/core/package';import {ExeReflection} from '../src/core/reflection';import {PropertyCodec} from '../src/core/properties';import {applyProject,levelView} from '../src/core/project';import {WorldCompiler} from '../src/core/world';import {exampleFixture} from './native-fixture';import {writeEntities} from '../src/core/entities';import {arrayOperations} from '../src/batch-edit';import {entityKey} from '../src/editor-organization';import {PreviewWorker} from '../src/main/preview-client';import {mergePreview,type PreviewDelta} from '../src/preview-delta';
 const game=process.env.SINKING_STAR_GAME??'',available=fs.existsSync(path.join(game,'sinking_star.exe'));const pkg=available?new GamePackage(fs.readFileSync(path.join(game,'data/levels.package'))):null,c=available?new PropertyCodec(new ExeReflection(fs.readFileSync(path.join(game,'sinking_star.exe')))):null;
 test('native: 编辑分组不改变任何生成记录、战役修订或原生对象身份',{skip:!available},()=>{const w=exampleFixture('studio-v05',pkg,c),compiler=new WorldCompiler(pkg!,c!),before=compiler.build(w),p=w.levels[0].project,f=applyProject(pkg!,p,c!),id=f.records.find(r=>r.type==='Guy')!.id;p.editor={groups:[{id:'organize',name:'只用于编辑',members:[entityKey(id)]}]};w.map.editor={groups:[]};const after=compiler.build(w);assert.equal(before.revision,after.revision);for(const[k,v]of before.changes)assert.ok(after.changes.get(k)?.equals(v),k);assert.ok(writeEntities(f).equals(writeEntities(applyProject(pkg!,p,c!))));});
 test('native: 阵列各副本频道独立且内部开关门配对',{skip:!available},()=>{const w=exampleFixture('studio-v05',pkg,c),p=w.levels[0].project,initial=applyProject(pkg!,p,c!),view=levelView(pkg!,p.template,initial,c!),gate=view.entities.find(e=>e.type==='Gate')!,sw=view.entities.find(e=>e.type==='Switch')!;const ops=arrayOperations([sw,gate],view.entities.map(e=>e.id),900*0x100000+5000,{counts:[3,1,1],spacing:[4,0,0],associations:'independent'});p.operations.push(...ops);const f=applyProject(pkg!,p,c!);const channel=(id:number)=>String(c!.get(f.records.find(r=>r.id===id)!,'flavor'));assert.equal(channel(ops[0].copies[0].newId),channel(ops[0].copies[1].newId));assert.notEqual(channel(ops[0].copies[0].newId),channel(ops[1].copies[0].newId));assert.notEqual(channel(ops[0].copies[0].newId),channel(sw.id));});
 test('native: 预览线程支持全量、差量及错误基线恢复',{skip:!available||!fs.existsSync('dist/main/preview-worker.cjs')},async()=>{const worker=new PreviewWorker(game,path.resolve('dist/main/preview-worker.cjs'));try{const w=exampleFixture('studio-v05',pkg,c),p=w.levels[0].project;const first=await worker.request<PreviewDelta>('update',{scene:'a',revision:1,project:p});assert.ok(first.full);const id=first.full!.entities.find(e=>e.type==='Guy')!.id;p.operations.push({kind:'transform',id,position:[4,4,0]});const next=await worker.request<PreviewDelta>('update',{scene:'a',revision:2,baseRevision:1,project:p});assert.equal(next.full,undefined);assert.equal(next.entities!.filter(e=>e.id===id).length,1);assert.deepEqual(mergePreview(first.full!,next,1).entities.find(e=>e.id===id)!.position,[4,4,0]);const reset=await worker.request<PreviewDelta>('update',{scene:'a',revision:3,baseRevision:0,project:p});assert.ok(reset.full);}finally{await worker.dispose();}});
+
+test('native: 连续编辑复用操作前缀后，地形配色与原生记录仍和完整重放一致',{skip:!available},()=>{
+  const project=createBlank(sha256(pkg!.buffer),'native-test',16,16);
+  project.operations.push(
+    {kind:'terrain',id:900*0x100000+100,cells:[{x:5,y:5,z:0,solid:true}]},
+    {kind:'terrainPaint',id:0,defaults:{floor:'#b4875b'}},
+  );
+  let checkpoint:ProjectReplayCheckpoint|undefined;
+  const before=applyProject(pkg!,project,c!,undefined,{cache:value=>{checkpoint=value;}});
+  assert.ok(checkpoint);
+  const checkpointBytes=writeEntities(checkpoint.file);
+  project.operations.push({kind:'transform',id:blankHeroId,position:[6,7,0]});
+  const incremental=applyProject(pkg!,project,c!,undefined,{from:checkpoint});
+  const complete=applyProject(pkg!,project,c!);
+  assert.deepEqual(writeEntities(incremental),writeEntities(complete));
+  assert.deepEqual(incremental.terrainColors,complete.terrainColors);
+  assert.deepEqual(writeEntities(checkpoint.file),checkpointBytes);
+  assert.notDeepEqual(writeEntities(incremental),writeEntities(before));
+  const oldView=levelView(pkg!,project.template,before,c!);
+  const steadyView=levelView(pkg!,project.template,incremental,c!,undefined,{file:before,view:oldView});
+  assert.deepEqual(steadyView,levelView(pkg!,project.template,complete,c!));
+  const unchanged=oldView.entities.find(entity=>entity.id!==blankHeroId&&entity.type==='Wall_Set')!;
+  assert.ok(unchanged);
+  assert.equal(steadyView.entities.find(entity=>entity.id===unchanged.id),unchanged);
+  assert.notEqual(steadyView.entities.find(entity=>entity.id===blankHeroId),oldView.entities.find(entity=>entity.id===blankHeroId));
+});

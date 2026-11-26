@@ -26,6 +26,23 @@ function rememberPage(key:string,result:CommunityRead){
 function clearPages(){recentPages.clear();pagesRevision++;}
 const directories=[['projects','folder','工程'],['library','cube','单关']] as const;
 type Directory=(typeof directories)[number][0];
+function catalogRoute(type:Directory,query='',sort:CommunitySort='newest',page=0,mine=false,tag=''){
+  const params=new URLSearchParams({q:query.trim(),type,sort,page:String(page)});
+  if(mine)params.set('mine','1');
+  if(tag)params.set('tag',tag);
+  return '/api/works?'+params;
+}
+const communityPageKey=(username:string,route:string)=>JSON.stringify([username,route]);
+export function warmCommunityCatalog(bridge:Pick<Bridge,'browse'>){
+  const revision=pagesRevision;
+  for(const [type] of directories){
+    const route=catalogRoute(type),key=communityPageKey('',route);
+    if(recentPages.has(key))continue;
+    void bridge.browse(route,false,true).then(value=>{
+      if(value&&revision===pagesRevision&&!recentPages.has(key))rememberPage(key,value);
+    }).catch(()=>{});
+  }
+}
 const date=(n:string)=>new Date(n).toLocaleDateString('zh-CN');
 const size=(n:number)=>n>=1024*1024?`${(n/1024/1024).toFixed(1)} MB`:`${Math.max(1,Math.round(n/1024))} KB`;
 const label=(scope:ShareManifest['scope'])=>uiText(scope==='level'?'单关':scope==='group'?'关卡组':'完整工程');
@@ -155,10 +172,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const uploadFileEpoch=React.useRef(0);
   const forceRoute=React.useRef('');
   const currentManifest=draft?.manifest??metadata;
-  const params=new URLSearchParams({q:query.trim(),type,sort,page:String(page)});
-  if(mine)params.set('mine','1');
-  if(tag)params.set('tag',tag);
-  const route=workId?workUrl(workId):'/api/works?'+params;
+  const route=workId?workUrl(workId):catalogRoute(type,query,sort,page,mine,tag);
   const currentView=useRef({visible,route,draftId:draft?.id});
   useLayoutEffect(()=>{currentView.current={visible,route,draftId:draft?.id};},[visible,route,draft?.id]);
   const ownList=mine&&!workId;
@@ -166,8 +180,8 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     setThree(null);
     return()=>{for(const job of thumbnailJobs.current.values())job.cancelled=true;thumbnailJobs.current.clear();};
   },[route,visible,mine]);
-  const readKey=JSON.stringify([bridge&&!ownList?'':username,route]);
-  const read=readResult?.key===readKey?readResult.value:recentPages.get(readKey);
+  const readKey=communityPageKey(bridge&&!ownList?'':username,route);
+  const read=readResult?.key===readKey&&readResult.revision===pagesRevision?readResult.value:recentPages.get(readKey);
   const catalog=!workId?read?.data as CommunityList|undefined:undefined;
   const works=catalog?.works??[],more=Boolean(catalog?.more),loaded=Boolean(catalog);
   const detail=workId?read?.data as SharedWork|undefined:undefined;
@@ -252,7 +266,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   }
   function show(id:string){setWorkId(id);setError('');setReport(false);setEditingInfo(false);if(!bridge)location.hash=id?'work/'+id:'';}
   function refreshPage(){forceRoute.current=route;refresh(n=>n+1);}
-  function refreshAfterChange(){clearPages();refresh(n=>n+1);}
+  function refreshAfterChange(removed=false){if(removed)clearPages();else pagesRevision++;refresh(n=>n+1);}
   function selectDirectory(next:Directory){
     if(workId)show('');
     if(next===type)return;
@@ -556,7 +570,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       <p className="hub-description">{work.description||uiText("作者未填写简介。")}</p>
       {tagsFor(work)}
       <p className="hub-muted">{label(work.manifest.scope)} · {work.manifest.levels.length}{uiText(" 关 · 游戏 Build ")}{work.manifest.sourceBuild}{!work.localSample&&(uiText(" · 编辑器 {0} · {1}", work.manifest.editorVersion, size(work.size)))}</p>
-      {!work.localSample&&<div className="hub-actions">{previewAction(work)}{downloadAction(work)}{solutionAction(work)}{work.owner&&<>{bridge&&<button className="hub-icon" title={uiText("修改作品信息")} aria-label={uiText("修改作品信息")} onClick={()=>{setError('');setEditingTags(work.tags?.join('，')??'');setEditingInfo(true);}}><Icon name="rename"/></button>}{updateAction(work)}<button className="hub-icon hub-remove" title={uiText("下架")} aria-label={uiText("下架")} disabled={busy} onClick={()=>{if(confirm(uiText("下架此作品？")))void run(async()=>{await request(workUrl(work.id),'DELETE');if(currentView.current.visible&&currentView.current.route===route)show('');setNotice({text:'作品已下架。'});refreshAfterChange();});}}><Icon name="trash"/></button></>}{!work.owner&&<button className="hub-icon" title={uiText("举报")} aria-label={uiText("举报")} onClick={()=>setReport(v=>!v)}><Icon name="warning"/></button>}</div>}</div></div>
+      {!work.localSample&&<div className="hub-actions">{previewAction(work)}{downloadAction(work)}{solutionAction(work)}{work.owner&&<>{bridge&&<button className="hub-icon" title={uiText("修改作品信息")} aria-label={uiText("修改作品信息")} onClick={()=>{setError('');setEditingTags(work.tags?.join('，')??'');setEditingInfo(true);}}><Icon name="rename"/></button>}{updateAction(work)}<button className="hub-icon hub-remove" title={uiText("下架")} aria-label={uiText("下架")} disabled={busy} onClick={()=>{if(confirm(uiText("下架此作品？")))void run(async()=>{await request(workUrl(work.id),'DELETE');if(currentView.current.visible&&currentView.current.route===route)show('');setNotice({text:'作品已下架。'});refreshAfterChange(true);});}}><Icon name="trash"/></button></>}{!work.owner&&<button className="hub-icon" title={uiText("举报")} aria-label={uiText("举报")} onClick={()=>setReport(v=>!v)}><Icon name="warning"/></button>}</div>}</div></div>
       {visible&&work.owner&&editingInfo&&<HubModal title={uiText("修改作品信息")} onClose={()=>setEditingInfo(false)}>
         <form className="hub-manage-form" onSubmit={event=>{
           event.preventDefault();const data=Object.fromEntries(new FormData(event.currentTarget));

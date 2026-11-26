@@ -58,17 +58,23 @@ export function validateProject(value: unknown): asserts value is EditorProject 
     if(o.kind==='properties'&&o.viewCameraId!==undefined&&(!Number.isInteger(o.viewCameraId)||o.viewCameraId<0||o.viewCameraId>0xffffffff||typeof o.values.viewpoint_name!=='string'))throw Error('卷轴镜头标识无效');
   }
 }
-import {ReplayError} from './compatible-preview';
+import {copyReplayBase,ReplayError} from './compatible-preview';
 
 export function validName(s: unknown): s is string {return typeof s==='string'&&/^[a-zA-Z0-9_.-]{1,100}$/.test(s)&&s!=='.'&&!s.includes('..');}
-export function applyProject(pkg:GamePackage,project:EditorProject,codec?:PropertyCodec,base?:EntityFile):EntityFile {
+export type ProjectReplayCheckpoint={
+  count:number;file:EntityFile;settings:LevelSettings;palette:TerrainPalette;paint:Map<string,TerrainFacePaint>;
+};
+type ProjectReplayReuse={from?:ProjectReplayCheckpoint;cache?:(checkpoint:ProjectReplayCheckpoint)=>void};
+export function applyProject(pkg:GamePackage,project:EditorProject,codec?:PropertyCodec,base?:EntityFile,reuse?:ProjectReplayReuse):EntityFile {
   validateProject(project);
-  const f=base??(project.base?.kind==='blank'?(codec?blankFile(pkg,codec,project.base.width,project.base.height):(()=>{throw new Error('空白场景需要游戏类型信息');})()):parseEntities(pkg.get(`data-common/${project.template}.entities`)));
-  const settings:LevelSettings={};
-  let palette:TerrainPalette={};
-  const paint=new Map<string,TerrainFacePaint>();
+  const prior=reuse?.from;
+  const f=prior?copyReplayBase(prior.file):base??(project.base?.kind==='blank'?(codec?blankFile(pkg,codec,project.base.width,project.base.height):(()=>{throw new Error('空白场景需要游戏类型信息');})()):parseEntities(pkg.get(`data-common/${project.template}.entities`)));
+  const settings:LevelSettings={...prior?.settings};
+  let palette:TerrainPalette=prior?.palette??{};
+  const paint=new Map(prior?.paint);
   const applyPaint=(rows:TerrainFacePaint[])=>{for(const row of rows){const key=faceKey(row.cell,row.face);if(row.color===null)paint.delete(key);else paint.set(key,row);}};
-  for(const [operationIndex,o] of project.operations.entries())try{
+  for(let operationIndex=prior?.count??0;operationIndex<project.operations.length;operationIndex++)try{
+    const o=project.operations[operationIndex];
     if(o.kind==='terrainPaint'){if(o.defaults!==undefined)palette=o.defaults;if(o.faces)applyPaint(o.faces);continue;}
     if(o.kind==='levelSettings'){if(!codec)throw Error('关卡设置需要原生类型信息');Object.assign(settings,o.values);continue;}
     if(o.kind==='water'||o.kind==='waterCreate'||o.kind==='waterResize'){if(!codec)throw Error('水流编辑需要原生类型信息');applyWater(pkg,codec,f,o);continue;}
@@ -113,6 +119,9 @@ export function applyProject(pkg:GamePackage,project:EditorProject,codec?:Proper
       for(const key of f.missingEntryTargets?.keys()??[])if(key.startsWith(r.id+':'))f.missingEntryTargets?.delete(key);
     }
   }catch(error){throw new ReplayError('operation',error,operationIndex);}
+  // Keep the operation result before the derived terrain colors, camera and
+  // topology are applied, so the next preview can safely append more edits.
+  const checkpoint=reuse?.cache?{count:project.operations.length,file:copyReplayBase(f),settings,palette,paint}:undefined;
   if(project.base?.kind==='blank'&&codec&&!project.topology)updateBlankBounds(codec,f);
   if(!codec&&(paint.size||Object.keys(palette).length))throw Error('地形配色需要原生类型信息');
   if(codec){
@@ -127,9 +136,11 @@ export function applyProject(pkg:GamePackage,project:EditorProject,codec?:Proper
     const recordIndices=links.size?new Map(f.records.map((r,i)=>[r.id,i])):new Map<number,number>();
     for(const [id,{target,operationIndex}]of links)try{const index=recordIndices.get(id);if(index===undefined)continue;const giver=f.records[index];if(giver.type!=='View_Giver')throw Error('视角关联对象不是卷轴');const cameraIndex=recordIndices.get(target),camera=cameraIndex===undefined?undefined:f.records[cameraIndex];if(target&&(!camera||camera.type!=='Camera_Control'||codec.get(camera,'is_for_map_overview',false)||Number(codec.get(camera,'minus_one_if_not_primary',0))!==-1))throw Error('卷轴关联的辅助镜头不可用 #'+target);const name=camera?String(codec.get(camera,'entity_name','')):'';if(camera&&!name)throw Error('卷轴关联的辅助镜头尚未命名');f.records[index]=codec.patch(giver,{viewpoint_name:name});}catch(error){throw new ReplayError('cameraLink',error,operationIndex);}
   }
+  if(checkpoint)reuse?.cache?.(checkpoint);
   return f;
 }
-export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:PropertyCodec,bounds?:{min:Vec3;max:Vec3}):LevelView {
+type PreviousLevelView = {file:EntityFile;view:LevelView};
+export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:PropertyCodec,bounds?:{min:Vec3;max:Vec3},previous?:PreviousLevelView):LevelView {
   if(!validName(name))throw new Error('无效关卡名称');
   const f=file??parseEntities(pkg.get(`data-common/${name}.entities`));
   const terrain:NonNullable<LevelView['terrain']>=[];
@@ -146,7 +157,11 @@ export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:Pr
     }}
   }
   const waters=codec?f.records.filter(r=>r.type==='Ocean_Map'&&codec.parse(r).complete).map(r=>waterView(codec,f,r)):[];
+  const earlier=previous&&new Map(previous.file.records.map((record,index)=>[record.id,{record,entity:previous.view.entities[index]}]));
   return {name,typeCount:f.types.length,terrain,waters,replayIssues:f.replayIssues,managedSpawnId:f.managedSpawnId,managedEntryIds:f.managedEntryIds?Object.fromEntries(f.managedEntryIds):undefined,missingEntryTargets:f.missingEntryTargets?Object.fromEntries(f.missingEntryTargets):undefined,levelSettings:codec?levelSettingsView(codec,f):undefined,topology:codec?topologyView(codec,f):undefined,camera:codec?cameraView(codec,f):undefined,manifest:f.replayIssues?.length&&!pkg.entries.some(e=>e.name===`data-common/${name}.level_manifest`)?'':pkg.get(`data-common/${name}.level_manifest`).toString('utf8'),entities:f.records.map(r=>{
+    const old=earlier?.get(r.id);
+    if(old?.entity&&old.record.type===r.type&&(r.id===f.managedSpawnId)===(r.id===previous?.file.managedSpawnId)&&
+        f.prismPresets?.get(r.id)===previous?.file.prismPresets?.get(r.id)&&r.diff.equals(old.record.diff))return old.entity;
     const field=baseFields(r.diff).fields.find(f=>f.id===0x1f);
     const editable=codec?editableType(r.type)&&codec.parse(r).complete:canEdit(r);
     const raw=codec?Object.fromEntries(codec.parse(r).fields.map(f=>[f.schema.name,f.value])):{};

@@ -2,7 +2,7 @@ import { build } from 'esbuild';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 await fs.mkdir('dist/renderer',{recursive:true});
-await build({entryPoints:['src/renderer/index.tsx'],bundle:true,outfile:'dist/renderer/app.js',platform:'browser',target:'chrome140',jsx:'automatic',sourcemap:true});
+await build({entryPoints:['src/renderer/index.tsx'],bundle:true,outfile:'dist/renderer/app.js',platform:'browser',target:'chrome140',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},sourcemap:true});
 await build({entryPoints:['src/main/main.ts'],bundle:true,outfile:'dist/main/main.cjs',platform:'node',format:'cjs',external:['electron'],sourcemap:true});
 await build({entryPoints:['src/main/preload.ts'],bundle:true,outfile:'dist/main/preload.cjs',platform:'node',format:'cjs',external:['electron']});
 await build({entryPoints:['src/main/asset-worker.ts'],bundle:true,outfile:'dist/main/asset-worker.cjs',platform:'node',format:'cjs'});

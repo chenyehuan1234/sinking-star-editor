@@ -4,7 +4,7 @@ export type TerrainCell=NonNullable<LevelView['terrain']>[number];
 export const terrainChunk=(p:TerrainCell)=>[p.x,p.y,p.z].map(n=>Math.floor(n/16)).join(',');
 export function chunkTerrain(cells:TerrainCell[]){const chunks=new Map<string,TerrainCell[]>();for(const cell of cells){const key=terrainChunk(cell),list=chunks.get(key)??[];list.push(cell);chunks.set(key,list);}return chunks;}
 export interface PreviewDelta {scene:string;revision:number;baseRevision?:number;full?:LevelView;entities?:LevelView['entities'];removed?:number[];chunks?:[string,TerrainCell[]][];fields?:Partial<Omit<LevelView,'entities'|'terrain'>>;milliseconds:number}
-const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const equal=(a:unknown,b:unknown)=>a===b||JSON.stringify(a)===JSON.stringify(b);
 export function diffPreview<Request extends Pick<PreviewRequest,'scene'|'revision'|'baseRevision'>>(previous:LevelView|null,next:LevelView,request:Request,milliseconds=0):PreviewDelta{
  const out:PreviewDelta={scene:request.scene,revision:request.revision,baseRevision:request.baseRevision,milliseconds};
  if(!previous||previous.name!==next.name)return{...out,full:next};

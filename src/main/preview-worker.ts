@@ -14,7 +14,7 @@ import {ExeReflection} from '../core/reflection';
 import {PropertyCodec} from '../core/properties';
 import {blankFile} from '../core/blank';
 import {parseEntities,type EntityFile} from '../core/entities';
-import {applyProject,levelView,projectSources} from '../core/project';
+import {applyProject,levelView,projectSources,type ProjectReplayCheckpoint} from '../core/project';
 import {WorldCompiler,worldIssues} from '../core/world';
 import {validateReferences} from '../core/mechanisms';
 import {mechanismIssues} from '../core/mechanism-check';
@@ -29,10 +29,55 @@ const compiler=codec?new WorldCompiler(pkg,codec):undefined;
 import {compatiblePreview} from '../core/compatible-preview';
 const bases=new Map<string,EntityFile>();
 function base(p:EditorProject){const key=JSON.stringify([p.template,p.base]);let b=bases.get(key);if(!b){b=p.base?.kind==='blank'?blankFile(pkg,codec!,p.base.width,p.base.height):parseEntities(pkg.get(`data-common/${p.template}.entities`));bases.set(key,b);if(bases.size>16)bases.delete(bases.keys().next().value!);}return{...b,types:[...b.types],records:b.records.map(r=>({...r})),analysisWarnings:b.analysisWarnings?.map(w=>({...w}))};}
-const files=new Map<string,ReturnType<typeof applyProject>>();
-function file(p:EditorProject){const key=JSON.stringify([gameplayProject(p),!!p.sourceEvidence?.history?.length]);let value=files.get(key);if(!value){value=compatiblePreview(p,candidate=>applyProject(pkg,candidate,codec,base(candidate)));files.set(key,value);if(files.size>8)files.delete(files.keys().next().value!);}return value;}
+type ReplaySnapshot={operations:string;state:ProjectReplayCheckpoint};
+const files=new Map<string,{value:EntityFile;replay?:ReplaySnapshot}>();
+const checkpoints=new Map<string,ReplaySnapshot>();
+const contextFor=(p:EditorProject)=>JSON.stringify([p.sourceHash,p.sourceBuild,p.name,p.template,p.base]);
+function rememberCheckpoint(context:string,replay:ReplaySnapshot){
+  checkpoints.delete(context);
+  checkpoints.set(context,replay);
+  if(checkpoints.size>4)checkpoints.delete(checkpoints.keys().next().value!);
+}
+function file(p:EditorProject,retainCheckpoint=false){
+  const key=JSON.stringify([gameplayProject(p),!!p.sourceEvidence?.history?.length]);
+  const context=contextFor(p);
+  const cached=files.get(key);
+  if(cached){
+    files.delete(key);files.set(key,cached);
+    if(retainCheckpoint&&cached.replay)rememberCheckpoint(context,cached.replay);
+    return cached.value;
+  }
+  const previous=checkpoints.get(context);
+  const from=previous&&previous.state.count<=p.operations.length&&
+    (previous.state.count===p.operations.length?JSON.stringify(p.operations):JSON.stringify(p.operations.slice(0,previous.state.count)))===previous.operations
+    ?previous.state:undefined;
+  let replay:ReplaySnapshot|undefined;
+  const value=compatiblePreview(p,candidate=>{
+    if(candidate!==p)return applyProject(pkg,candidate,codec,base(candidate));
+    return applyProject(pkg,p,codec,from?undefined:base(p),{from,cache:retainCheckpoint?state=>{
+      replay={operations:JSON.stringify(p.operations),state};
+      rememberCheckpoint(context,replay);
+    }:undefined});
+  });
+  files.set(key,{value,replay});
+  if(files.size>16)files.delete(files.keys().next().value!);
+  return value;
+}
 const sessions=new Map<string,{revision:number;view:LevelView}>();
-function preview(p:EditorProject){return levelView(pkg,p.template,file(p),codec);}
+const recentViews=new Map<string,{file:EntityFile;view:LevelView}>();
+const compiledViews=new Map<EntityFile,LevelView>();
+function preview(p:EditorProject){
+  const compiled=file(p,true),context=contextFor(p);
+  let view=compiledViews.get(compiled);
+  if(!view){
+    view=levelView(pkg,p.template,compiled,codec,undefined,recentViews.get(context));
+  }
+  compiledViews.delete(compiled);compiledViews.set(compiled,view);
+  if(compiledViews.size>4)compiledViews.delete(compiledViews.keys().next().value!);
+  recentViews.delete(context);recentViews.set(context,{file:compiled,view});
+  if(recentViews.size>4)recentViews.delete(recentViews.keys().next().value!);
+  return view;
+}
 function worldPreview(w:WorldProject):LevelView{return levelView(pkg,'overworld',compiler!.previewMap(w),codec);}
 function validate(w:WorldProject){const issues:WorldIssue[]=worldIssues(w);if(w.map.objects?.length||w.map.entries.length||w.map.camera)try{const f=compiler!.previewMap(w);for(const message of [...f.replayIssues??[],...validateReferences(codec!,f)])issues.push({severity:'error',entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:'大地图：'+message});}catch(e){issues.push({severity:'error',message:'大地图：'+String(e)});}for(const l of w.levels){try{const f=file(l.project);for(const message of f.replayIssues??[])issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});if(codec)issues.push(...mechanismIssues(codec,f).map(i=>({...i,levelId:l.id,message:l.title+'：'+i.message})));if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少主角'});if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少出口'});if(codec)for(const error of validateReferences(codec,f))issues.push({severity:'error',levelId:l.id,entityId:Number(error.match(/#(\d+)/)?.[1])||undefined,message:l.title+'：'+error});}catch(e){issues.push({severity:'error',levelId:l.id,message:l.title+'：'+String(e)});}}return issues;}
 function updatePreview(view:LevelView,request:Pick<PreviewRequest,'scene'|'baseRevision'|'revision'>,started:number,key=request.scene){

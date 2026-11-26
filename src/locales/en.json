@@ -5023,7 +5023,6 @@
   "录制与观看解法": "Record and Watch Solutions",
   "为单关保留逐步解法，发布时一并附带。": "Save a step-by-step solution with a level and include it when publishing.",
   "工程内的小关或关卡库 → 关卡旁的「⋯」。": "For a level in a project or the Level Library, open the ⋯ menu next to it.",
-  "选择「观看解法」，在只读 3D 视窗中用滑块或 Z／X 前后步进。手柄用 LB／RB 或十字键左右步进。圆环标记当前角色。": "Choose Watch Solution and use the slider or Z/X to step through the replay in the 3D viewer. On a controller, use LB/RB or D-pad left/right. A ring marks the active character.",
   "发布单关时，当前设计版本的解法会附带到分享包中。": "Publishing a single level includes the solution for its current design in the share package.",
   "请先关闭该关卡的编辑标签": "Close this level's editor tab first.",
   "正在录制解法。通关后自动保存并退出游戏。": "Recording solution. The game will close after the solution is saved.",
@@ -5042,5 +5041,15 @@
   "原关卡有未保存的修改。请先保存，再更新作品。": "The source level has unsaved changes. Save them before updating the work.",
   "正在读取原关卡的已保存版本…": "Reading the saved version of the source level…",
   "发布草稿的目标作品已变化，请重新打开更新。": "The update draft targets a different work. Open the update again.",
-  "作品已上架，但本机未能记住来源。": "The work was published, but its local source link could not be saved."
+  "作品已上架，但本机未能记住来源。": "The work was published, but its local source link could not be saved.",
+  "选择「观看解法」进入原版游戏。Z 后退、X 前进，手柄可用 LB／RB 或十字键左右。按住连续步进，拖动画面底部的进度条可跳转，按 Esc 退出。": "Choose Watch Solution to open the original game. Step with Z/X, LB/RB, or D-pad left/right. Hold to repeat, drag the timeline to seek, and press Esc to exit.",
+  "缺少本机原版录制时，可使用「在编辑器预览解法」。社区解法目前也在编辑器内预览。": "If the local native recording is unavailable, use Preview Solution in Editor. Community solutions currently open in the editor preview.",
+  "此游戏版本暂不支持游戏内解法回放。": "In-game solution playback is unavailable for this game build.",
+  "这份原版记录的时间线暂不支持游戏内回放。": "In-game playback does not support this recording's timeline yet.",
+  "无法为独立游戏窗口启动解法控制。": "Could not start solution controls for the isolated game window.",
+  "已启动游戏内解法。可长按 Z／X 或手柄方向键步进，拖动进度条跳转，Esc 退出。": "In-game solution opened. Hold Z/X or the controller D-pad to step, drag the timeline to seek, and press Esc to exit.",
+  "Z / X · LB / RB 步进，支持长按 · 拖动进度条跳转 · Esc 退出": "Hold Z / X or LB / RB to step · Drag to seek · Esc to exit",
+  "这份解法只有编辑器预览数据。重新录制后即可在游戏里观看。": "This solution only has editor preview data. Record the solution again to watch it in game.",
+  "录制所用游戏数据已变化，请重新录制解法。": "The game data used by this recording has changed. Record the solution again.",
+  "在编辑器预览解法": "Preview Solution in Editor"
 }

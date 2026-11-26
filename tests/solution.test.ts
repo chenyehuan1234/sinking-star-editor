@@ -11,6 +11,7 @@ import type {EditorProject,EntityView,LevelView} from '../src/shared';
 import {SolutionLibrary} from '../src/main/solution-library';
 import {DownloadLibrary} from '../src/main/download-library';
 import {patchSaveDirectory,solutionRecordingSupported} from '../src/main/save-isolation';
+import {nativePlaybackSteps,nativePlaybackSupported,patchNativePlayback} from '../src/main/native-solution-runtime';
 
 const project:EditorProject={format:'sinking-star-project',version:3,name:'fixture',title:'Test',template:'mirror_1',sourceHash:'a'.repeat(64),sourceBuild:'test',operations:[]};
 const scene:LevelView={name:'fixture',manifest:'',typeCount:3,entities:[
@@ -26,9 +27,9 @@ function step(serial:number,actor:number,objects:[number,number,number][]){
     return Buffer.concat([Buffer.from([1]),number(id),wide(type),wide(patch.length),patch]);
   })]);
 }
-function history(){
+function history(cursor=4,count=4){
   return Buffer.concat([number(73),number(0),wide(25),wide(types.length),...types.flatMap(type=>[wide(type.length),Buffer.from(type),wide(1)]),
-    number(0),wide(4),wide(5),number(0),Buffer.from([8]),Buffer.alloc(14),wide(4),
+    number(0),wide(cursor),wide(5),number(0),Buffer.from([8]),Buffer.alloc(14),wide(count),
     step(1,1,[[1,0,1],[3,1,1],[4,2,1]]),step(2,2,[[2,0,1]]),step(3,2,[]),step(4,1,[[1,0,4]])]);
 }
 const codec={parseTransient:({type,diff}:{type:string;diff:Buffer})=>{
@@ -41,6 +42,13 @@ test('原版记录保持逐步边界、角色切换和机关状态，忽略撤�
   assert.deepEqual(replay.steps,[{actor:1,changes:[{id:1,position:[1,0,0]},{id:3,open:true},{id:4,pressed:true}]},
     {actor:2,changes:[{id:2,position:[1,1,0]}]},{actor:2,changes:[]}]);
   assert.throws(()=>recordNativeSolution(history().subarray(0,135),scene,codec,solutionRevision(project)),/无效/);
+});
+
+test('游戏内回放的步数来自已完成的原版时间线',()=>{
+  assert.equal(nativePlaybackSteps(history(5)),4);
+  assert.throws(()=>nativePlaybackSteps(history()),/时间线/);
+  assert.throws(()=>nativePlaybackSteps(history(5,5)),/时间线/);
+  assert.throws(()=>nativePlaybackSteps(history(5).subarray(0,65)),/时间线/);
 });
 
 test('单关分享可附带解法，改名保留而玩法改变时不再附带',()=>{
@@ -63,7 +71,8 @@ test('仅已通关的录制会覆盖该关的已有解法',async t=>{
   const levelKey='local fixture';
   const session={folder:dir,level:name,levelKey,project,view:scene,codec};
   const status=path.join(dir,'Status.sokoban_status');
-  await fs.writeFile(path.join(dir,name+'.history'),history());
+  const raw=history(5);
+  await fs.writeFile(path.join(dir,name+'.history'),raw);
   await fs.writeFile(status,newCampaign(name));
   await assert.rejects(store.observe(session,()=>assert.fail('未通关时不能请求退出'))(true),/请先通关/);
   const b=newCampaign(name),delta=Buffer.concat([number(1),number(name.length,2),Buffer.from(name),Buffer.from([1])]);
@@ -81,6 +90,7 @@ test('仅已通关的录制会覆盖该关的已有解法',async t=>{
   assert.deepEqual(replay,saved);
   assert.deepEqual(await store.get(levelKey,project),replay);
   assert.equal(await store.get('different library entry',project),undefined);
+  assert.deepEqual(await store.nativeHistory(levelKey,project),raw);
 
   const malformed=Buffer.from(history());malformed.writeUInt32LE(74);
   await fs.writeFile(path.join(dir,name+'.history'),malformed);
@@ -90,6 +100,7 @@ test('仅已通关的录制会覆盖该关的已有解法',async t=>{
   await assert.rejects(failed(true),/已保留原始记录/);
   assert.deepEqual(await fs.readFile(path.join(dir,'library','last-unreadable.history')),malformed);
   assert.deepEqual(await store.get(levelKey,project),replay);
+  assert.deepEqual(await store.nativeHistory(levelKey,project),raw);
 
   await fs.writeFile(status,newCampaign(name));
   await assert.rejects(store.observe(session,()=>assert.fail('未通关时不能请求退出'))(true),/请先通关/);
@@ -131,4 +142,24 @@ test('录制保留通关记录的改动只应用于受支持的独立试玩副�
     assert.equal(recording.buffer.subarray(offset,offset+length).toString('hex'),'90e984000000');
     assert.ok(recording.buffer.subarray(0,offset).equals(ordinary.buffer.subarray(0,offset)));
     assert.ok(recording.buffer.subarray(offset+length).equals(ordinary.buffer.subarray(offset+length)));
+  });
+
+test('游戏内回放代码位于独立副本的只读执行节',
+  {skip:!process.env.SINKING_STAR_GAME},async()=>{
+    const source=await fs.readFile(path.join(process.env.SINKING_STAR_GAME!,'sinking_star.exe'));
+    if(!nativePlaybackSupported(source)){
+      assert.throws(()=>patchNativePlayback(source,source),/暂不支持游戏内解法回放/);
+      return;
+    }
+    const isolated=patchSaveDirectory(source,'123456789abc').buffer;
+    const replay=patchNativePlayback(source,isolated);
+    const pe=replay.readUInt32LE(0x3c),opt=pe+24,sections=replay.readUInt16LE(pe+6);
+    const added=opt+replay.readUInt16LE(pe+20)+(sections-1)*40;
+    assert.equal(sections,isolated.readUInt16LE(pe+6)+1);
+    assert.equal(replay.toString('ascii',added,added+6),'.sstar');
+    assert.equal(replay.readUInt32LE(added+36),0x60000020);
+    assert.equal(replay.readUInt32LE(added+20),isolated.length);
+    assert.equal(0x409932+replay.readInt32LE(0x408d2e),replay.readUInt32LE(added+12));
+    assert.equal(isolated[0x3744f0],0x41);
+    assert.equal(replay[0x3744f0],0xc3);
   });

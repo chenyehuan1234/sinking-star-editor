@@ -14,6 +14,7 @@ export class CommunityCache {
   private files?:Map<string,FileEntry>;
   private writes=Promise.resolve();
   private revision=0;
+  private expiredThrough=-Infinity;
   private memoryBytes=0;
 
   constructor(private folder:string,private policy:Policy){}
@@ -107,7 +108,7 @@ export class CommunityCache {
     const fetch=async():Promise<CommunityCacheResult>=>{
       const previous=await this.read(key,persist);
       const usable=previous&&Date.now()-previous.at<=this.policy.keepMs;
-      if(usable&&!options.refresh&&Date.now()-previous.at<this.policy.freshMs){
+      if(usable&&!options.refresh&&previous.at>this.expiredThrough&&Date.now()-previous.at<this.policy.freshMs){
         if(current())this.remember(key,previous);
         return {bytes:previous.bytes,stale:false};
       }
@@ -119,7 +120,7 @@ export class CommunityCache {
         throw error;
       }
       if(bytes&&current()){
-        const entry={bytes,at:Date.now()};
+        const entry={bytes,at:Math.max(Date.now(),this.expiredThrough+1)};
         this.remember(key,entry);
         if(persist)await this.save(key,entry,revision);
       }
@@ -128,6 +129,12 @@ export class CommunityCache {
     const pending=fetch().finally(()=>{if(this.pending.get(key)?.result===pending)this.pending.delete(key);});
     this.pending.set(key,{result:pending,refresh:options.refresh===true});
     return pending;
+  }
+
+  expire(){
+    this.expiredThrough=Date.now();
+    this.revision++;
+    this.pending.clear();
   }
 
   invalidate(key?:string){

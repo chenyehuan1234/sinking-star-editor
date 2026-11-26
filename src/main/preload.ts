@@ -68,7 +68,7 @@ if(process.argv.includes('--sstar-project-tabs')){
     libraryAddFile:()=>homeInvoke('libraryAddFile'),libraryAddLevels:(k,ids)=>homeInvoke('libraryAddLevels',k,ids),
     openLevelFile:()=>homeInvoke('openLevelFile'),revealItem:(k,s)=>homeInvoke('revealItem',k,s),libraryAddScene:(p,l)=>homeInvoke('libraryAddScene',p,l),openLibraryItem:k=>homeInvoke('openLibraryItem',k),
     libraryPlay:k=>homeInvoke('libraryPlay',k),temporaryPlay:s=>homeInvoke('temporaryPlay',s),onLibraryPlayProgress:f=>listen('libraryPlayProgress',f),
-    recordSolution:s=>homeInvoke('recordSolution',s),watchSolution:s=>homeInvoke('watchSolution',s),
+    recordSolution:s=>homeInvoke('recordSolution',s),launchSolution:s=>homeInvoke('launchSolution',s),watchSolution:s=>homeInvoke('watchSolution',s),
     standaloneLevels:()=>homeInvoke('standaloneLevels'),importPick:()=>homeInvoke('importPick'),importInto:(p,c,f)=>homeInvoke('importInto',p,c,f),publish:o=>homeInvoke('publish',o),
     sharePreview:(l,d)=>homeInvoke('sharePreview',l,d),thumbnailSource:(w,v,c,l)=>homeInvoke('thumbnailSource',w,v,c,l),publishedPreview:(w,v,l,h,source)=>homeInvoke('publishedPreview',w,v,l,h,source),
     publishedThumbnail:(w,v,l,i)=>homeInvoke('publishedThumbnail',w,v,l,i),

@@ -6,6 +6,7 @@ import {recordNativeSolution,solutionFor,solutionRevision,validateSolution} from
 import type {PropertyCodec} from '../core/properties';
 import type {EditorProject,LevelView} from '../shared';
 import type {LevelSolution} from '../solution';
+import {nativePlaybackSteps} from './native-solution-runtime';
 
 const incomplete='请先通关，已有解法仍然保留。';
 const pending='游戏还没有保存本次关卡记录。';
@@ -44,10 +45,30 @@ export class SolutionLibrary {
     await this.write(this.file(levelKey,solution.design),JSON.stringify(solution));
   }
 
-  private async write(file:string,data:Buffer|string){
+  async nativeHistory(levelKey:string,project:EditorProject){
+    const key=this.key(levelKey,solutionRevision(project));
+    const name=key+'.history',saved=await readRecordingFile(this.root,name,8*1024*1024);
+    if(saved)return saved.bytes;
+    const metadata=await readRecordingFile(this.root,'last-unreadable.json',4096);
+    if(!metadata)return;
+    const record=JSON.parse(metadata.bytes.toString('utf8'));
+    if(!record||record.key!==key||typeof record.sha256!=='string')return;
+    const previous=await readRecordingFile(this.root,'last-unreadable.history',8*1024*1024);
+    if(!previous||createHash('sha256').update(previous.bytes).digest('hex')!==record.sha256)return;
+    nativePlaybackSteps(previous.bytes);
+    await this.write(path.join(this.root,name),previous.bytes,true);
+    return previous.bytes;
+  }
+
+  private async write(file:string,data:Buffer|string,keepExisting=false){
     await fs.mkdir(this.root,{recursive:true});
     const temporary=file+'.'+randomUUID()+'.tmp';
-    try{await fs.writeFile(temporary,data,{flag:'wx'});await fs.rename(temporary,file);}
+    try{
+      await fs.writeFile(temporary,data,{flag:'wx'});
+      if(keepExisting){
+        await fs.link(temporary,file).catch(error=>{if(error.code!=='EEXIST')throw error;});
+      }else await fs.rename(temporary,file);
+    }
     finally{await fs.rm(temporary,{force:true});}
   }
 
@@ -60,6 +81,8 @@ export class SolutionLibrary {
 
   private async convert(session:Recording,bytes:Buffer){
     const revision=solutionRevision(session.project);
+    const replayable=(()=>{try{return nativePlaybackSteps(bytes)>0;}catch{return false;}})();
+    if(replayable)await this.write(path.join(this.root,this.key(session.levelKey,revision)+'.history'),bytes);
     let solution:LevelSolution;
     try{solution=recordNativeSolution(bytes,session.view,session.codec,revision);}
     catch(error){

@@ -9,6 +9,9 @@ import {nativeQuaternion} from '../editor-math';
 import {rotationValues} from '../core/mechanisms';
 import {TestProfiles,testRevision} from './test-profiles';
 import {SOURCE_EXE,RUNTIME_EXE,cleanupTemporarySaves,isolationSupported,isolationUnavailable,patchSaveDirectory,preparePlaytestSaves,solutionRecordingSupported,verifyRuntimeSavePath} from './save-isolation';
+import {attachNativePlaybackControls,nativePlaybackSteps,nativePlaybackSupported,patchNativePlayback} from './native-solution-runtime';
+import type {NativeReplayLabels} from './native-solution-controls';
+import {singleWorld} from '../core/share';
 import {gameplayWorld} from '../editor-organization';
 import type {PlaytestChoice,PlaytestPlan,TestContext} from '../v08-types';
 import {queueCacheTrim} from './storage';
@@ -65,6 +68,7 @@ export async function atomicWrite(file:string,data:Buffer|string):Promise<void>{
 }
 
 type StartSolutionRecording=(session:{folder:string;level:string;requestExit:()=>Promise<boolean>})=>(normalExit:boolean)=>Promise<void>;
+type NativePlayback={history:Buffer;steps:number;labels?:NativeReplayLabels};
 
 export class EditorService {
   onPlaytestProgress?:(text:string,progress?:import('../shared').PreparationProgress)=>void;
@@ -557,7 +561,7 @@ export class EditorService {
   }
   private recordingCompletion?:Promise<void>;
   private async startPlaytest(initialLevel:string,mode:PlaytestCampaign,timing?:PlaytestTiming,temporary=false,
-    record?:StartSolutionRecording){
+    record?:StartSolutionRecording,playback?:NativePlayback){
     this.onPlaytestProgress?.('准备独立试玩存档…');
     await this.assertStopped();
     await this.recordingCompletion;
@@ -566,17 +570,26 @@ export class EditorService {
     if(sha256(source)!==this.exeHash)throw Error('试玩程序已变化，请重新准备试玩副本');
     const file=path.join(this.testRoot,RUNTIME_EXE);
     await managedPath(this.workspace,file);
-    const prepareSave=()=>preparePlaytestSaves(this.workspace,this.sourceHash,initialLevel,{mode,temporary,verify:async bound=>{
-      const program=patchSaveDirectory(source,bound.id,true,Boolean(record));
-      if(await fileHash(file)!==program.hash){
-        await atomicWrite(file,program.buffer);
-        if(await fileHash(file)!==program.hash)throw Error('独立试玩程序校验失败');
+    const prepareSave=async()=>{
+      const save=await preparePlaytestSaves(this.workspace,this.sourceHash,initialLevel,{mode,temporary,verify:async bound=>{
+        const program=patchSaveDirectory(source,bound.id,!playback,Boolean(record));
+        const buffer=playback?patchNativePlayback(source,program.buffer):program.buffer;
+        const hash=playback?sha256(buffer):program.hash;
+        if(await fileHash(file)!==hash){
+          await atomicWrite(file,buffer);
+          if(await fileHash(file)!==hash)throw Error('独立试玩程序校验失败');
+        }
+        this.onPlaytestProgress?.('核对试玩副本的存档路径…');
+        await this.assertStopped();
+        const verify=()=>verifyRuntimeSavePath(file,this.testRoot,bound.alias,bound.saves);
+        await (timing?timing.measure('savePathProbe',verify):verify());
+      }});
+      if(playback){
+        const history=path.join(save.saves,playtestCampaignName(mode),initialLevel+'.history');
+        await atomicWrite(history,playback.history);
       }
-      this.onPlaytestProgress?.('核对试玩副本的存档路径…');
-      await this.assertStopped();
-      const verify=()=>verifyRuntimeSavePath(file,this.testRoot,bound.alias,bound.saves);
-      await (timing?timing.measure('savePathProbe',verify):verify());
-    }});
+      return save;
+    };
     const cleanup=async()=>{
       if(!temporary)return;
       await this.assertStopped();
@@ -624,12 +637,17 @@ export class EditorService {
       });
     }).catch(()=>{});
     child.unref();
+    if(playback){
+      try{await attachNativePlaybackControls(child,file,playback.steps,playback.labels);}
+      catch(error){if(!await requestExit()&&child.exitCode===null)child.kill();throw error;}
+      return '已启动游戏内解法。可长按 Z／X 或手柄方向键步进，拖动进度条跳转，Esc 退出。';
+    }
     if(temporary)return '已启动临时试玩。退出游戏后清理本次进度。';
     return mode==='single'||mode==='library'?'已启动独立试玩，从关卡初始状态开始。':mode==='fresh'?'已在独立存档中从头试玩整个工程。':'已启动独立试玩。';
   }
 
   async runLaunch(w:WorldProject,r:RunRequest,choice?:PlaytestChoice,entryLevel?:string,
-    record?:StartSolutionRecording){
+    record?:StartSolutionRecording,playback?:NativePlayback){
     const timing=new PlaytestTiming(entryLevel?'library':r?.mode),fresh=freshWorldRun(r);
     if(!this.isolationReady)throw Error(isolationUnavailable);
     if(record&&(r.mode!=='single'||entryLevel||!choice?.temporary||!solutionRecordingSupported(await fs.readFile(path.join(this.gamePath,'sinking_star.exe')))))
@@ -643,7 +661,14 @@ export class EditorService {
     },choice?.temporary!==true);
     const initial=entryLevel??(r.mode==='single'?scoped.levels[0].id:undefined);
     const campaign=entryLevel?'library':r.mode==='single'?'single':fresh?'fresh':'resume';
-    return this.startPlaytest(initial?['ed',scoped.id,initial].join('_'):'overworld',campaign,timing,choice?.temporary===true,record);
+    return this.startPlaytest(initial?['ed',scoped.id,initial].join('_'):'overworld',campaign,timing,choice?.temporary===true,record,playback);
+  }
+
+  async runSolutionPlayback(project:EditorProject,history:Buffer,labels?:NativeReplayLabels){
+    if(!nativePlaybackSupported(await fs.readFile(path.join(this.gamePath,'sinking_star.exe'))))
+      throw Error('此游戏版本暂不支持游戏内解法回放。');
+    const steps=nativePlaybackSteps(history),world=singleWorld(project);
+    return this.runLaunch(world,{mode:'single',levelIds:[project.name]},{temporary:true},undefined,undefined,{history,steps,labels});
   }
   async nativeRunLaunch(p:NativeWorldProject,r:RunRequest,choice?:PlaytestChoice){
     const timing=new PlaytestTiming('native-'+r?.mode);

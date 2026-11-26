@@ -59,6 +59,7 @@ export interface HomeApi {
   libraryPlay(key:string):Promise<string>;
   temporaryPlay(source:HomePlaySource):Promise<string>;
   recordSolution(source:HomeShareSource):Promise<string>;
+  launchSolution(source:HomeShareSource):Promise<string>;
   watchSolution(source:HomeSolutionSource):Promise<import('./solution').SolutionView>;
   onLibraryPlayProgress(listener:(message:string,progress?:PreparationProgress)=>void):()=>void;
   libraryAddFile():Promise<DownloadedLevel|null>;

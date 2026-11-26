@@ -56,6 +56,24 @@ test('an expired community page is available offline but cannot survive deletion
   assert.deepEqual(await fs.readdir(folder),[]);
 });
 
+test('a community edit refreshes the catalog without discarding the visible copy',async t=>{
+  const folder=await fixture(t),cache=new CommunityCache(folder,policy);
+  const previous=bytes('before edit'),latest=bytes('after edit');
+  await cache.get('catalog',async()=>previous,options);
+  cache.expire();
+  assert.deepEqual(await cache.peek('catalog'),previous);
+  assert.deepEqual(await new CommunityCache(folder,policy).peek('catalog'),previous);
+  assert.deepEqual(await cache.get('catalog',async()=>{throw offline;},options),{bytes:previous,stale:true});
+
+  let release!:(data:Buffer)=>void;
+  const held=new Promise<Buffer>(resolve=>{release=resolve;});
+  const refreshing=cache.get('catalog',()=>held,options);
+  assert.deepEqual(await cache.peek('catalog'),previous);
+  release(latest);
+  assert.deepEqual(await refreshing,{bytes:latest,stale:false,checked:true});
+  assert.deepEqual(await cache.get('catalog',async()=>assert.fail('fresh catalog should be reused'),options),{bytes:latest,stale:false});
+});
+
 test('a late response cannot restore an invalidated community page and the disk budget is enforced',async t=>{
   const folder=await fixture(t),cache=new CommunityCache(folder,{...policy,diskBytes:16,entries:2});
   let release!:()=>void;

@@ -54,6 +54,6 @@ export function compatiblePreview(project:EditorProject,apply:(candidate:EditorP
 }
 
 export function copyReplayBase(file:EntityFile):EntityFile {
- return {...file,records:[...file.records],missingEntryTargets:file.missingEntryTargets&&new Map(file.missingEntryTargets),
+ return {...file,types:[...file.types],records:[...file.records],missingEntryTargets:file.missingEntryTargets&&new Map(file.missingEntryTargets),
   prismPresets:file.prismPresets&&new Map(file.prismPresets),analysisWarnings:file.analysisWarnings&&[...file.analysisWarnings]};
 }

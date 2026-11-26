@@ -10,6 +10,7 @@ import type {CommunitySignIn,HomePlaySource,HomeShareSource,HomeSolutionSource,L
 import type {EditorProject,RunRequest,WorldProject} from '../shared';
 import {attachSolution,solutionFor} from '../core/solution';
 import {SolutionLibrary} from './solution-library';
+import {nativeReplayLabels} from './native-solution-controls';
 import {PublicationSources,publicationIdentity} from './publication-sources';
 import {atomicWrite,type EditorService} from './service';
 import {directoriesOverlap} from './game-installation';
@@ -141,8 +142,9 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       return {data:JSON.parse(recovered.bytes!.toString()),stale:recovered.stale,checked:recovered.checked};
     }
   }
-  async function invalidateWork(id:string){
-    await Promise.all([catalogs.invalidate(),details.invalidate('/api/works/'+id)]);
+  async function invalidateWork(id:string,removed=false){
+    if(!removed)catalogs.expire();
+    await Promise.all([removed?catalogs.invalidate():undefined,details.invalidate('/api/works/'+id)]);
   }
   async function fetchCommunityShare(id:string,level?:string,signal?:AbortSignal){
     const route='/api/works/'+id+'/download'+(level?'?level='+encodeURIComponent(level):'');
@@ -357,7 +359,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(route==='/api/account/logout'&&method==='POST')return author.logout();
     if(!route.startsWith('/api/works')||method&&method!=='GET'&&!/^\/api\/works\/[a-f0-9]{32}(?:\/report)?$/.test(route))throw Error('请使用专用社区操作入口');
     const reply=await request(route,method,json===undefined?undefined:JSON.stringify(json));
-    if(method==='PATCH'||method==='DELETE')await invalidateWork(route.split('/')[3]);
+    if(method==='PATCH'||method==='DELETE')await invalidateWork(route.split('/')[3],method==='DELETE');
     return JSON.parse(reply.bytes.toString());
   });
   handle('image',async(_host,route:string,version?:string,refresh=false)=>{
@@ -540,6 +542,21 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(solution.steps.some(step=>step.actor!==undefined&&!known.has(step.actor)||step.changes.some(change=>!known.has(change.id))))
       throw Error('关卡物件已变化，无法应用这份解法。');
     return {level,solution};
+  });
+  handle('launchSolution',async(host,source:HomeShareSource)=>{
+    if(!source||!['project','library'].includes(source.kind))throw Error('解法来源无效。');
+    const scene=await solutionScene(source);
+    const history=await solutions.nativeHistory(solutionKey(source,scene),scene);
+    if(!history)throw Error('这份解法只有编辑器预览数据。重新录制后即可在游戏里观看。');
+    if(!await backgroundGame())throw Error('请先连接 Steam 原游戏再试玩');
+    return launchHomePlay(host,async engine=>{
+      const project=await engine.adaptProject(scene);
+      if(project.sourceHash!==scene.sourceHash)throw Error('录制所用游戏数据已变化，请重新录制解法。');
+      return engine.runSolutionPlayback(project,history,{
+        step:windows.text(nativeReplayLabels.step),
+        instructions:windows.text(nativeReplayLabels.instructions),
+      });
+    });
   });
   handle('temporaryPlay',async(host,source:HomePlaySource)=>{
     if(!source||!['project','community'].includes(source.kind))throw Error('试玩来源无效');

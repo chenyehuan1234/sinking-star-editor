@@ -4,7 +4,7 @@ A fan-made 3D level editor for the Windows version of Order of the Sinking Star.
 
 [Bilingual README / 中英双语说明](README.md) · **English**
 
-**Current version v0.13.1** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes](docs/RELEASE-NOTES.md#v0131--单关解法录制与社区快速更新) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**Current version v0.13.2** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes](docs/RELEASE-NOTES.md#v0132--多物件性能与游戏内解法回放) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## Download and first launch
 
