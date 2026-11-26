@@ -1,5 +1,6 @@
 import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useMemo,useRef,useState}from'react';import{commandDefinitions,helpBindingConflicts,defaultBindings,defaultMouse,viewPanDirection,commandScopes,bindingsOverlap,keyChord,prettyChord,validateBindings,validateMouse,migrateNumpadNudge,type Bindings,type CommandId,type MousePreferences,type CommandScope}from'../input-config';
+import type {QuickTurnStep} from '../editor-math';
 export{commandDefinitions,prettyChord};export type{CommandId};
 const read=<T,>(key:string,fallback:T):T=>{try{return JSON.parse(localStorage.getItem('sstar07:'+key)??'null')??fallback;}catch{return fallback;}};
 export function preference<T>(key:string,fallback:T){return read(key,fallback);}
@@ -17,7 +18,7 @@ export function getBindings(){
  }catch{return bindingCache=defaultBindings();}
 }
 export function getMouse(){if(mouseCache)return mouseCache;try{return mouseCache=validateMouse(read('mouse',defaultMouse()));}catch{return mouseCache=defaultMouse();}}
-window.addEventListener('storage',e=>{if(e.key==='sstar07:bindings'||e.key==='sstar07:mouse'||e.key===null){bindingCache=undefined;mouseCache=undefined;window.dispatchEvent(new Event('sstar07:preferences'));}});
+window.addEventListener('storage',e=>{if(e.key==='sstar07:bindings'||e.key==='sstar07:mouse'||e.key==='sstar07:quickTurnStep'||e.key===null){bindingCache=undefined;mouseCache=undefined;window.dispatchEvent(new Event('sstar07:preferences'));}});
 let listening=false;const handlers=new Set<{priority:number;scope?:()=>CommandScope;run:(id:CommandId,e:KeyboardEvent)=>boolean}>();
 function ensureListener(){
  if(listening)return;
@@ -45,7 +46,7 @@ function ensureListener(){
  });
 }
 export function useCommands(run:(id:CommandId,e:KeyboardEvent)=>boolean,priority=0,scope?:()=>CommandScope){const scopeRef=useRef(scope);scopeRef.current=scope;const ref=useRef(run);ref.current=run;useEffect(()=>{ensureListener();const h={priority,...(scope?{scope:()=>scopeRef.current!()} :{}),run:(id:CommandId,e:KeyboardEvent)=>ref.current(id,e)};handlers.add(h);return()=>{handlers.delete(h);};},[priority]);}
-export function useInputPreferences(){const[revision,redraw]=useState(0);useEffect(()=>{const change=()=>redraw(n=>n+1);window.addEventListener('sstar07:preferences',change);return()=>window.removeEventListener('sstar07:preferences',change);},[]);return useMemo(()=>({bindings:getBindings(),mouse:getMouse()}),[revision]);}
+export function useInputPreferences(){const[revision,redraw]=useState(0);useEffect(()=>{const change=()=>redraw(n=>n+1);window.addEventListener('sstar07:preferences',change);return()=>window.removeEventListener('sstar07:preferences',change);},[]);return useMemo(()=>({bindings:getBindings(),mouse:getMouse(),quickTurnStep:(preference<QuickTurnStep>('quickTurnStep',90)===45?45:90) as QuickTurnStep}),[revision]);}
 export const shortcut=(id:CommandId)=>getBindings()[id].map(prettyChord).join(' / ')||'未设置';
 export const SettingsPanel=React.memo(function SettingsPanel(){
  useEditorLanguage();const{bindings,mouse}=useInputPreferences(),[query,setQuery]=useState(''),[tab,setTab]=useState('keys'),[record,setRecord]=useState<{id:CommandId;slot:number}|null>(null),[error,setError]=useState(''),[pending,setPending]=useState<{id:CommandId;slot:number;key:string;conflict:CommandId}|null>(null);

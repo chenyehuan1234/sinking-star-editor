@@ -236,7 +236,7 @@ if(lock)app.whenReady().then(async()=>{
     return result;
   });
   handle('regionCapture',(p,selection)=>service.regionCapture(p,selection));handle('regionPreview',b=>service.regionPreview(b));
-  handle('regionBeamTurn',(bundle,yaw,reverse)=>service.regionBeamTurn(bundle,yaw,reverse));
+  handle('regionObjectTurn',(bundle,yaw,reverse,step)=>service.regionObjectTurn(bundle,yaw,reverse,step));
   handle('assemblyList',()=>store.assemblies());handle('assemblySave',async b=>{await service.regionPreview(b);return store.saveAssembly(b);},true);handle('assemblyRemove',id=>store.removeAssembly(id),true);
   handle('assemblyImport',async()=>{const r=await dialog.showOpenDialog(parent(),{filters:[{name:projectWindows.text('原生组合'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>20_000_000)throw Error('组合文件超过20MB');const b=JSON.parse(await fs.readFile(r.filePaths[0],'utf8'));validateBundle(b);await service.regionPreview(b);return store.saveAssembly(b);},true);
   handle('assemblyExport',async b=>{validateBundle(b);const r=await dialog.showSaveDialog(parent(),{defaultPath:b.name+'.sstar-assembly.json',filters:[{name:projectWindows.text('原生组合'),extensions:['json']}]});if(!r.canceled&&r.filePath)await atomicWrite(r.filePath,JSON.stringify(b,null,2));},true);

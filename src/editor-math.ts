@@ -14,6 +14,13 @@ export function rectangleCells(a:Vec3,b:Vec3,spacing:[number,number]=[1,1],limit
 export function nativeQuaternion(yaw:number,rotation:readonly number[]=[0,0,0,1]):[number,number,number,number]{const a=yaw*Math.PI/360,s=Math.sin(a),c=Math.cos(a),[x,y,z,w]=rotation;return[c*x-s*y,s*x+c*y,c*z+s*w,c*w-s*z];}
 
 type RotationObject=Pick<EntityView,'id'|'type'|'position'|'rotation'>;
+export type QuickTurnStep=45|90;
+export const normalizeYaw=(yaw:number)=>((yaw%360)+360)%360;
+export function quickTurn(entities:RotationObject[],direction:1|-1,step:QuickTurnStep,snap=true,pivot?:Vec3):EditOp[]{
+  if(step===90)return quarterTurn(entities,direction,snap,pivot);
+  if(entities.some(e=>['Wall_Set','Ocean_Map'].includes(e.type)))throw Error('原生地形和水格保持轴对齐，不能直接旋转');
+  return entities.map(e=>({kind:'transform',id:e.id,rotation:nativeQuaternion(direction*step,e.rotation)}));
+}
 export function rotationCenter(entities:RotationObject[],snap=true):Vec3{
   const positions=entities.map(e=>e.position!),center=([0,1,2]as const).map(a=>(Math.min(...positions.map(p=>p[a]))+Math.max(...positions.map(p=>p[a])))/2)as Vec3;
   return snap&&entities.length>1?center.map(v=>Math.round(v))as Vec3:center;

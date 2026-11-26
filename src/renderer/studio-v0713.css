@@ -4,7 +4,7 @@
 :root[data-theme="dark"]{color-scheme:dark}
 .s-align-menu{position:relative}.s-align-menu summary{cursor:pointer;padding:4px 8px}.s-align-menu>div{position:absolute;z-index:50;top:100%;left:0;min-width:210px;display:grid;gap:6px;padding:10px;background:var(--tone-242d35,#242d35);border:1px solid var(--tone-43535c,#43535c);box-shadow:0 8px 24px #0004}.s-align-menu input{width:70px!important}.s-axis-nav{display:flex;gap:2px}.s-axis-nav button{min-width:28px;padding:2px 4px!important}.s-more-toggle{display:none}
 :root[data-simple="true"] .s-more-toggle{display:block}
-:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-viewport-toolbar>.s-tool-group:nth-of-type(2),:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-viewport-toolbar>.s-tool-group:nth-of-type(3),:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-viewport-toolbar>.s-tool-group:last-child,:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-camera-adopt{display:none}
+:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-viewport-toolbar>.s-tool-group:not(.s-primary-tools):nth-of-type(2),:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-viewport-toolbar>.s-tool-group:not(.s-primary-tools):nth-of-type(3),:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-viewport-toolbar>.s-tool-group:not(.s-primary-tools):last-child,:root[data-simple="true"] .s-viewport:not(.s-more-tools) .s-camera-adopt{display:none}
 :root[data-simple="true"] .s-placement-modes,:root[data-simple="true"] .s-offset07{display:none}
 :root[data-simple="true"] .s-brand small{display:none}
 

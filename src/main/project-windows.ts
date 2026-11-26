@@ -43,10 +43,10 @@ export class ProjectWindows {
   constructor(private html:string,private preload:string,private directory:()=>string,private onClose:(tab:ProjectTab)=>void,
     private language:EditorLanguage=defaultEditorLanguage,private saveLanguage:(value:EditorLanguage)=>Promise<void>=async()=>{}){
     ipcMain.handle('editor-language:get',event=>{this.sender(event);return this.language;});
-    ipcMain.handle('ai-prompts:copy',(event,id:AiPromptId,kind:AiPromptContent,count:unknown=1)=>{
+    ipcMain.handle('ai-prompts:copy',(event,id:AiPromptId,kind:AiPromptContent,count:unknown=1,diagonal:unknown=false)=>{
       this.sender(event);
-      if(!aiPromptIds.includes(id)||(kind!=='prompt'&&kind!=='example')||!validAiPromptCount(count))throw Error('Invalid AI prompt');
-      return clipboard.writeText(aiPromptMaterial(this.language,id,kind,count));
+      if(!aiPromptIds.includes(id)||(kind!=='prompt'&&kind!=='example')||!validAiPromptCount(count)||typeof diagonal!=='boolean')throw Error('Invalid AI prompt');
+      return clipboard.writeText(aiPromptMaterial(this.language,id,kind,count,diagonal));
     });
     ipcMain.handle('editor-language:set',(event,value:unknown)=>{
       this.homeOwner(event);

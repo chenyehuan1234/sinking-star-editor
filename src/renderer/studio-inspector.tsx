@@ -138,9 +138,9 @@ export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,
    disabled={kind=>kind!=='position'&&entities.some(e=>['Wall_Set','Ocean_Map'].includes(e.type))}
    point={<PointPickButton label={uiText("物件位置")} value={entity.position??[0,0,0]} integer={!['Inanimate','Decal'].includes(entity.type)} disabled={entities.length!==1||busy} reason={entities.length!==1?'请选择单个物件取点':''} onCommit={position=>onApply([{kind:'transform',id:entity.id,position}])}/>}
    direction={entities.every(e=>e.type==='Gate')?<GateDirectionControl catalog={catalog} entities={entities} onApply={onApply} disabled={busy}/>
-    :beam?<div className="s-field"><span>{uiText("发射方向")}</span><div className="s-direction-row s-beam-directions" role="group" aria-label={uiText("发射方向")}>{beamDirections.map(({label},index)=><button type="button" key={label} disabled={busy}
+    :beam?<div className="s-field"><span>{uiText("发射方向")}</span><div className="s-direction-row s-beam-directions" role="group" aria-label={uiText("发射方向")}>{beamDirections.map(({label,mount,yaw})=><button type="button" key={label} disabled={busy}
       aria-pressed={entities.every(e=>beamDirection(beamEntityMount(e),e.yaw).label===label)}
-      onClick={()=>onApply(entities.flatMap(e=>beamDirectionEdits(e,index===4?'up':index===5?'down':'horizontal',index<4?index*90:e.yaw)))}>{label}</button>)}</div></div>
+      onClick={()=>onApply(entities.flatMap(e=>beamDirectionEdits(e,mount,yaw??e.yaw)))}>{label}</button>)}</div></div>
     :<InspectorDirections active={angle=>entities.every(e=>Math.abs((((e.yaw-angle)%360)+540)%360-180)<.1)} disabled={entities.some(e=>['Wall_Set','Ocean_Map'].includes(e.type))} onChange={yaw=>onApply(entities.map(e=>({kind:'transform',id:e.id,yaw})))}/>}/>
   {beam&&<label className="s-field">{uiText("光束颜色")}<select value={beamColor} disabled={busy}
     onChange={event=>{const color=Number(event.target.value);if(isBeamColor(color))onApply(entities.map(e=>({kind:'properties',id:e.id,values:beamColorValues(color)})));}}>

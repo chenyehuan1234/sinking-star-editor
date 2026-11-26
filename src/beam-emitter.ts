@@ -1,6 +1,6 @@
 import type {NativeValue, ObjectCatalog, ObjectPreset} from './catalog-types';
 import type {EditOp, EntityView, Vec3} from './shared';
-import {nativeQuaternion} from './editor-math';
+import {nativeQuaternion,normalizeYaw,type QuickTurnStep} from './editor-math';
 
 export const beamColors = {
   0: {label:'红色 · 开门', display:0xff3434, tint:[.1,0,0]},
@@ -17,11 +17,12 @@ export type BeamColor=keyof typeof beamColors;
 export type BeamMount='horizontal'|'up'|'down';
 export const beamCardColors=[0,1,2,3,4,5,7,8,9] as const;
 const beamMeshes={horizontal:'GAME_PROM_Laser_Base_A',up:'GAME_PROM_Laser_Base_Up',down:'GAME_PROM_Laser_Base_Down'} as const;
-const axes=['+X','+Y','−X','−Y','+Z','−Z'] as const;
-export const beamDirections:readonly {label:typeof axes[number]; vector:Vec3}[]=[
-  {label:'+X',vector:[1,0,0]}, {label:'+Y',vector:[0,1,0]},
-  {label:'−X',vector:[-1,0,0]}, {label:'−Y',vector:[0,-1,0]},
-  {label:'+Z',vector:[0,0,1]}, {label:'−Z',vector:[0,0,-1]},
+export const beamDirections:readonly {label:string;mount:BeamMount;yaw?:number}[]=[
+  {label:'+X',mount:'horizontal',yaw:0},{label:'+Y',mount:'horizontal',yaw:90},
+  {label:'−X',mount:'horizontal',yaw:180},{label:'−Y',mount:'horizontal',yaw:270},
+  {label:'+X +Y',mount:'horizontal',yaw:45},{label:'−X +Y',mount:'horizontal',yaw:135},
+  {label:'−X −Y',mount:'horizontal',yaw:225},{label:'+X −Y',mount:'horizontal',yaw:315},
+  {label:'+Z',mount:'up'},{label:'−Z',mount:'down'},
 ];
 export function isBeamColor(n:number):n is BeamColor{return Object.hasOwn(beamColors,n);}
 export function beamColorValues(color:BeamColor):Record<string,NativeValue>{
@@ -34,18 +35,22 @@ export function beamMount(values:Record<string,NativeValue>):BeamMount{
 export function beamMountValues(mount:BeamMount):Record<string,NativeValue>{
   return {mesh:beamMeshes[mount],vertical_up:mount==='up',vertical_down:mount==='down'};
 }
-const angle=(yaw:number)=>(Math.round(yaw/90)*90%360+360)%360;
-export function beamDirection(mount:BeamMount,yaw:number){
-  return beamDirections[mount==='up'?4:mount==='down'?5:angle(yaw)/90];
+export function beamDirection(mount:BeamMount,yaw:number):{label:string;vector:Vec3}{
+  const option=beamDirections.find(option=>option.mount===mount&&(option.yaw===undefined||Math.abs(normalizeYaw(yaw-option.yaw+180)-180)<.1));
+  const angle=yaw*Math.PI/180;
+  const vector:Vec3=mount==='up'?[0,0,1]:mount==='down'?[0,0,-1]:
+    [Math.cos(angle),Math.sin(angle),0].map(n=>Math.abs(n)<1e-12?0:n) as Vec3;
+  return {label:option?.label??(Math.round(normalizeYaw(yaw)*10)/10)+'°',vector};
 }
 export function beamEntityMount(e:EntityView){
   return beamMount(Object.fromEntries((e.nativeProperties??[]).filter(p=>p.field.name==='vertical_up'||p.field.name==='vertical_down').map(p=>[p.field.name,p.value])));
 }
 export function beamEntityColor(e:EntityView){return Number(e.nativeProperties?.find(p=>p.field.name==='color')?.value??0);}
-export function nextBeamRotation(mount:BeamMount,yaw:number,reverse=false):{mount:BeamMount;yaw:number}{
-  if(mount==='horizontal')return {mount,yaw:angle(yaw+(reverse?-90:90))};
-  const normalized=angle(yaw),base=normalized%180===0;
-  if(((mount==='up')===base)!==reverse)return {mount,yaw:base?normalized+90:normalized-90};
+export function nextBeamRotation(mount:BeamMount,yaw:number,reverse=false,step:QuickTurnStep=90):{mount:BeamMount;yaw:number}{
+  const normalized=normalizeYaw(yaw);
+  if(mount==='horizontal'||step===45)return {mount,yaw:normalizeYaw(normalized+(reverse?-step:step))};
+  const base=Math.round(normalized/90)%2===0;
+  if(((mount==='up')===base)!==reverse)return {mount,yaw:normalizeYaw(normalized+(base?90:-90))};
   return {mount:mount==='up'?'down':'up',yaw:normalized};
 }
 export function beamDirectionEdits(e:EntityView,mount:BeamMount,yaw:number):EditOp[]{
@@ -56,12 +61,12 @@ export function beamDirectionEdits(e:EntityView,mount:BeamMount,yaw:number):Edit
 
 type BeamPresetConfig={key:string;color:BeamColor;mount:BeamMount;yaw:number};
 export function decodeBeamKey(key:string):BeamPresetConfig|undefined{
-  const match=/^beam:([a-f0-9]{24}):(\d):(horizontal|up|down):(0|90|180|270)$/.exec(key);
-  if(!match||!isBeamColor(Number(match[2])))return;
+  const match=/^beam:([a-f0-9]{24}):(\d):(horizontal|up|down):([0-9]+(?:\.[0-9]+)?)$/.exec(key);
+  if(!match||!isBeamColor(Number(match[2]))||Number(match[4])>=360)return;
   return {key:match[1],color:Number(match[2]) as BeamColor,mount:match[3] as BeamMount,yaw:Number(match[4])};
 }
 export function configureBeam(p:ObjectPreset,color:BeamColor,mount:BeamMount,yaw=0):ObjectPreset{
-  yaw=angle(yaw);
+  yaw=normalizeYaw(Math.round(yaw*10000)/10000);
   const base=decodeBeamKey(p.key)?.key??p.key;
   const mesh=beamMeshes[mount],rotation=nativeQuaternion(yaw);
   return {...p,key:`beam:${base}:${color}:${mount}:${yaw}`,label:beamColors[color].label,mesh,

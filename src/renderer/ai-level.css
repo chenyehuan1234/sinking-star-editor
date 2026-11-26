@@ -25,3 +25,7 @@
 .ai-prompt-library pre{margin:6px 0 0;padding:10px;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;background:#172027;color:#e5ebe7;font:12px/1.55 ui-monospace,monospace}
 .ai-prompt-status{font-size:13px;color:#b7d1c4}
 @media(max-width:700px){.ai-import-layout{grid-template-columns:minmax(0,1fr)}.ai-board canvas{max-height:27vh}}
+
+.ai-prompt-option{display:flex;align-items:center;gap:7px;margin:8px 0;cursor:pointer}
+
+.ai-board-layers{display:flex;gap:6px;margin:8px 0}.ai-board-layers button[aria-pressed="true"]{border-color:var(--tone-7aab9a,#7aab9a);background:var(--tone-293e3e,#293e3e)}.ai-board-legend b.ai-lower-swatch{background:#8aadaa}.ai-board-legend b.ai-hole-swatch{background:#1d2a31;border:1px solid #40525a}

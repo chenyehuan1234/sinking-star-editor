@@ -9,7 +9,7 @@ export function optimisticTransforms(level:LevelView|null,operations:EditOp[]):L
  if(!level||!operations.length)return level;
  const changes=new Map<number,Extract<EditOp,{kind:'transform'}>>();
  for(const op of operations)if(op.kind==='transform')changes.set(op.id,{...changes.get(op.id),...op});
- return{...level,entities:level.entities.map(e=>{const op=changes.get(e.id);return op?{...e,...(op.position?{position:op.position}:{}),...(op.rotation?{rotation:op.rotation}:{}),...(op.scale?{scale:op.scale}:{})}:e;})};
+ return{...level,entities:level.entities.map(e=>{const op=changes.get(e.id);return op?{...e,...(op.position?{position:op.position}:{}),...(op.rotation?{rotation:op.rotation,yaw:2*Math.atan2(op.rotation[2],op.rotation[3])*180/Math.PI}:{}),...(op.scale?{scale:op.scale}:{})}:e;})};
 }
 /** Native previews are IPC copies: retain unchanged heavy buffers to avoid rebuilding GPU terrain. */
 export function retainSceneBuffers(previous:LevelView|null,next:LevelView|null):LevelView|null{

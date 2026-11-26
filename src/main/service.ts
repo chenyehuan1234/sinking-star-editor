@@ -32,7 +32,7 @@ import {cameraExposureSource,cameraView} from '../core/camera';
 import{sourceCamera,newCameraClone,cameraEditConfig}from'../core/camera-objects';
 import {auxiliaryCameraOverride} from '../screen-camera';import type{CameraObjectRequest,Vec3}from'../shared';
 import{mechanismIssues}from'../core/mechanism-check';
-import{freshWorldRun,scopedWorld}from'../core/runs';import{captureRegion,rotateSampledBeam,validateBundle}from'../core/regions';import{projectSources}from'../core/project';import type{RegionSelection,RegionBundle,RunRequest}from'../shared';
+import{freshWorldRun,scopedWorld}from'../core/runs';import{captureRegion,rotateSampledObject,validateBundle}from'../core/regions';import{projectSources}from'../core/project';import type{RegionSelection,RegionBundle,RunRequest}from'../shared';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile,spawn } from 'node:child_process';
@@ -535,9 +535,9 @@ export class EditorService {
    });
   }
   async regionCapture(p:EditorProject,selection:RegionSelection){await this.checkProject(p);const worker=await this.previewWorker();if(worker)return worker.request<RegionBundle>('capture',{project:p,selection});return captureRegion(this.codec!,applyProject(this.pkg,p,this.codec),p,selection,projectSources(p));}
-  async regionBeamTurn(bundle:RegionBundle,yaw:number,reverse:boolean){
+  async regionObjectTurn(bundle:RegionBundle,yaw:number,reverse:boolean,step:import('../editor-math').QuickTurnStep=90){
     if(!this.codec||bundle?.sourceHash!==this.sourceHash||bundle.sourceBuild!==this.build)throw Error('组合与当前游戏版本不一致');
-    return rotateSampledBeam(this.codec,bundle,yaw,reverse);
+    return rotateSampledObject(this.codec,bundle,yaw,reverse,step);
   }
   async regionPreview(bundle:RegionBundle){validateBundle(bundle);if(bundle.sourceHash!==this.sourceHash||bundle.sourceBuild!==this.build)throw Error('组合与当前游戏版本不一致');const source=parseEntities(this.pkg.get('data-common/mirror_1.entities')),file={...source,records:[]};const p:EditorProject={format:'sinking-star-project',version:3,sourceHash:this.sourceHash,sourceBuild:this.build,template:'mirror_1',name:'region_preview',operations:[{kind:'stamp',id:900*0x100000+1,bundle:bundle.version===2?{...bundle,transfer:undefined,records:bundle.records.slice(0,200),terrain:bundle.terrain.slice(0,1024)}:bundle,position:[0,0,0],yaw:0}]};return levelView(this.pkg,'mirror_1',applyProject(this.pkg,p,this.codec,file),this.codec);}
   async runValidate(w:WorldProject,r:RunRequest){const scoped=scopedWorld(w,r);await this.checkWorld(scoped);const issues=await this.worldValidate(scoped);if(r.mode!=='world')for(const l of scoped.levels){const f=applyProject(this.pkg,l.project,this.codec);for(const e of f.records.filter(e=>e.type==='Door'))for(const field of ['target_level','switch_to_level_set']){const name=String(this.codec!.get(e,field,''));if(name&&!['intro','overworld'].includes(name)&&!scoped.levels.some(t=>[t.id,t.project.name,t.project.template,'ed_'+scoped.id+'_'+t.id].includes(name)))issues.push({severity:'error',levelId:l.id,entityId:e.id,message:l.title+'：出口依赖范围外关卡 '+name+'，请加入测试组或修改出口'});}}return issues;}

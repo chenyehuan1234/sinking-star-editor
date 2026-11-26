@@ -11,3 +11,6 @@
 .studio .s-beam-directions{flex-wrap:wrap;margin:0}
 .studio .s-beam-directions button[aria-pressed=true]{background:var(--s-accent);color:var(--s-bg);font-weight:600}
 .studio .s-integer-steps{display:flex;flex-direction:column;align-self:stretch;flex:none}.studio .s-integer-input .s-integer-steps button{flex:1 1 0;min-height:0;min-width:16px;padding:0;font-size:10px;line-height:1}
+
+.s-grid-measure{position:absolute;inset:10px auto auto 10px;z-index:2;display:flex;flex-wrap:wrap;gap:5px 10px;align-items:baseline;max-width:calc(100% - 110px);padding:6px 9px;border:1px solid var(--s-line);border-radius:5px;background:var(--s-panel);color:var(--s-text);pointer-events:none;font-variant-numeric:tabular-nums}.s-grid-measure.s-warning{color:var(--s-danger,#ef947c)}
+.studio .s-quick-turn{height:26px;min-width:35px;padding:0 5px;font-variant-numeric:tabular-nums}

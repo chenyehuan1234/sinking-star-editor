@@ -1,3 +1,29 @@
+# v0.13.3 · 双层 AI 关卡与画布工具
+
+## 中文
+
+- **双层 AI 关卡**。新版提示词和示例分别用 `grid` 和 `lowerGrid` 定义地形，可保留下沉区域和贯通的洞。导入预览可切换合成画面和下层视图。旧版 AI JSON 继续按原规则导入。
+- **地面和墙壁涂色**。可分别设置上层地面、下层地面和墙壁的默认色，也能给指定位置单独涂色。导入预览与原生关卡使用同一份配色。
+- **AI 机关扩展**。栅栏设置在格边，占用公共边时会检查重复。普通镜、魔法镜和可镜像镜支持额外旋转 45°，并可选原版已有的反射方式。提示词库新增 45° 斜向光束选项。
+- **画布操作**。拖放地面或墙壁时显示长、宽、厚度和影响格数。量尺可测两个格点的直线距离及 XYZ 差值。量尺和 45°／90° 快转在简洁工具栏常驻。发射器属性提供四个斜向发射方向，45° 多选快转让物件各自原地旋转。
+- **C 原地复制**。保留坐标、朝向、机关频道和相关参数，副本使用新 ID，可一步撤销。Ctrl+D 仍会偏移一格。
+
+## English
+
+- **Two-layer AI levels.** The new prompts and examples use `grid` and `lowerGrid` to define terrain, including sunken areas and open holes. Switch between a combined preview and a lower-layer view. Older AI JSON imports retain their original terrain rules.
+- **Floor and wall colors.** Set default colors for upper floors, lower floors, and walls, with overrides for individual cells. The import preview and native level use the same color settings.
+- **More AI mechanisms.** Fences occupy cell edges, with checks for duplicate shared edges. Plain, magic, and mirrorable mirrors support an extra 45° turn and their native reflection modes. The prompt library also has an option for 45° diagonal beams.
+- **Canvas tools.** Dragging floors or walls shows the dimensions and affected cell count. The ruler displays the distance and XYZ offsets between cells. The ruler and 45°/90° step switch remain visible in compact mode. Beam emitters offer four diagonal directions. In 45° mode, selected objects rotate around their own centers.
+- **Duplicate in place with C.** Copies keep their coordinates, orientation, channels, and other settings, get new IDs, and can be undone in one step. Ctrl+D still offsets copies by one cell.
+
+## Windows 下载与校验 / Downloads and verification
+
+Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值均随本版提供。开发期间已完成针对性的界面、AI 导入和原生记录验证。本次发布校验打包产物。
+
+Includes the Windows x64 installer, portable ZIP, and SHA-256 checksums. Targeted UI, AI import, and native record checks were completed during development. This release run verifies the packaged artifacts.
+
+---
+
 # v0.13.2 · 多物件性能与游戏内解法回放
 
 ## 中文

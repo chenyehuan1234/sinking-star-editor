@@ -29,7 +29,20 @@ export function relationsFor(level:LevelView,selection:number[],scope:RelationSc
  return{channels,references:graph.references.filter(r=>chosen.has(r.source.id)||chosen.has(r.targetId))};
 }
 
-export function terrainTouchesLocked(level:LevelView|null,display:SceneDisplay,positions:{x:number;y:number;z:number}[]){if(display.categories.terrain.locked)return positions.length>0;const ids=new Set(level?.entities.filter(e=>objectLocked(e,display)).map(e=>e.id));if(!ids.size)return false;const locked=new Set(level?.terrain?.filter(c=>c.id!==undefined&&ids.has(c.id)).map(c=>`${c.x},${c.y},${c.z-1}`));return positions.some(c=>locked.has(`${c.x},${c.y},${c.z}`));}
+const terrainLocks=new WeakMap<LevelView,WeakMap<SceneDisplay,Set<string>>>();
+export function terrainTouchesLocked(level:LevelView|null,display:SceneDisplay,positions:{x:number;y:number;z:number}[]){
+ if(display.categories.terrain.locked)return positions.length>0;
+ if(!level?.terrain?.length||!positions.length)return false;
+ let displays=terrainLocks.get(level);
+ if(!displays){displays=new WeakMap();terrainLocks.set(level,displays);}
+ let locked=displays.get(display);
+ if(!locked){
+  const ids=new Set(level.entities.filter(e=>objectLocked(e,display)).map(e=>e.id));
+  locked=new Set(ids.size?level.terrain.filter(c=>c.id!==undefined&&ids.has(c.id)).map(c=>[c.x,c.y,c.z-1].join(',')):[]);
+  displays.set(display,locked);
+ }
+ return locked.size>0&&positions.some(c=>locked.has([c.x,c.y,c.z].join(',')));
+}
 
 /** Appearance is shared across scene tabs; object locks and height filters stay scene-local. */
 export function restoreSceneDisplay(saved:SceneDisplay,visible:boolean|SceneryVisibility):SceneDisplay {const categories={...defaultDisplay().categories,...saved.categories};if(typeof visible==='boolean')return {...saved,categories:{...categories,background:{...categories.background,visible}}};return {...saved,categories:{...categories,...Object.fromEntries(sceneryCategories.map(k=>[k,{...categories[k],visible:visible[k]??defaultSceneryVisibility()[k]??false}]))}};}

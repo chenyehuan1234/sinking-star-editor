@@ -1,9 +1,10 @@
-import {aiBeamColors,aiHeroPresets,aiPlacementOrder,type AiLevel,type AiLevelIssue,type AiLevelObject} from '../ai-level';
+import {aiBeamColors,aiHeroPresets,aiLevelVersion,aiPlacementOrder,aiTerrainColorKey,isAiMirror,type AiLevel,type AiLevelIssue,type AiMirrorReflection,type AiMirrorType} from '../ai-level';
 import {configureBeam} from '../beam-emitter';
 import type {NativeValue,ObjectCatalog,ObjectPreset} from '../catalog-types';
 import {nativeQuaternion} from '../editor-math';
 import {configureColorSwitch,switchSource} from '../mechanism-color';
 import {colorGate} from '../mechanism-placement';
+import {floorFace,terrainPlacementFaces,type TerrainFacePaint} from '../terrain-paint';
 import type {EditorProject,PrefabOp,TerrainOp,Vec3} from '../shared';
 import {blankHeroId,createBlank} from './blank';
 import {parseEntities} from './entities';
@@ -11,9 +12,15 @@ import type {GamePackage} from './package';
 import type {PropertyCodec} from './properties';
 
 const facingYaw={E:0,N:90,W:180,S:270};
-// The default flat mirror exposes its south and west sides. Keep native
-// right-angle steps so its reflecting edges remain aligned to grid moves.
+const beamFacingYaw={...facingYaw,NE:45,NW:135,SW:225,SE:315};
+// The unrotated mirror exposes its south and west sides. The optional extra turn
+// is relative to that native pose, not to the beam emitter's +X yaw.
 const mirrorYaw={S:0,E:90,N:180,W:270};
+const mirrorMeshes:Record<AiMirrorType,Partial<Record<AiMirrorReflection,string>>>={
+  mirror:{horizontal:'GAME_MIRR_Mirror_Plain_A',up:'GAME_MIRR_Mirror_Angled_Plain_A',down:'GAME_MIRR_Mirror_Angled_Plain_B'},
+  magic_mirror:{horizontal:'GAME_MIRR_Mirror_Magic_A',up:'GAME_MIRR_Mirror_Angled_Magic_A',down:'GAME_MIRR_Mirror_Angled_Magic_B'},
+  mirrorable_mirror:{horizontal:'GAME_MIRR_Mirror_Mirrorable_A',up:'GAME_MIRR_Mirror_Angled_Mirrorable_A'},
+};
 const wallColor='#bfc6c9', floorColor='#dedfda';
 
 export class AiLevelConversionError extends Error {
@@ -23,16 +30,56 @@ export class AiLevelConversionError extends Error {
 /** The caller validates the interchange document before translating it to regular edit operations. */
 export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg:GamePackage,codec:PropertyCodec):EditorProject {
   const height=level.grid.length, width=level.grid[0].length;
-  const project=createBlank(catalog.sourceHash,catalog.build,width+2,height+2);
+  const layered=level.version===aiLevelVersion;
+  const project=createBlank(catalog.sourceHash,catalog.build,layered?4:width+2,layered?4:height+2);
   Object.assign(project,{version:3,name,title:level.name});
-  const nativePosition=([col,row]:[number,number]):Vec3=>[col+1,height-row,0];
-  const walls:TerrainOp['cells']=[];
-  for(let y=0;y<height+2;y++) for(let x=0;x<width+2;x++) {
-    const border=x===0||x===width+1||y===0||y===height+1;
-    if(border||level.grid[height-y][x-1]==='#') walls.push({x,y,z:0,solid:true});
+  const nativePosition=([col,row]:[number,number],z=0):Vec3=>[col+1,height-row,z];
+  project.operations.push({kind:'delete',id:blankHeroId});
+  const terrainColors=level.terrainColors;
+  const faces:TerrainFacePaint[]=[];
+  if(layered){
+    // Remove the small blank template floor before adding the authored cells.
+    const cells:TerrainOp['cells']=Array.from({length:16},(_,i)=>({x:i%4,y:Math.floor(i/4),z:-1,solid:false}));
+    project.operations.push({kind:'terrain',id:0,cells});
+    const terrain:Vec3[]=[];
+    const colors=new Map(terrainColors?.cells?.map(({surface,at:[x,y],color})=>[aiTerrainColorKey(surface,x,y),color]));
+    for(let row=0;row<height;row++) for(let col=0;col<width;col++){
+      const upper=level.grid[row][col];
+      if(level.lowerGrid![row][col]==='.'){
+        const cell=nativePosition([col,row],-2);
+        terrain.push(cell);
+        const color=colors.get(aiTerrainColorKey('lowerFloor',col,row))??terrainColors?.lowerFloor;
+        if(color)faces.push({cell,face:floorFace,color});
+      }
+      if(upper!=='~'){
+        const cell=nativePosition([col,row],-1);
+        terrain.push(cell);
+        const color=colors.get(aiTerrainColorKey('floor',col,row));
+        if(color)faces.push({cell,face:floorFace,color});
+      }
+      if(upper==='#'){
+        const cell=nativePosition([col,row],0);
+        terrain.push(cell);
+        const override=colors.get(aiTerrainColorKey('wall',col,row));
+        const color=override??terrainColors?.wall;
+        if(color)faces.push({cell,face:floorFace,color});
+        if(override)faces.push(...terrainPlacementFaces([cell],'wall',override));
+      }
+    }
+    project.operations.push({kind:'stamp',id:0,position:[0,0,0],yaw:0,bundle:{
+      format:'sstar-region',version:2,sourceHash:project.sourceHash,sourceBuild:project.sourceBuild,
+      name:level.name,sources:['3d_intro_heroes'],records:[],terrain,warnings:[],
+    }});
+  }else{
+    const walls:TerrainOp['cells']=[];
+    for(let y=0;y<height+2;y++) for(let x=0;x<width+2;x++){
+      const border=x===0||x===width+1||y===0||y===height+1;
+      if(border||level.grid[height-y][x-1]==='#')walls.push({x,y,z:0,solid:true});
+    }
+    project.operations.push({kind:'terrain',id:0,cells:walls});
   }
-  project.operations.push({kind:'delete',id:blankHeroId},{kind:'terrain',id:0,cells:walls},
-    {kind:'terrainPaint',id:0,defaults:{floor:floorColor,wall:wallColor}});
+  project.operations.push({kind:'terrainPaint',id:0,defaults:{floor:terrainColors?.floor??floorColor,wall:terrainColors?.wall??wallColor}});
+  for(let i=0;i<faces.length;i+=4096)project.operations.push({kind:'terrainPaint',id:0,faces:faces.slice(i,i+4096)});
 
   // The single-screen camera and the game's logical power room are separate.
   const settingsTemplate='mirror_1';
@@ -55,8 +102,7 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   };
   const simplePresets={
     rock:['Rock','GAME_PROM_Boulder_A'], crystal:['Rock','GAME_SOKO_Crystal_A'],
-    gem:['Gem',''], gem_slot:['Gem_Slot',''], mirror:['Mirror','GAME_MIRR_Mirror_Plain_A'],
-    magic_mirror:['Mirror','GAME_MIRR_Mirror_Magic_A'], goblin:['Monster','soko1_goblin'], dragon:['Monster','soko1_dragon'],
+    gem:['Gem',''], gem_slot:['Gem_Slot',''], goblin:['Monster','soko1_goblin'], dragon:['Monster','soko1_dragon'],
   } as const;
 
   const order=aiPlacementOrder(level.objects);
@@ -64,7 +110,7 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   const groupMembers=new Map<string,number[]>();
   let heroOrder=0;
   for(const [i,object] of order.entries()) {
-    const id=900*0x100000+1+i, position=nativePosition(object.at);
+    const id=900*0x100000+1+i, position=nativePosition(object.at,object.z);
     const missing=()=>new AiLevelConversionError({path:`$.objects[${indices.get(object)}]`,message:'当前游戏安装缺少原生预设 {0}。',values:[object.type==='hero'?object.role:object.type]});
     let preset:ObjectPreset|undefined, yaw:number|undefined, values:Record<string,NativeValue>|undefined;
     if(object.type==='exit') {
@@ -96,18 +142,29 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
     } else if(object.type==='beam') {
       const source=pick('horizontal-beam',p=>p.type==='Promesst_Light'&&p.mesh==='GAME_PROM_Laser_Base_A'&&
         !p.signature.vertical_up&&!p.signature.vertical_down&&!p.signature.reflected_vertically);
-      yaw=facingYaw[object.facing];
+      yaw=beamFacingYaw[object.facing];
       if(source)preset=configureBeam(source,aiBeamColors[object.color],'horizontal',yaw);
       values=preset?.placementValues;
+    } else if(object.type==='fence') {
+      // The native mesh is already offset half a cell along its local +X.
+      preset=pick('fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Straight_A'&&!p.signature.is_floor);
+      yaw=facingYaw[object.edge];
+      values={blocking:true,is_floor:false};
+    } else if(isAiMirror(object)) {
+      const mode=object.reflection??'horizontal',mesh=mirrorMeshes[object.type][mode];
+      preset=pick(object.type+':'+mode,p=>p.type==='Mirror'&&p.mesh===mesh&&
+        Boolean(p.signature.is_magic)===(object.type!=='mirror')&&Boolean(p.signature.mirrorable)===(object.type==='mirrorable_mirror')&&
+        Boolean(p.signature.is_vertical)===(mode!=='horizontal')&&Boolean(p.signature.is_vertical_downward)===(mode==='down'));
+      yaw=(mirrorYaw[object.facing]+(object.rotate45?45:0))%360;
     } else if(object.type in simplePresets) {
       const [type,mesh]=simplePresets[object.type as keyof typeof simplePresets];
       preset=pick(object.type,p=>{
         if(p.type!==type||mesh&&p.mesh!==mesh)return false;
         if(object.type==='rock'||object.type==='crystal')return Number(p.signature.properties)===Number(object.type==='crystal')&&!Number(p.signature.speed_mod);
         if(object.type==='goblin'||object.type==='dragon')return Number(p.signature.constant_flags)===(object.type==='goblin'?1:2);
-        return type!=='Mirror'||!p.signature.is_vertical&&Boolean(p.signature.is_magic)===(object.type==='magic_mirror')&&!p.signature.mirrorable;
+        return true;
       });
-      if('facing' in object)yaw=type==='Mirror'?mirrorYaw[object.facing]:facingYaw[object.facing];
+      if(object.type==='goblin'||object.type==='dragon')yaw=facingYaw[object.facing];
     }
     if(!preset||!pkg.entries.some(e=>e.name===`data-common/${preset.template}.level_manifest`))throw missing();
     const op:PrefabOp={kind:'prefab',id,position,template:preset.template,sourceId:preset.sourceId,values};

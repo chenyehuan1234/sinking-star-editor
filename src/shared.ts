@@ -110,7 +110,7 @@ export interface EditorApi {
   regionClipboard?(bundle?:RegionBundle):Promise<RegionBundle|null>;
   onRegionClipboardChange?(callback:()=>void):()=>void;
   regionPreview(bundle:RegionBundle):Promise<LevelView>;
-  regionBeamTurn?(bundle:RegionBundle,yaw:number,reverse:boolean):Promise<RegionBundle>;
+  regionObjectTurn?(bundle:RegionBundle,yaw:number,reverse:boolean,step?:import('./editor-math').QuickTurnStep):Promise<RegionBundle>;
   assemblyList():Promise<AssemblyItem[]>;
   assemblySave(bundle:RegionBundle):Promise<AssemblyItem>;
   assemblyRemove(id:string):Promise<void>;

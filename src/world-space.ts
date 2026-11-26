@@ -56,12 +56,17 @@ export function worldExpansion(map:WorldMap,points:Vec3[]){
   return {origin:[minX,minY] as [number,number],width,height};
 }
 
-export function worldVerticalBounds(map:WorldMap,extra:Vec3[]=[]){
+export function worldVerticalExtent(map:WorldMap){
   let lo=-1,hi=0;
   for(const z of [map.spawnZ??0,...map.entries.map(e=>e.z??0)]){
     lo=Math.min(lo,z);hi=Math.max(hi,z);
   }
   for(const [, ,z] of worldVoxels(map)){lo=Math.min(lo,z);hi=Math.max(hi,z+1);}
+  return {lo,hi};
+}
+
+export function worldVerticalBounds(map:WorldMap,extra:Vec3[]=[]){
+  let {lo,hi}=worldVerticalExtent(map);
   for(const [, ,z] of extra){lo=Math.min(lo,Math.floor(z));hi=Math.max(hi,Math.ceil(z));}
   const corner=lo-2,size=Math.max(8,hi+3-corner);
   if(size>worldZLimit||(map.width+4)*(map.height+4)*size>worldVolumeLimit)

@@ -9,8 +9,9 @@ import {applyCameraEdits} from '../src/core/camera-objects';
 import {applyCamera} from '../src/core/camera';
 import {parseEntities,writeEntities} from '../src/core/entities';
 import {GamePackage} from '../src/core/package';
+import {duplicateRecords} from '../src/core/profiles';
 import {placeNative} from '../src/core/placement';
-import {rotateSampledBeam} from '../src/core/regions';
+import {rotateSampledObject} from '../src/core/regions';
 import {PropertyCodec} from '../src/core/properties';
 import {ExeReflection} from '../src/core/reflection';
 import {standaloneTitle} from '../src/main/home-library';
@@ -44,6 +45,14 @@ test('发射器分类各九色，竖直四步循环与反向旋转可往返',()=
     pose=next;
   }
   assert.deepEqual([0,90,180,270].map(yaw=>beamDirection('horizontal',yaw).label),['+X','+Y','−X','−Y']);
+  for(const mount of ['horizontal','up','down'] as const){
+    const next=nextBeamRotation(mount,0,false,45);
+    assert.deepEqual(next,{mount,yaw:45});
+    assert.deepEqual(nextBeamRotation(mount,next.yaw,true,45),{mount,yaw:0});
+    const configured=configureBeam(catalog.presets[0],0,mount,45);
+    assert.deepEqual(resolveBeam(catalog,configured.key),configured);
+  }
+  assert.equal(beamDirection('horizontal',45).label,'+X +Y');
   assert.equal(beamDirection('down',90).label,'−Z');
   assert.equal(beamColorValues(0)['tint_color_a.x'],.1);
 });
@@ -87,7 +96,7 @@ test('原生发射器写回蓝色与上下模型，盗贼衣柜独立放置清�
   assert.equal(codec.get(reread,'vertical_down'),true);
   const bundle:RegionBundle={format:'sstar-region',version:1,sourceHash:'0'.repeat(64),sourceBuild:'fixture',name:'beam',sources:['elevator_mechanic'],
     records:[{id:reread.id,type:reread.type,diff:reread.diff.toString('base64')}],terrain:[],warnings:[]};
-  const flipped=rotateSampledBeam(codec,bundle,0,true).records[0];
+  const flipped=rotateSampledObject(codec,bundle,0,true).records[0];
   const sampled={...reread,diff:Buffer.from(flipped.diff,'base64')};
   assert.equal(codec.get(sampled,'color'),9);
   assert.equal(codec.get(sampled,'vertical_up'),true);
@@ -112,6 +121,20 @@ test('原生发射器写回蓝色与上下模型，盗贼衣柜独立放置清�
     if(costumes.size>=2)break;
   }
   assert.ok(costumes.size>=2);
+});
+
+test('原地复制保留门闸频道和视觉偏移，角色副本保留控制身份',{skip:!available},()=>{
+  const {codec,open}=native(),file=open('make_thief_goblin_maze_v2');
+  const gate=file.records.find(r=>r.type==='Gate')!;
+  const actor=file.records.find(r=>r.type==='Guy')!;
+  const gateId=900*0x100000+25,actorId=gateId+1;
+  const before=codec.patch(gate,{'position.x':75,'visual_position.x':76.5,flavor:777,notted:true});
+  file.records[file.records.indexOf(gate)]=before;
+  duplicateRecords(codec,file,{kind:'duplicate',id:gate.id,copies:[{id:gate.id,newId:gateId},{id:actor.id,newId:actorId}],offset:[0,0,0],copyPolicy:'preserve'});
+  const clone=file.records.find(r=>r.id===gateId)!;
+  for(const field of ['position.x','visual_position.x','flavor','notted','mesh'])assert.equal(codec.get(clone,field),codec.get(before,field));
+  const copiedActor=file.records.find(r=>r.id===actorId)!;
+  assert.equal(codec.get(copiedActor,'turn_order_id'),codec.get(actor,'turn_order_id')||actor.id);
 });
 
 test('总览匹配本关主镜头曝光，保留取景和缺省字段',{skip:!available},()=>{

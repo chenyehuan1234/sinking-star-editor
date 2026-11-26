@@ -5,9 +5,10 @@ import {uiText,useEditorLanguage} from './language';
 import {Icon} from './studio-ui';
 import './ai-level.css';
 
-declare global {interface Window {aiPrompts?:{copy(id:AiPromptId,kind:AiPromptContent,count:number):Promise<void>}}}
+declare global {interface Window {aiPrompts?:{copy(id:AiPromptId,kind:AiPromptContent,count:number,diagonal:boolean):Promise<void>}}}
 
 const countPreference='sstar:aiPromptLevelCount';
+const diagonalPreference='sstar:aiPromptDiagonalBeam';
 
 export function AiPromptLibrary(){
   const language=useEditorLanguage();
@@ -19,17 +20,24 @@ export function AiPromptLibrary(){
     }catch{}
     return 3;
   });
+  const [diagonal,setDiagonal]=useState(()=>{
+    try{return localStorage.getItem(diagonalPreference)==='true';}catch{return false;}
+  });
   const [message,setMessage]=useState('');
   const [copying,setCopying]=useState(false);
   function changeCount(value:number){
     setCount(value);setMessage('');
     try {localStorage.setItem(countPreference,String(value));}catch{}
   }
+  function changeDiagonal(value:boolean){
+    setDiagonal(value);setMessage('');
+    try{localStorage.setItem(diagonalPreference,String(value));}catch{}
+  }
   async function copy(kind:AiPromptContent){
     setCopying(true);setMessage('');
     try {
-      if(window.aiPrompts)await window.aiPrompts.copy(selected,kind,count);
-      else await navigator.clipboard.writeText(aiPromptMaterial(language,selected,kind,count));
+      if(window.aiPrompts)await window.aiPrompts.copy(selected,kind,count,diagonal);
+      else await navigator.clipboard.writeText(aiPromptMaterial(language,selected,kind,count,diagonal));
       setMessage('已复制到剪贴板。');
     } catch {setMessage('复制失败，可展开文本后手动复制。');}
     finally{setCopying(false);}
@@ -47,6 +55,7 @@ export function AiPromptLibrary(){
         </select>
       </label>
     </div>
+    <label className="ai-prompt-option"><input type="checkbox" checked={diagonal} disabled={copying} onChange={event=>changeDiagonal(event.target.checked)}/>{uiText('允许 45° 斜向光束')}</label>
     <div className="ai-prompt-actions">
       <button type="button" disabled={copying} onClick={()=>void copy('prompt')}><Icon name="copy" size={15}/>{uiText('复制提示词')}</button>
       <button type="button" disabled={copying} onClick={()=>void copy('example')}><Icon name="copy" size={15}/>{uiText('复制示例 JSON')}</button>
@@ -54,7 +63,7 @@ export function AiPromptLibrary(){
     {message&&<span className="ai-prompt-status" role="status">{uiText(message)}</span>}
     <details>
       <summary>{uiText('查看提示词文本')}</summary>
-      <pre tabIndex={0}>{aiPromptMaterial(language,selected,'prompt',count)}</pre>
+      <pre tabIndex={0}>{aiPromptMaterial(language,selected,'prompt',count,diagonal)}</pre>
     </details>
   </div>;
 }

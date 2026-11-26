@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {aiBeamColors,aiHeroPresets,aiLevelBatchFormat,aiLevelLimits,parseAiLevel,parseAiLevelDocument,type AiLevel} from '../src/ai-level';
+import {aiBeamColors,aiHeroPresets,aiLevelBatchFormat,aiLevelLimits,aiLevelVersion,parseAiLevel,parseAiLevelDocument,type AiLevel} from '../src/ai-level';
 import {aiPromptExamples,aiPromptIds,aiPromptMaterial} from '../src/ai-level-prompts';
 import {AiLevelConversionError,buildAiLevel} from '../src/core/ai-level';
 import {buildObjectCatalog} from '../src/core/object-catalog';
@@ -13,6 +13,7 @@ import {PropertyCodec} from '../src/core/properties';
 import {ExeReflection} from '../src/core/reflection';
 import {applyProject,levelView} from '../src/core/project';
 import {WorldCompiler} from '../src/core/world';
+import {terrainTint} from '../src/terrain-paint';
 import {encodeShare,parseShare,singleWorld} from '../src/core/share';
 import {appendImportedLevels,shareImport} from '../src/main/level-import';
 import {EditorService} from '../src/main/service';
@@ -72,9 +73,22 @@ test('四套提示词均可指定批量数量，并提供中英文可导入的�
   }
 });
 
+test('斜向发射器示例可直接导入，镜子和怪物仍限于四个正向',()=>{
+  for(const language of ['en','zh-CN'] as const)for(const id of aiPromptIds)for(const count of [1,4]){
+    const directions=/\bNE\b.*\bNW\b.*\bSW\b.*\bSE\b/;
+    assert.doesNotMatch(aiPromptMaterial(language,id,'prompt',count),directions);
+    assert.match(aiPromptMaterial(language,id,'prompt',count,true),directions);
+    const parsed=parseAiLevelDocument(aiPromptMaterial(language,id,'example',count,true));
+    assert.ok('levels' in parsed);
+    assert.ok(parsed.levels[0].level.objects.some(o=>o.type==='beam'&&o.facing==='SE'));
+  }
+  for(const type of ['mirror','magic_mirror','goblin','dragon'])
+    invalid({...examples(),objects:[...examples().objects,{type,at:[0,0],facing:'NE'}]},'$.objects[5].facing');
+});
+
 test('AI 单关定位版本、字段、墙面、越界、非法重叠、频道和素材错误',()=>{
   const base=examples();
-  invalid({...base,version:2},'$.version');
+  invalid({...base,version:3},'$.version');
   invalid({...base,solution:[]},'$.solution');
   invalid({...base,grid:['....X#',...base.grid.slice(1)]},'$.grid[0][4]');
   invalid({...base,grid:['....',...base.grid.slice(1)]},'$.grid[1]');
@@ -141,6 +155,48 @@ test('AI 扩展压力板、宝石槽及出口叠放，并只允许布尔值开�
   invalid({...base,objects:[...base.objects,{...gate,at},{...gate,at}]},'$.objects[6].at');
 });
 
+const layeredFixture={
+  format:'sstar-ai-level',version:aiLevelVersion,name:'双层地面',
+  grid:['.......','..~#...','..~~~~.','......~','~~~~~~~'],
+  lowerGrid:['~~~~~~~','~~.~~~~','~~.~~~~','~~~~~~~','~~~~~~~'],
+  terrainColors:{floor:'#658AA8',lowerFloor:'#7D9566',wall:'#9C6575',cells:[
+    {at:[1,0],surface:'floor',color:'#4287CE'},
+    {at:[2,1],surface:'lowerFloor',color:'#EEC83B'},
+    {at:[3,1],surface:'wall',color:'#BC7A48'},
+  ]},
+  objects:[{type:'hero',role:'warrior',at:[0,0]},{type:'exit',at:[2,2],z:-1},
+    {type:'rock',at:[1,0]},{type:'crystal',at:[2,1],z:-1},
+    ...['E','N','W','S'].map(edge=>({type:'fence',at:[0,0],edge})),
+    {type:'mirror',at:[2,0],facing:'N',rotate45:true},
+    {type:'mirror',at:[3,0],facing:'E',reflection:'up',rotate45:true},
+    {type:'mirror',at:[4,0],facing:'W',reflection:'down',rotate45:true},
+    {type:'magic_mirror',at:[5,0],facing:'S',rotate45:true},
+    {type:'magic_mirror',at:[6,0],facing:'N',reflection:'up',rotate45:true},
+    {type:'magic_mirror',at:[4,1],facing:'E',reflection:'down',rotate45:true},
+    {type:'mirrorable_mirror',at:[5,1],facing:'W',rotate45:true},
+    {type:'mirrorable_mirror',at:[6,1],facing:'S',reflection:'up',rotate45:true},
+  ],
+};
+
+test('双层关卡严格校验地面、格边、地面和墙壁配色及三类镜面',()=>{
+  const level=valid(layeredFixture);
+  assert.equal(level.version,2);
+  assert.deepEqual(level.terrainColors,layeredFixture.terrainColors);
+  const {format,version,...design}=layeredFixture;
+  const batch=parseAiLevelDocument(JSON.stringify({format:aiLevelBatchFormat,version,levels:[design,design]}));
+  assert.ok('levels' in batch&&batch.levels.every(entry=>entry.level.version===2));
+  invalid({...layeredFixture,lowerGrid:['..']},'$.lowerGrid');
+  invalid({...layeredFixture,objects:[...layeredFixture.objects,{type:'rock',at:[3,2],z:-1}]},'$.objects[16].at');
+  invalid({...layeredFixture,objects:[...layeredFixture.objects,{type:'fence',at:[1,0],edge:'W'}]},'$.objects[16].edge');
+  const colors=layeredFixture.terrainColors;
+  invalid({...layeredFixture,terrainColors:{...colors,lowerFloor:'red'}},'$.terrainColors.lowerFloor');
+  invalid({...layeredFixture,terrainColors:{cells:[{at:[3,2],surface:'floor',color:'#FFFFFF'}]}},'$.terrainColors.cells[0].at');
+  invalid({...layeredFixture,terrainColors:{cells:[{at:[1,0],surface:'wall',color:'#FFFFFF'}]}},'$.terrainColors.cells[0].at');
+  invalid({...layeredFixture,terrainColors:{cells:[...colors.cells,colors.cells[0]]}},'$.terrainColors.cells[3].at');
+  invalid({...layeredFixture,objects:[...layeredFixture.objects,{type:'rock',at:[0,1],color:'#FFFFFF'}]},'$.objects[16].color');
+  invalid({...layeredFixture,objects:[...layeredFixture.objects,{type:'mirrorable_mirror',at:[0,1],facing:'N',reflection:'down'}]},'$.objects[16].reflection');
+  invalid({...layeredFixture,objects:[...layeredFixture.objects,{type:'mirror',at:[0,1],facing:'N',rotate45:45}]},'$.objects[16].rotate45');
+});
 const root=process.env.SINKING_STAR_GAME??'';
 const nativeAvailable=fs.existsSync(root+'/sinking_star.exe')&&fs.existsSync(root+'/data/levels.package');
 
@@ -148,6 +204,40 @@ test('AI 导入可构建原生关卡、独立分享并批量入库',{skip:!nativ
   const pkg=new GamePackage(fs.readFileSync(root+'/data/levels.package'));
   const codec=new PropertyCodec(new ExeReflection(fs.readFileSync(root+'/sinking_star.exe')));
   const catalog=buildObjectCatalog(pkg,codec,'native-test',[]);
+  const layered=buildAiLevel(valid(layeredFixture),'level_ai_layered',catalog,pkg,codec);
+  const layeredFile=applyProject(pkg,layered,codec);
+  const layeredView=levelView(pkg,layered.template,layeredFile,codec);
+  const terrain=new Set(layeredView.terrain!.map(cell=>[cell.x,cell.y,cell.z].join(',')));
+  assert.deepEqual([...terrain].sort(),layeredFixture.grid.flatMap((row,y)=>[...row].flatMap((tile,x)=>{
+    const at=(z:number)=>[x+1,layeredFixture.grid.length-y,z].join(',');
+    return [...tile==='~'?[]:[at(0)],...tile==='#'?[at(1)]:[],...layeredFixture.lowerGrid[y][x]==='.'?[at(-1)]:[]];
+  })).sort());
+  const recorded=parseEntities(writeEntities(layeredFile)).records;
+  const fence=recorded.filter(r=>r.type==='Fence');
+  assert.deepEqual(fence.map(r=>Math.round(Number(codec.get(r,'theta_target')))),[0,90,180,270]);
+  assert.ok(fence.every(r=>codec.get(r,'blocking')&&codec.get(r,'mesh')==='GAME_PROM_Bars_Straight_A'));
+  assert.deepEqual(layeredView.entities.filter(r=>r.type==='Fence').map(r=>r.position),Array.from({length:4},()=>[1,5,0]));
+  const terrainAt=(x:number,y:number,z:number)=>layeredView.terrain?.find(cell=>cell.x===x&&cell.y===y&&cell.z===z);
+  assert.equal(terrainAt(1,5,0)?.colors?.[4],'#658AA8');
+  assert.equal(terrainAt(2,5,0)?.colors?.[4],'#4287CE');
+  assert.equal(terrainAt(3,3,-1)?.colors?.[4],'#7D9566');
+  assert.equal(terrainAt(3,4,-1)?.colors?.[4],'#EEC83B');
+  assert.equal(terrainAt(4,4,1)?.colors?.[4],'#BC7A48');
+  assert.equal(terrainAt(4,4,1)?.colors?.[0],'#BC7A48');
+  for(const [name,top,color] of [['2,5,-1',0,'#4287CE'],['3,4,-2',-1,'#EEC83B'],['4,4,0',1,'#BC7A48']] as const){
+    const record=recorded.find(r=>r.type==='Inanimate'&&codec.get(r,'entity_name')==='editor_voxel_'+name&&Math.abs(Number(codec.get(r,'position.z'))-top)<.02);
+    assert.ok(record);
+    for(const [i,axis] of [...'xyz'].entries())assert.ok(Math.abs(Number(codec.get(record,'tint_color_a.'+axis))-terrainTint(color)[i])<1e-6);
+  }
+  assert.deepEqual(layeredView.entities.find(e=>e.mesh==='GAME_SOKO_Crystal_A')?.position,[3,4,-1]);
+  const mirrors=recorded.filter(r=>r.type==='Mirror');
+  assert.deepEqual(mirrors.map(r=>codec.get(r,'mesh')),[
+    'GAME_MIRR_Mirror_Plain_A','GAME_MIRR_Mirror_Angled_Plain_A','GAME_MIRR_Mirror_Angled_Plain_B',
+    'GAME_MIRR_Mirror_Magic_A','GAME_MIRR_Mirror_Angled_Magic_A','GAME_MIRR_Mirror_Angled_Magic_B',
+    'GAME_MIRR_Mirror_Mirrorable_A','GAME_MIRR_Mirror_Angled_Mirrorable_A',
+  ]);
+  assert.deepEqual(mirrors.map(r=>Math.round(Number(codec.get(r,'theta_target')))),[225,135,315,45,225,135,315,45]);
+  assert.equal(parseShare(encodeShare(layered,'level','0.13.2').bytes).design.format,'sinking-star-project');
   const roles=Object.keys(aiHeroPresets) as (keyof typeof aiHeroPresets)[];
   const colors=Object.keys(aiBeamColors) as (keyof typeof aiBeamColors)[];
   const level=valid({...aiPromptExamples.optics,grid:Array.from({length:10},()=>'.'.repeat(34)),
@@ -155,7 +245,7 @@ test('AI 导入可构建原生关卡、独立分享并批量入库',{skip:!nativ
     objects:[
       ...roles.map((role,i)=>({type:'hero',role,at:[i,0],...(i<2?{group:'team'}:{})})),
       {type:'hero',role:'warrior',at:[0,1]},
-      ...colors.map((color,i)=>({type:'beam',color,facing:['E','N','W','S'][i%4],at:[25+i,8]})),
+      ...colors.map((color,i)=>({type:'beam',color,facing:['E','N','W','S','NE','NW','SW','SE'][i%8],at:[25+i,8]})),
       {type:'gem_slot',at:[0,8]}, {type:'gem',at:[0,8]},
       {type:'switch',channel:'jade',at:[1,8]}, {type:'gate',channel:'jade',at:[2,8]},
       {type:'mirror',facing:'S',at:[3,8]}, {type:'magic_mirror',facing:'N',at:[4,8]},
@@ -187,7 +277,8 @@ test('AI 导入可构建原生关卡、独立分享并批量入库',{skip:!nativ
   const beams=file.records.filter(r=>r.type==='Promesst_Light');
   assert.deepEqual(beams.map(r=>codec.get(r,'color')),Object.values(aiBeamColors));
   assert.ok(beams.every(r=>!codec.get(r,'vertical_up')&&!codec.get(r,'vertical_down')));
-  assert.deepEqual(view.entities.filter(r=>r.type==='Promesst_Light').slice(0,4).map(r=>Math.round(r.yaw)%360),[0,90,180,270]);
+  assert.deepEqual(view.entities.filter(r=>r.type==='Promesst_Light').map(r=>Math.round(r.yaw)%360),[0,90,180,270,45,135,225,315,0]);
+  assert.deepEqual(beams.map(r=>Math.round(Number(codec.get(r,'theta_target')))),[0,90,180,270,45,135,225,315,0]);
   const gate=file.records.find(r=>r.type==='Gate')!,pad=file.records.find(r=>r.type==='Switch')!;
   assert.equal(codec.get(gate,'height'),1);
   assert.equal(codec.get(gate,'open'),false);
@@ -235,4 +326,8 @@ test('AI 导入可构建原生关卡、独立分享并批量入库',{skip:!nativ
   const duplicate=await importAiLevel(JSON.stringify(examples()),async()=>engine,library,'native-test');
   assert.equal(duplicate.items[0].key,accepted.items[0].key);
   assert.equal((await library.list()).length,2);
+  const layeredImport=await importAiLevel(JSON.stringify(layeredFixture),async()=>engine,library,'native-test');
+  assert.equal(layeredImport.issues,undefined);
+  assert.deepEqual(layeredImport.items.map(item=>item.name),[layeredFixture.name]);
+  assert.equal((await library.list()).length,3);
 });
