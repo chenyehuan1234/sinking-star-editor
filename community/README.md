@@ -17,7 +17,7 @@ npm run community:start
 
 从桌面端的「我的工程」或「关卡库」点对应作品的「发布」，也可以在「关卡社区」点「发布作品」选择内容。编辑器内的「导出与分享」适合发布当前编辑的关卡或工程。确认公开范围与图片后发布，下载也可以在桌面端直接完成。
 
-登录后从桌面左栏打开「我的发布」，按工程或单关管理作品。名称、简介和标签可以直接修改，替换关卡或工程内容时发布新版本。工程发布时先上传封面。作者在桌面社区展开某个关卡组后，才补传这一组缺少的缩略图，折叠后停止排队。社区可按时间排序，也可以点击标签筛选。关联了其他关的作品请作为完整工程发布。
+登录后从桌面左栏打开「我的发布」，按工程或单关管理作品。名称、简介和标签可以直接修改，替换关卡或工程内容时发布新版本。工程发布时先上传封面。作者在桌面社区展开某个关卡组后，才补传这一组缺少的缩略图，折叠后停止排队。可按本周热门、最新发布、最近更新或点赞排序，同时使用难度与机制标签。选择「小关」搜索时，组合词需出现在同一个关卡或其分组中。网格卡片显示匹配的关卡名称，详情可切回全部关卡。返回列表保留当前搜索、筛选和收藏范围。关联了其他关的作品请作为完整工程发布。
 
 桌面端缓存公共目录、作品详情和已加载的缩略图，重启后也能复用。目录和详情在五分钟内切换时无需联网，缩略图通常在一天内复用。失败时可继续浏览已缓存的公共内容，顶部的「刷新社区」可立即检查更新。
 
@@ -41,7 +41,7 @@ npm run community:start
 
 ## Cloudflare
 
-网页和社区接口使用 Workers，账号、作品目录和举报使用 D1，gzip 关卡包和 WebP 图片使用私有 R2 存储桶。桌面自动连接同一个站点。桌面首次登录只填写用户名，登录凭据保存在本机，换设备可以用作者账号中的恢复码。
+网页和社区接口使用 Workers，账号、作品目录和举报使用 D1，gzip 关卡包和 WebP 图片使用私有 R2 存储桶。桌面自动连接同一个站点。新版首次只填用户名。网页通过 HttpOnly Cookie 保留登录，桌面凭据由系统加密保存。已注册用户名需要签入的设备确认配对码，或由管理员核验申请后迁移。旧账号可以用已有会话或凭据认领。
 
 ### 本地验证部署
 
@@ -49,7 +49,8 @@ npm run community:start
 
 ```powershell
 npm exec --prefix community -- wrangler d1 migrations apply CATALOG --local --config community/wrangler.jsonc
-npm run community:dev
+npm run community:build
+npm exec --prefix community -- wrangler dev --config community/wrangler.jsonc --local --var COMMUNITY_SOCIAL:1
 ```
 
 默认端口 8787。从另一个终端运行 `npm run community:worker-check`，使用隔离测试账号验证新建、搜索、下载、更新和下架。Wrangler 的本地数据库和文件与 `.community-local` 分开。
@@ -60,21 +61,39 @@ npm run community:dev
 
 ```powershell
 npm exec --prefix community -- wrangler login
-npm exec --prefix community -- wrangler d1 create sinking-star-community-preview
-npm exec --prefix community -- wrangler r2 bucket create sinking-star-community-preview
-Copy-Item community/wrangler.jsonc community/wrangler.local.jsonc
+npm exec --prefix community -- wrangler d1 create <独立预览资源名>
+npm exec --prefix community -- wrangler r2 bucket create <独立预览资源名> --storage-class Standard
+Copy-Item community/wrangler.jsonc community/.wrangler.staging.jsonc
 ```
 
-在 `wrangler.local.jsonc` 中填写实际 `database_id`。资源名与上述命令一致时，保留默认存储桶名和数据库名。部署目录由构建命令生成。
+在独立的 Wrangler 配置中填写预览资源的 `database_id` 和存储桶名称。为隔离预览设置 `COMMUNITY_SOCIAL=1`。部署目录由构建命令生成。
+
+`0004_social.sql` 采用增量迁移，保留账号、作品、历史版本和 R2 键。迁移完成后再部署 Worker。生产停用社交功能时把 `COMMUNITY_SOCIAL` 设为 `0`，已有 `/api/works` 目录和下载继续可用。
+
+`COMMUNITY_ADMINS` 接受逗号分隔的账号 ID。使用已核验的成员登录后，从 `GET /api/v2/account/session` 核对 ID，再配置管理角色。设定 `COMMUNITY_MEASURE=1` 可在预览响应的 `Server-Timing` 中查看 D1 行读写。生产启用前在 Cloudflare 观测中分别检查 Worker CPU、D1 用量及 R2 读取。
 
 ```powershell
 npm run community:build
-npm exec --prefix community -- wrangler d1 migrations apply CATALOG --remote --config community/wrangler.local.jsonc
-npm exec --prefix community -- wrangler deploy --config community/wrangler.local.jsonc
+npm exec --prefix community -- wrangler d1 migrations apply CATALOG --remote --config community/.wrangler.staging.jsonc
+npm exec --prefix community -- wrangler deploy --config community/.wrangler.staging.jsonc
 ```
 
 用部署返回的 HTTPS 地址访问网页，检查 `/api/works` 并运行 `npm run community:worker-check -- <社区地址>`。另用代表性的大工程检查上传与逐关导出耗时。Workers 的 CPU 限额随套餐变化。正式环境采用独立的数据库和存储桶。
 
-运营人员可在 D1 的 `reports` 表查看举报，在 `works.active` 标记下架。按期备份 D1 和 R2，核对实际存储额度。
+新版管理员在社区内处理举报、隐藏作品或评论并核验设备迁移。管理员操作保存于 `community_audit`。旧版举报继续存于 `reports`。按期备份 D1 和 R2，核对存储与传输配额。
 
 [Wrangler 部署](https://developers.cloudflare.com/workers/wrangler/commands/) · [D1 迁移](https://developers.cloudflare.com/d1/reference/migrations/) · [R2 启用步骤](https://developers.cloudflare.com/r2/get-started/) · [Workers 限额](https://developers.cloudflare.com/workers/platform/limits/)
+
+## v2 隔离预览验收
+
+预览环境使用独立的 `sinking-star-community-v2-staging` Worker、D1 和 R2。浏览、发布、作品评论及设备配对在这个环境内验证。生产数据迁移前应先备份 D1，按旧客户端浏览和下载、新客户端公开功能、创作者和管理入口的顺序验收。
+
+| 云端单次抽测 | Worker CPU | D1 读／写行 | 设计包传输 |
+| --- | ---: | ---: | ---: |
+| 新用户名注册 | 8–10 ms | 7／10 | — |
+| 中文检索 | 3 ms | 7／0 | — |
+| 300 关样例整包下载 | 3 ms | 5／4 | 4,759 B |
+| 同一工程单关 3D 预览 | 8 ms | 6／1 | 272 B |
+| 同一工程逐关下载 | 24 ms | 6／1 | 301 B |
+
+上表来自少量预览请求，由 Workers 日志、D1 元数据和实际响应长度采集。旧密码注册路径抽测为 77 ms。需要用真实大型工程和更多请求继续验证 CPU 分布，确认目标套餐下的并发与流量表现。 [Workers CPU 计费与免费额度](https://developers.cloudflare.com/workers/platform/pricing/)

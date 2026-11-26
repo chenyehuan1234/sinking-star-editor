@@ -4,7 +4,8 @@ import {gunzipSync,gzipSync} from 'node:zlib';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import {community} from './app';
+import {community,searchFields} from './app';
+import {DatabaseSync} from 'node:sqlite';
 import {localDatabase} from './sqlite';
 import {digest,encodeShare,independentDesign,parseShare,shareLevel} from '../src/core/share';
 import {attachSolution,solutionFor,solutionRevision} from '../src/core/solution';
@@ -243,4 +244,183 @@ test('community serves guest search and downloads and enforces author ownership 
     assert.ok(fetched.format==='sinking-star-project');
     assert.deepEqual(solutionFor(fetched),solution);
   }finally{await db.close();}
+});
+
+test('v2 preserves legacy authors and enforces device, moderation and message permissions',async()=>{
+  const db=localDatabase(),objects=new Map<string,Buffer>(),adminId='b'.repeat(32);
+  const api=community(db,{
+    get:async key=>objects.get(key)??null,size:async key=>objects.get(key)?.length??null,
+    put:async(key,bytes)=>{objects.set(key,bytes);},remove:async key=>{objects.delete(key);},
+  },{social:true,admins:adminId});
+  async function call(route:string,method='GET',body?:unknown,token?:string,expected=200,metadata?:object){
+    const headers=new Headers({'x-sstar-desktop':'1'});
+    if(token)headers.set('authorization','Bearer '+token);
+    if(body&&!Buffer.isBuffer(body))headers.set('content-type','application/json');
+    if(metadata)headers.set('x-work-meta',Buffer.from(JSON.stringify(metadata)).toString('base64'));
+    const response=await api(new Request('https://community.test/api/'+route,{
+      method,headers,body:Buffer.isBuffer(body)?new Uint8Array(body):body===undefined?undefined:JSON.stringify(body),
+    }));
+    if(response.status!==expected)assert.fail(method+' '+route+' expected '+expected+', got '+response.status+' '+await response.text());
+    return route.includes('/download')?response:response.json();
+  }
+  try{
+    const adminkey='e'.repeat(64);
+    await db.query("INSERT INTO accounts(id,username,login,password,recovery) VALUES(?,?,?,'device:','device:')",[adminId,'admin','admin']);
+    await db.query('INSERT INTO sessions(token,account,expires) VALUES(?,?,?)',[digest(adminkey),adminId,'2099-01-01']);
+    assert.equal((await call('v2/account/session','GET',undefined,adminkey)).admin,true);
+    const credentials={username:'关卡设计师',password:'never published password'};
+    const legacy=await call('account/signup','POST',credentials);
+    const original=await call('v2/account/session','GET',undefined,legacy.token);
+    assert.ok(original.legacy);
+    const alice=await call('v2/account/migrate','POST',{label:'Device A'},legacy.token);
+    assert.equal(alice.id,original.id);
+    const member=await call('v2/account/start','POST',{username:'求助者',proof:'a'.repeat(64)});
+    const outsider=await call('v2/account/start','POST',{username:'旁观者',proof:'c'.repeat(64)});
+    const alias=await call('v2/account/start','POST',{username:credentials.username,proof:'d'.repeat(64)});
+    assert.ok(alias.code&&!alias.token);
+    const claim={code:alias.code,proof:'d'.repeat(64)};
+    assert.equal((await call('v2/account/claim','POST',claim)).pending,true);
+    await call('v2/account/approve','POST',{code:alias.code},outsider.token,404);
+    await call('v2/account/approve','POST',{code:alias.code},alice.token);
+    await call('v2/account/claim','POST',{...claim,proof:'f'.repeat(64)},undefined,404);
+    const paired=await call('v2/account/claim','POST',claim);
+    assert.equal(paired.id,original.id);
+    const devices=await call('v2/account/devices','GET',undefined,alice.token);
+    assert.equal(devices.items.length,2);
+    await call('v2/account/revoke','POST',{device:devices.items.find((item:{current:boolean})=>!item.current).id},alice.token);
+    assert.equal((await call('v2/account/session','GET',undefined,paired.token)).username,null);
+    const browser=await api(new Request('https://community.test/api/v2/account/start',{method:'POST',headers:{origin:'https://community.test','content-type':'application/json'},body:JSON.stringify({username:'browser',proof:'3'.repeat(64)})}));
+    assert.match(browser.headers.get('set-cookie')??'',/HttpOnly; SameSite=Strict; Max-Age=\d+; Secure/);
+    assert.equal((await browser.json()).token,undefined);
+    const external=await api(new Request('https://community.test/api/v2/account/start',{method:'POST',headers:{origin:'https://elsewhere.test'},body:'{}'}));
+    assert.equal(external.status,403);
+
+    const packed=encodeShare(design(),'project','0.11.0',levels),meta={title:'机关展示工程',description:'作者测试作品',version:'1.0',tags:['光学']};
+    const {id}=await call('works','POST',packed.bytes,legacy.token,201,meta);
+    assert.equal((await call('works/'+id)).authorId,original.id);
+    for(const term of ['机关展示','房间','地下房间','机关展示 地下房间','红色回廊 地下房间']){
+      assert.equal((await call('v2/catalog?q='+encodeURIComponent(term))).items[0].id,id);
+    }
+    assert.equal((await call('v2/catalog?scope=levels&q='+encodeURIComponent('机关展示'))).items.length,0);
+    assert.equal((await call('v2/catalog?scope=levels&q='+encodeURIComponent('红色回廊 地下房间'))).items[0].id,id);
+    assert.equal((await call('v2/catalog?q='+encodeURIComponent('蓝色回廊 地下房间'))).items.length,0);
+    assert.equal((await call('v2/catalog?q='+encodeURIComponent('起点 房间'))).items.length,0);
+    await call('v2/works/'+id+'/like','POST',{active:true},member.token);
+    await call('v2/works/'+id+'/like','POST',{active:true},member.token);
+    await call('v2/works/'+id+'/feature','POST',{active:true},outsider.token,403);
+    await call('v2/works/'+id+'/feature','POST',{active:true},adminkey);
+    assert.equal((await call('v2/catalog?sort=likes&filter=featured')).items[0].stats.likes,1);
+    await call('v2/works/'+id+'/bookmark','POST',{active:true},member.token);
+    assert.equal((await call('v2/catalog?filter=bookmarks','GET',undefined,member.token)).items[0].id,id);
+    assert.equal((await call('v2/catalog?filter=bookmarks','GET',undefined,outsider.token)).items.length,0);
+    await call('v2/authors/'+original.id+'/follow','POST',{active:true},member.token);
+    assert.equal((await call('v2/catalog?filter=following','GET',undefined,member.token)).items[0].id,id);
+    await call('v2/works/'+id+'/watch','POST',{active:true},member.token);
+    await call('works/'+id,'PATCH',packed.bytes,alice.token,200,{...meta,version:'1.1'});
+    const notes=await call('v2/works/'+id+'/notes');
+    assert.deepEqual(notes.items.map((note:{version:string})=>note.version),['1.1','1.0']);
+    await call('v2/works/'+id+'/notes','POST',{release:notes.items[0].id,changes:'调整镜面',hint:'用反射',solution:'蓝色开关'},alice.token);
+    assert.equal((await call('v2/works/'+id+'/notes')).items[0].hint,'用反射');
+    const longNote={release:notes.items[0].id,changes:'改'.repeat(3000),hint:'提'.repeat(1500),solution:'解'.repeat(4000)};
+    await call('v2/works/'+id+'/notes','POST',longNote,alice.token);
+    assert.equal((await call('v2/works/'+id+'/notes')).items[0].solution.length,4000);
+    await call('works/'+id+'/download?level=start&preview=1');
+    assert.equal((await call('v2/works/'+id+'/social')).downloads,0);
+    const former=await call('works/'+id+'/download?version=1.0');
+    assert.equal(former.headers.get('x-design-sha256'),digest(packed.bytes));
+    await call('works/'+id+'/download?level=start');
+    await call('works/'+id+'/download?level=start');
+    assert.equal((await call('v2/works/'+id+'/social')).downloads,1);
+
+    await call('v2/topics','GET',undefined,undefined,404);
+    const commentRoute='v2/works/'+id+'/comments';
+    const answer=await call(commentRoute,'POST',{body:'镜面解法',spoiler:true},alice.token,201);
+    assert.equal((await call(commentRoute)).items[0].spoiler,1);
+    await call(commentRoute,'POST',{body:'已通过',parent:answer.id},member.token,201);
+    await call('v2/comments/'+answer.id,'PATCH',{body:'越权修改'},outsider.token,404);
+    await call('v2/admin/hide','POST',{id:answer.id,kind:'comment',active:true},adminkey);
+    assert.equal((await call(commentRoute)).items[0].body,'');
+    assert.ok((await call('v2/notices','GET',undefined,alice.token)).unread>=1);
+
+    const dm={peer:alice.id,body:'只允许收件人看到',work:id,requestId:'8'.repeat(32)};
+    const conversation=await call('v2/messages','POST',dm,member.token,201);
+    assert.equal((await call('v2/messages','POST',dm,member.token,201)).id,conversation.id);
+    await call('v2/messages','POST',{...dm,requestId:'9'.repeat(32)},member.token,409);
+    await call('v2/messages/'+conversation.id,'GET',undefined,adminkey,404);
+    const incoming=await call('v2/messages/'+conversation.id,'GET',undefined,alice.token);
+    assert.equal(incoming.peer,member.id);
+    await call('v2/messages/'+conversation.id+'/respond','POST',{accept:true},alice.token);
+    const target=String(incoming.items[0].id);
+    await call('v2/reports','POST',{kind:'message',target,reason:'违规内容'},outsider.token,404);
+    await call('v2/reports','POST',{kind:'message',target,reason:'违规内容'},alice.token);
+    assert.equal((await call('v2/admin/reports','GET',undefined,adminkey)).items[0].excerpt.split(' · ')[0],dm.body);
+    await call('v2/blocks/'+member.id,'POST',{active:true},alice.token);
+    await call('v2/messages/'+conversation.id,'GET',undefined,member.token,404);
+    await call('v2/admin/hide','POST',{kind:'work',id,active:true},adminkey);
+    await call('v2/works/'+id+'/status','POST',{active:true},alice.token,403);
+    assert.equal((await call('v2/catalog?filter=mine','GET',undefined,alice.token)).items[0].active,false);
+    await call('works/'+id,'GET',undefined,member.token,404);
+
+    const receipt={proof:'6'.repeat(64)};
+    const ticket=await call('v2/support/open','POST',{...receipt,username:original.username,body:'恢复测试账号'});
+    const ownerReceipt={...receipt,id:ticket.id};
+    await call('v2/support/status','POST',{id:ticket.id,proof:'7'.repeat(64)},undefined,404);
+    await call('v2/support/review','POST',{id:ticket.id,approve:true,evidence:'预览核验',reply:'已验证'},outsider.token,403);
+    await call('v2/support/review','POST',{id:ticket.id,approve:true,evidence:'预览核验',reply:'已验证'},adminkey);
+    assert.equal((await call('v2/support/status','POST',ownerReceipt)).state,'approved');
+    const recovered=await call('v2/support/recover','POST',ownerReceipt);
+    assert.equal(recovered.id,original.id);
+    assert.equal((await call('v2/account/session','GET',undefined,alice.token)).id,null);
+    await call('v2/support/recover','POST',ownerReceipt,undefined,404);
+  }finally{db.close();}
+});
+
+test('v2 migration indexes existing catalogs and keeps legacy sessions and release files',async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'sstar-community-upgrade-'));
+  const filename=path.join(folder,'catalog.sqlite');
+  const account='1'.repeat(32),work='2'.repeat(32),first='3'.repeat(32),latest='4'.repeat(32),token='5'.repeat(64);
+  const bundle=encodeShare(design(),'project','0.11.0',levels);
+  const title='旧版机关工程',author='旧版作者';
+  const manifest=JSON.stringify(bundle.manifest),[root,stages]=searchFields(title,'旧版简介',author,bundle.manifest);
+  const objects=new Map<string,Buffer>([['design/'+work+'/'+first,bundle.bytes],['design/'+work+'/'+latest,bundle.bytes]]);
+  try{
+    const legacy=new DatabaseSync(filename);
+    try{
+      for(const file of ['0001_community.sql','0002_work_tags.sql','0003_full_images.sql']){
+        legacy.exec(await fs.readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
+      }
+      legacy.exec('PRAGMA user_version=3');
+      legacy.prepare('INSERT INTO accounts(id,username,login,password,recovery) VALUES(?,?,?,?,?)').run(account,author,author,'legacy-password-hash','legacy-recovery-hash');
+      legacy.prepare('INSERT INTO sessions(token,account,expires) VALUES(?,?,?)').run(digest(token),account,'2099-01-01');
+      legacy.prepare('INSERT INTO works(id,account) VALUES(?,?)').run(work,account);
+      const insert=legacy.prepare(`INSERT INTO releases(id,work,previous,version,title,description,manifest,search_root,search_levels,scope,bytes)
+        VALUES(?,?,?,?,?,?,?,?,?,'project',?)`);
+      insert.run(first,work,null,'1.0',title,'旧版简介',manifest,root,stages,bundle.bytes.length);
+      insert.run(latest,work,first,'2.0',title,'旧版简介',manifest,root,stages,bundle.bytes.length);
+    }finally{legacy.close();}
+
+    const db=localDatabase(filename);
+    try{
+      const route=community(db,{
+        get:async key=>objects.get(key)??null,size:async key=>objects.get(key)?.length??null,
+        put:async(key,bytes)=>{objects.set(key,bytes);},remove:async key=>{objects.delete(key);},
+      },{social:true});
+      const get=(resource:string,authenticated=false)=>route(new Request('https://community.test/api/'+resource,{
+        headers:authenticated?{authorization:'Bearer '+token}:{},
+      }));
+      assert.deepEqual(await (await get('account/session',true)).json(),{username:author});
+      assert.equal((await (await get('v2/account/session',true)).json()).legacy,true);
+      const original=(await (await get('works/'+work)).json()) as SharedWork;
+      assert.equal(original.authorId,account);
+      assert.equal(original.version,'2.0');
+      assert.deepEqual((await (await get('v2/catalog?q='+encodeURIComponent(title))).json()).items.map((item:SharedWork)=>item.id),[work]);
+      assert.deepEqual((await (await get('v2/works/'+work+'/notes')).json()).items.map((item:{version:string})=>item.version),['2.0','1.0']);
+      for(const page of ['works/'+work+'/download','works/'+work+'/download?version=1.0']){
+        const response=await get(page);
+        assert.equal(response.status,200);
+        assert.deepEqual(new Uint8Array(await response.arrayBuffer()),new Uint8Array(bundle.bytes));
+      }
+      assert.equal(objects.size,2);
+    }finally{db.close();}
+  }finally{await fs.rm(folder,{recursive:true,force:true});}
 });

@@ -5,6 +5,8 @@ import {solutionFor} from '../src/core/solution';
 import {searchKey} from '../src/level-catalog';
 import {coverLimit,fullImageLimit,fullImageSize,previewImagesLimit,scenePreviewLimit,shareExtension,shareLimit,tagLength,tagLimit,type ShareManifest,type SharedWork} from '../src/share-types';
 import type {Database, Objects, Statement} from './database';
+import {social} from './social';
+import {recordDownload} from './social-works';
 
 const derive=promisify(scrypt);
 const random=(length=16)=>randomBytes(length).toString('hex');
@@ -17,6 +19,7 @@ async function secret(value:string,salt=random()){
   return salt+':'+(await derive(value,salt,64) as Buffer).toString('hex');
 }
 async function matches(value:string,stored:string){
+  if(stored==='device:')return false;
   const expected=Buffer.from(stored),actual=Buffer.from(await secret(value,stored.split(':')[0]));
   return actual.length===expected.length&&timingSafeEqual(actual,expected);
 }
@@ -55,7 +58,7 @@ const readWork=(row:WorkRecord):WorkRow=>{
 };
 function publicWork(row:WorkRow,account?:string):SharedWork {
   return {id:row.id,title:row.title,description:row.description,author:row.username,owner:row.account===account,version:row.version,
-    updated:new Date(row.updated).toISOString(),created:new Date(row.created).toISOString(),manifest:row.manifest,cover:Boolean(row.cover),previews:Object.keys(row.previews),tags:row.tags,size:row.bytes,scenePreview:true,fullImagePreview:true,hasSolution:row.hasSolution};
+    authorId:row.account,updated:new Date(row.updated).toISOString(),created:new Date(row.created).toISOString(),manifest:row.manifest,cover:Boolean(row.cover),previews:Object.keys(row.previews),tags:row.tags,size:row.bytes,scenePreview:true,fullImagePreview:true,hasSolution:row.hasSolution};
 }
 async function takeQuota(db:Database,key:string,amount:number,limit:number){
   const updated=await db.query(`INSERT INTO limits (key,value) SELECT ?,? WHERE ?<=?
@@ -90,10 +93,12 @@ const searchWorks='WITH filters(words, category, account, tag) AS (VALUES(?,?,?,
     AND (filters.category='' OR (filters.category='level' AND r.scope='level') OR (filters.category='project' AND r.scope<>'level')
       OR (filters.category='projects' AND r.scope IN ('project','group')) OR (filters.category='library' AND r.scope='level'))`;
 
-export function community(database:Database,objects:Objects){
+export function community(database:Database,objects:Objects,config:{social?:boolean;admins?:string}={}){
   const month=()=>new Date().toISOString().slice(0,7);
-  async function find(id:string){
-    const [row]=await database.query<WorkRecord>(workSelect+' WHERE w.id=?',[id]);
+  async function find(id:string,version?:string){
+    const query=version===undefined?workSelect+' WHERE w.id=?':
+      workSelect.replace('r.id=w.latest','r.work=w.id')+' WHERE w.id=? AND r.version=?';
+    const [row]=await database.query<WorkRecord>(query,version===undefined?[id]:[id,version]);
     return row?readWork(row):undefined;
   }
   async function writeObject(key:string,bytes:Buffer,commit:()=>Promise<void>,references:()=>Promise<boolean>){
@@ -114,13 +119,13 @@ export function community(database:Database,objects:Objects){
     const token=authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]??request.headers.get('cookie')?.match(/(?:^|;\s*)sstar_session=([a-f0-9]{64})(?:;|$)/)?.[1];
     if(!token)return null;
     const key=digest(token),[result]=await database.query<{id:string;username:string}>(
-      'SELECT s.account AS id,a.username FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.token=? AND s.expires>?',[key,new Date().toISOString()]);
+      'SELECT s.account AS id,a.username FROM sessions s JOIN accounts a ON a.id=s.account LEFT JOIN community_profiles p ON p.account=a.id WHERE s.token=? AND s.expires>? AND coalesce(p.banned,0)=0',[key,new Date().toISOString()]);
     return result?{...result,key}:null;
   }
   async function issue(request:Request,id:string,username:string,passwordHash:string,recovery?:string){
     const token=random(32);
     const expires=new Date(Date.now()+604800000).toISOString();
-    const inserted=await database.query('INSERT INTO sessions (token,account,expires) SELECT ?,id,? FROM accounts WHERE id=? AND password=? RETURNING token',
+    const inserted=await database.query('INSERT INTO sessions (token,account,expires) SELECT ?,id,? FROM accounts WHERE id=? AND password=? AND NOT EXISTS(SELECT 1 FROM community_profiles WHERE account=accounts.id AND banned=1) RETURNING token',
       [digest(token),expires,id,passwordHash]);
     if(!inserted.length)throw inputError('账号凭据已更新，请重新登录',409);
     const desktop=request.headers.get('x-sstar-desktop')==='1'&&!request.headers.has('origin');
@@ -233,9 +238,11 @@ export function community(database:Database,objects:Objects){
     await Promise.all([old,oldFull].map(async item=>{if(item)await objects.remove(item).catch(()=>{});}));
     return json({ok:true});
   }
+  const v2=social(database,identify,config.admins??'');
   return async (request:Request,ip='local'):Promise<Response>=>{
     try{
       const url=new URL(request.url),parts=url.pathname.split('/').slice(2),[area,id,action,level]=parts,method=request.method;
+      if(url.pathname.startsWith('/api/v2/'))return config.social===false?json({error:'新版社区暂未开放'},404):v2(request,digest(ip).slice(0,32));
       if(!url.pathname.startsWith('/api/')||parts.length>4)throw inputError('找不到请求入口',404);
       const origin=request.headers.get('origin');
       if(method!=='GET'&&origin&&origin!==url.origin)throw inputError('请从本社区提交',403);
@@ -285,30 +292,34 @@ export function community(database:Database,objects:Objects){
         return json({ok:true});
       }
       if(action==='download'&&method==='GET'){
-        const stored=await objects.get(`design/${id}/${row.release}`);if(!stored)throw inputError('作品文件暂时不可用',503);
-        const selected=url.searchParams.get('level');let bytes=stored,title=row.title;
+        const version=url.searchParams.get('version');
+        const selectedRelease=version===null?row:await find(id,clean(version,40,'版本'));
+        if(!selectedRelease?.active)throw inputError('找不到此作品版本',404);
+        const stored=await objects.get(`design/${id}/${selectedRelease.release}`);if(!stored)throw inputError('作品文件暂时不可用',503);
+        const selected=url.searchParams.get('level');let bytes=stored,title=selectedRelease.title;
         const preview=url.searchParams.get('preview')==='1';
         if(preview){
-          if(!selected||!row.manifest.levels.some(level=>level.id===selected))throw inputError('找不到要预览的关卡',404);
-          if(row.manifest.scope!=='level'){
+          if(!selected||!selectedRelease.manifest.levels.some(level=>level.id===selected))throw inputError('找不到要预览的关卡',404);
+          if(selectedRelease.manifest.scope!=='level'){
             // Bound the work for an online preview, including concatenated gzip streams.
             const expandedLimit=4*1024*1024;
             const tooLarge=()=>inputError('工程预览数据过大，可下载后在关卡库预览',413);
             if(stored.readUInt32LE(stored.length-4)>expandedLimit)throw tooLarge();
             let scene;
-            try{scene=publishedSceneBytes(stored,row.manifest,selected,expandedLimit);}
+            try{scene=publishedSceneBytes(stored,selectedRelease.manifest,selected,expandedLimit);}
             catch(error){if((error as NodeJS.ErrnoException).code==='ERR_BUFFER_TOO_LARGE')throw tooLarge();throw error;}
             if(!scene)throw inputError('无法读取此关的预览',404);
             bytes=scene;
           }
           if(bytes.length>scenePreviewLimit)throw inputError('关卡预览超过 512 KiB，可下载后在关卡库预览',413);
         }else if(selected){
-          const level=row.manifest.levels.find(l=>l.id===selected);if(!level)throw inputError('找不到此关卡',404);
-          if(row.manifest.scope!=='level')bytes=shareLevel(parseShare(stored).design,row.manifest,selected).bytes;
+          const level=selectedRelease.manifest.levels.find(l=>l.id===selected);if(!level)throw inputError('找不到此关卡',404);
+          if(selectedRelease.manifest.scope!=='level')bytes=shareLevel(parseShare(stored).design,selectedRelease.manifest,selected).bytes;
           title=level.title;
         }
         await takeQuota(database,'transfer:'+month(),bytes.length,maxTransfer);
-        return new Response(new Uint8Array(bytes),{headers:{'content-type':'application/gzip','cache-control':'no-store','x-content-type-options':'nosniff','x-design-sha256':digest(bytes),...(preview?{'x-sstar-scene-preview':'1','x-sstar-work-content':row.manifest.sha256}:{}),'content-disposition':`attachment; filename*=UTF-8''${encodeURIComponent(title.replace(/[<>:"/\\|?*]/g,'_')+shareExtension)}`}});
+        if(!preview&&config.social!==false)await recordDownload(database,id,visitor,current?.id).catch(()=>{});
+        return new Response(new Uint8Array(bytes),{headers:{'content-type':'application/gzip','cache-control':'no-store','x-content-type-options':'nosniff','x-design-sha256':digest(bytes),...(preview?{'x-sstar-scene-preview':'1','x-sstar-work-content':selectedRelease.manifest.sha256}:{}),'content-disposition':`attachment; filename*=UTF-8''${encodeURIComponent(title.replace(/[<>:"/\\|?*]/g,'_')+shareExtension)}`}});
       }
       throw inputError('找不到请求入口',404);
     }catch(e){

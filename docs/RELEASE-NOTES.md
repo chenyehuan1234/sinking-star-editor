@@ -1,3 +1,27 @@
+# v0.14.0 · 关卡社区新版
+
+## 中文
+
+- **社区首页与检索**。桌面和网页共用正式作品目录。可按单关、工程、难度和机关标签筛选，也可按本周热门、点赞、发布时间或更新时间排序。网格会显示命中的小关，作品详情可切换匹配关卡和完整目录。从详情返回时保留搜索、筛选和收藏范围。
+- **作品详情与发布管理**。详情提供点赞、收藏、订阅、评论、版本记录、提示和解法。剧透内容默认折叠。作者可以编辑作品介绍、保存发布草稿或从本机关联源更新作品。桌面卡片保留下载、3D 预览和临时试玩入口。
+- **账号与通知**。新账号可使用用户名注册，桌面用系统加密保存设备凭据，跨设备通过配对码登录。旧作者可用已有会话或旧凭据认领。私信、通知和收藏集中在账号菜单。
+- **旧客户端兼容**。正式社区沿用原有账号、作品和历史版本。旧版编辑器的目录、作品详情和下载接口继续提供服务，新增互动和设备配对入口在新版编辑器及网页版提供。
+
+## English
+
+- **Community discovery and search.** The desktop editor and website share the live catalog. Filter levels and projects by difficulty or mechanism and sort by weekly activity, likes, publication date, or update date. Grid cards show matching levels, and the work page can switch between the matches and the full level list. Returning from a work preserves your search, filters, and bookmarks view.
+- **Work details and publishing.** Like, bookmark, follow updates, and comment on works. Version notes, hints, and solutions are available on the work page. Spoilers stay collapsed until opened. Authors can save publication drafts, edit details, and update a release from its linked local source. Desktop cards provide download, 3D preview, and temporary playtest actions.
+- **Accounts and notifications.** New accounts start with a username. Desktop device credentials use system encryption, and a pairing code links new devices. Existing authors can claim their accounts with a signed-in session or legacy credentials. Messages, notifications, and bookmarks are in the account menu.
+- **Older client compatibility.** The live community uses the existing accounts, works, and version history. Older editors can still use the catalog, work details, and download endpoints. New interactions and device pairing are available in the new editor and on the website.
+
+## Windows 下载与校验 / Downloads and verification
+
+提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值。已验证正式社区迁移、旧版接口与小关下载。发布流程核对分发包与 GitHub 上公布的校验值。
+
+Includes the Windows x64 installer, portable ZIP, and SHA-256 checksums. The live community migration, legacy endpoints, and standalone downloads were verified. The release process checks the packages against GitHub's reported digests.
+
+---
+
 # v0.13.3 · 双层 AI 关卡与画布工具
 
 ## 中文

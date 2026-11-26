@@ -31,6 +31,21 @@ app.whenReady().then(async()=>{
   };
   await until(()=>home('Boolean(document.querySelector("#my-projects-title"))'),'我的工程');
   assert.deepEqual((await home('window.projectTabs.state()')).tabs,[]);
+  if(process.env.SSTAR_HOME_LAYOUT_ONLY==='1'){
+    for(const [width,height,zoom] of [[1366,768,1],[1920,1080,1],[1366,768,1.25],[1920,1080,1.25]]){
+      window.setContentSize(width,height);window.webContents.setZoomFactor(zoom);
+      await delay(160);
+      const metrics=await home(`(() => {
+        const hub=document.querySelector('.hub-desktop');
+        return {overflow:hub.scrollWidth-hub.clientWidth,navigation:hub.querySelectorAll('.hub-nav nav button').length};
+      })()`);
+      assert.ok(metrics.overflow<=1,JSON.stringify({width,height,zoom,metrics}));
+      assert.ok(metrics.navigation>=4);
+    }
+    console.log('Windows 首页 1366×768 和 1920×1080，100% 与 125% 界面缩放均可显示');
+    app.exit(0);
+    return;
+  }
   const list=await until(async()=>{const rows=await home('window.workbenchHome.list()');return rows.length&&rows;},'读取离线工程目录');
   const source=list.find((row:{name:string})=>row.name==='首页与分享验收');
   assert.ok(source);
@@ -89,6 +104,7 @@ app.whenReady().then(async()=>{
     });
     return {started:()=>start,stop:()=>{cancelled?.();network.onBeforeRequest(null);}};
   }
+  await clickHome('更多操作 · '+levels[0].title,'.hub-level-actions button');
   await home(`Array.from(document.querySelectorAll('.hub-level-item .hub-publish')).find(button=>button.getAttribute('aria-label')===${JSON.stringify('发布 '+levels[0].title)}).click()`);
   await until(()=>home('Boolean(document.querySelector("#community-title"))'),'从工程逐关发布');
   assert.equal((await home('window.workbenchHome.shareDraft()')).manifest.scope,'level');
@@ -96,7 +112,7 @@ app.whenReady().then(async()=>{
   const username='device_'+randomBytes(5).toString('hex');
   await clickHome('登录');
   await home(`(() => {
-    const dialog=document.querySelector('dialog[aria-label="作者登录"]');
+    const dialog=document.querySelector('dialog[aria-label="作者登录"], dialog[aria-label="社区登录"]');
     if(dialog.querySelector('input[type="password"]'))throw Error('首次登录只应要求用户名');
     dialog.querySelector('input[name="username"]').value=${JSON.stringify(username)};
     dialog.querySelector('form').requestSubmit();
@@ -206,7 +222,8 @@ app.whenReady().then(async()=>{
   let reads=0;
   const directoryButtons='[aria-label="社区浏览类型"] button';
   network.onBeforeRequest({urls:[address+'/api/*']},(request,done)=>{
-    if(request.method==='GET'&&new URL(request.url).pathname.startsWith('/api/works'))reads++;
+    const url=new URL(request.url);
+    if(request.method==='GET'&&(/^\/api\/works(?:\/[a-f0-9]{32})?$/.test(url.pathname)||url.pathname==='/api/v2/catalog'&&url.searchParams.get('filter')!=='featured'))reads++;
     done({});
   });
   const catalogReady=()=>home('Boolean(document.querySelector(".hub-main:not([hidden]) .hub-projects"))&&!document.querySelector(".hub-main:not([hidden])")?.textContent.includes("正在读取作品…")');
@@ -231,7 +248,11 @@ app.whenReady().then(async()=>{
     window.communityCacheObserver.observe(document.body,{childList:true,subtree:true,characterData:true});
   })()`);
   await clickHome('单关',directoryButtons);
-  await clickHome('查看详情');
+  await until(()=>home(`(() => {
+    const own=[...document.querySelectorAll('.hub-project')].find(row=>row.querySelector('.hub-work-summary small')?.textContent.includes(${JSON.stringify(username)}));
+    const details=own?.querySelector('button[aria-label="查看详情"]');if(!details)return false;
+    details.click();return true;
+  })()`),'重新打开刚发布的作品');
   await until(()=>home('Boolean(document.querySelector(".hub-detail-cover img")?.naturalWidth)'),'重新打开作品详情');
   await clickHome('‹ 返回作品列表');
   await clickHome('工程',directoryButtons);
@@ -274,12 +295,14 @@ app.whenReady().then(async()=>{
   console.log('下载卡住时仍可使用主页，约十秒超时且回到社区可重试');
   await clickHome('下载关卡');
   await clickHome('查看本机关卡库');
-  await until(()=>home('Boolean(document.querySelector(".hub-download-row .hub-publish"))'),'游客下载到本机关卡库');
+  await until(()=>home('Boolean(document.querySelector(".hub-download-row"))'),'游客下载到本机关卡库');
+  await home('document.querySelector(\'.hub-download-row button[aria-label^="更多操作"]\').click()');
   await openPreview('.hub-download-row');
   await until(()=>home('Boolean(document.querySelector("dialog[open] .hub-live-stage:not([hidden]) canvas"))'),'关卡库实时 3D 弹窗');
   await capture(window,'desktop-library-3d');
   await clickHome('关闭','dialog[open] button');
   assert.equal(await home('document.querySelector(".hub-live-stage canvas")===null'),true);
+  await home('document.querySelector(\'.hub-download-row button[aria-label^="更多操作"]\').click()');
   const publishLocal=await home('document.querySelector(".hub-download-row .hub-publish").getAttribute("aria-label")');
   await clickHome(publishLocal,'.hub-download-row .hub-publish');
   await until(()=>home('Boolean(document.querySelector("[aria-label=\\"发布作品\\"]"))'),'关卡库发布入口');
@@ -299,7 +322,9 @@ app.whenReady().then(async()=>{
   assert.equal(await home('location.protocol'),'file:','桌面社区仍在本地界面');
   assert.equal(BrowserWindow.getAllWindows().length,1,'桌面发布与下载无需另开网页');
   assert.equal((await home('window.workbenchHome.authorSignIn('+JSON.stringify({mode:'device',username})+')')).username,username);
-  assert.match(await home('window.workbenchHome.authorRecovery()'),/^[a-f0-9]{24}$/);
+  const deviceAccount=await home('window.workbenchHome.request("/api/v2/account/session")').catch(()=>null);
+  if(deviceAccount?.id)assert.equal(deviceAccount.legacy,false);
+  else assert.match(await home('window.workbenchHome.authorRecovery()'),/^[a-f0-9]{24}$/);
   console.log('桌面逐关发布、用户名登录、缩略图封面、管理作品、游客下载和完整工程选择通过');
 
   await home('window.workbenchHome.open('+JSON.stringify(source.key)+','+JSON.stringify(levels[0].id)+')');
@@ -313,7 +338,7 @@ app.whenReady().then(async()=>{
   let dialogCount=0;
   dialog.showSaveDialog=(async()=>{dialogCount++;return {canceled:true,filePath:""};}) as typeof originalDialog;
   try{
-    const save=(world:object,saveAs=false)=>run('window.editor.worldSave('+JSON.stringify(world)+','+saveAs+')');
+    const save=async(world:object,saveAs=false)=>{const result=await run('window.editor.worldSave('+JSON.stringify(world)+','+saveAs+')');return result?.path??result;};
     const saved=await save(changed);
     assert.equal(path.basename(saved),'fixture.sstar-world.json');
     assert.equal(dialogCount,0);
@@ -337,7 +362,8 @@ app.whenReady().then(async()=>{
   const signup=await fetch(address+'/api/account/signup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(account)});
   assert.equal(signup.status,200);
   await home('window.workbenchHome.authorSignIn('+JSON.stringify({mode:'legacy',...account})+')');
-  const names=['验收单关','验收工程'];
+  const marker=randomBytes(3).toString('hex');
+  const names=['验收单关 '+marker,'验收工程 '+marker];
   for(let i=0;i<names.length;i++){
     await run('document.querySelector("[aria-label=\\\"导出关卡或工程\\\"]").click()');
     const title=i?'分享整个工程':'分享当前关';
@@ -376,7 +402,7 @@ app.whenReady().then(async()=>{
         return result.works.find((work:{author:string;previews:string[]})=>work.author===account.username&&work.previews.length===0);
       },'发布工程时尚未上传任何组的逐关图');
       published={id:found.id};
-      await until(()=>home('document.querySelector(".hub-work h2")?.textContent==="验收工程"'),'工程作品详情');
+      await until(()=>home('document.querySelector(".hub-work h2")?.textContent==='+JSON.stringify(names[i])),'工程作品详情');
       await home('document.querySelector(".hub-work .hub-group-toggle").click()');
       await home('document.querySelector(".hub-work .hub-group-levels").scrollIntoView({block:"center"})');
       const details=()=>home('window.workbenchHome.request("/api/works/"+'+JSON.stringify(found.id)+')');
@@ -388,7 +414,10 @@ app.whenReady().then(async()=>{
         return Boolean(row?.querySelector('img')?.naturalWidth);
       })()`),'第一组缩略图即时显示');
       await home('document.querySelectorAll(".hub-work .hub-group-toggle")[1].click()');
-      await until(async()=>((await details()).previews as string[]).length===levels.length,'打开第二组后上传其缩略图');
+      await until(async()=>((await details()).previews as string[]).length===levels.length,'打开第二组后上传其缩略图').catch(async error=>{
+        console.error(await home(`Array.from(document.querySelectorAll('.hub-work .hub-level-group'),group=>group.innerText)`));
+        throw error;
+      });
       await capture(window,'desktop-project-level-thumbnails');
     }else published=await home('window.workbenchHome.publish('+JSON.stringify({title:names[i],version:'1.0',description:'浏览、下载与导入验收',images:true})+')');
     const found=await home('window.workbenchHome.request("/api/works?q="+encodeURIComponent('+JSON.stringify(names[i])+'))');
@@ -486,7 +515,7 @@ app.whenReady().then(async()=>{
     const opened=await invoke('window.editor.worldStartup()');
     assert.notEqual(opened.sourceBuild,'previous-qa-build');
     opened.name=row.title;
-    const save=(world:object,saveAs=false)=>invoke('window.editor.worldSave('+JSON.stringify(world)+','+saveAs+')');
+    const save=async(world:object,saveAs=false)=>{const result=await invoke('window.editor.worldSave('+JSON.stringify(world)+','+saveAs+')');return result?.path??result;};
     const previousDialog=dialog.showSaveDialog;
     let chooserCalls=0;
     dialog.showSaveDialog=async()=>{chooserCalls++;return {canceled:true,filePath:''};};

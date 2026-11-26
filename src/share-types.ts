@@ -14,6 +14,9 @@ export interface SharedWork {
   scenePreview?:boolean;
   fullImagePreview?:boolean;
   hasSolution?:boolean;
+  authorId?:string;
+  active?:boolean;
+  stats?:{likes:number;comments:number;downloads:number};
 }
 export interface ShareDraft {
   id: string; manifest: ShareManifest; size: number; cover?: string; previews: Record<string, string>; fullImages?:Record<string,string>; hasSolution?:boolean;
@@ -31,4 +34,4 @@ export const scenePreviewLimit = 512 * 1024;
 export const previewImagesLimit = 16 * 1024 * 1024;
 export const tagLimit = 6;
 export const tagLength = 24;
-export type CommunitySort='newest'|'oldest'|'updated';
+export type CommunitySort='newest'|'oldest'|'updated'|'hot'|'likes';

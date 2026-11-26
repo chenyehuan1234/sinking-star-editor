@@ -6,9 +6,9 @@ A fan-made 3D level editor for the Windows version of Order of the Sinking Star.
 
 面向 Windows 的《沉星之序》（Order of the Sinking Star）非官方 3D 关卡编辑器。你可以从空白场景设计一道谜题，也可以导入原版模板，或制作串联多个小关的大地图。
 
-**Current version v0.13.3** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes / 更新记录](docs/RELEASE-NOTES.md#v0133--双层-ai-关卡与画布工具) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**Current version v0.14.0** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes / 更新记录](docs/RELEASE-NOTES.md#v0140--关卡社区新版) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
-**当前版本 v0.13.3** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0133--双层-ai-关卡与画布工具) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**当前版本 v0.14.0** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0140--关卡社区新版) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## Download and first launch / 下载与首次启动
 
@@ -96,8 +96,8 @@ Use the same `at` for objects that share a cell. The prompts list the supported 
 - **Level Library** (「关卡库」) has **My Levels** (「我的关卡」) and **Downloaded** (「已下载」) tabs. Edit a collected level on its own or import it into another project. Use the cube icon to open an interactive 3D preview. Drag with the left mouse button to rotate, hold the middle button to pan, and scroll to zoom.<br>
    **关卡库**分为「我的关卡」和「已下载」。收录的单关可独立编辑，也能导入其他工程。立方体图标打开 3D 弹窗，左键旋转、中键平移、滚轮缩放。
 
-- **Community** (「关卡社区」) in the desktop editor lets you search by work, author, level name, or tag. Download, open a 3D preview, or start a temporary playtest from a single-level listing. Project listings also offer temporary playtesting. The website supports browsing, image previews, and downloads. [Open the community website](https://sinking-star-community-preview.lingxiao-clubhub.workers.dev/)<br>
-   **桌面关卡社区**可按作品、作者、关卡名或标签检索。单关列表可直接下载、打开 3D 或临时试玩，工程列表也可临时试玩。网页提供图片预览、浏览和下载。 [打开网页版社区](https://sinking-star-community-preview.lingxiao-clubhub.workers.dev/)
+- **Community** (「关卡社区」) in the desktop editor lets you search by work, author, level name, or tag. Download, open a 3D preview, or start a temporary playtest from a single-level listing. Project listings also offer temporary playtesting. The website and desktop editor share the published catalog, with filters, likes, bookmarks, comments, and version history. [Open the community website](https://sinking-star-community-preview.lingxiao-clubhub.workers.dev/)<br>
+   **桌面关卡社区**可按作品、作者、关卡名或标签检索。单关列表可直接下载、打开 3D 或临时试玩，工程列表也可临时试玩。桌面与网页共用正式作品目录，支持筛选、点赞、收藏、评论和版本记录。 [打开网页版社区](https://sinking-star-community-preview.lingxiao-clubhub.workers.dev/)
 
 - **Publishing** supports standalone levels and full projects, descriptions, and preset or custom tags. Enter a username when publishing from the desktop editor for the first time. Credentials are encrypted on your PC. Use **My Published Works** (「我的发布」) to update details, release a new version, or take a work down. A project starts with a cover. When the author expands a level group in the desktop community, the editor uploads missing thumbnails for that group. [Community guide and deployment notes in Chinese](community/README.md)<br>
    **发布作品**可选择单关或完整工程，填写简介并添加预设或自定义标签。首次在桌面端发布需填写用户名，登录凭据在本机加密保存。「我的发布」可修改说明、更新版本或下架。工程先传封面，作者在桌面社区展开关卡组时补传该组缺少的缩略图。 [社区使用与部署说明](community/README.md)

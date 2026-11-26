@@ -24,6 +24,7 @@ import {CommunityConnectionError,communityDeadline,communityTimeout} from '../co
 import {aiLevelLimits} from '../ai-level';
 import {importAiLevel} from './ai-level-import';
 
+const apiV2Route=/^\/api\/v2\/(?:catalog|(?:account|support|admin)\/[a-z-]{1,20}|(?:works|authors|comments|drafts|messages|blocks)(?:\/[a-f0-9]{32}(?:\/[a-z-]{1,20})?)?|notices|reports)(?:\?[^#]{0,1200})?$/;
 const apiRoute=/^\/api\/(?:works(?:\/[a-f0-9]{32}(?:\/(?:report|cover|previews\/[\w.-]{1,100}|download))?)?|account\/(?:signup|login|logout|recover|session))(?:\?[^#]{0,1200})?$/;
 const defaultCommunity='https://sinking-star-community-preview.lingxiao-clubhub.workers.dev';
 const minute=60_000,day=24*60*minute,mib=1024*1024;
@@ -69,11 +70,16 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   const communityDesigns=new CommunityCache(path.join(cacheRoot,'designs'),{freshMs:7*day,keepMs:30*day,diskBytes:24*mib,entries:32});
   const credentialFile=path.join(app.getPath('userData'),'home','community-author-'+digest(Buffer.from(community?.origin??address)).slice(0,24)+'.bin');
   const author=new CommunityAuthor(credentialFile,async(action,fields,token,signal)=>{
-    const reply=await send('/api/account/'+action,'POST',fields===undefined?undefined:JSON.stringify(fields),'application/json',undefined,token,{limit:64*1024,signal});
+    const deviceSession=action==='v2/session';
+    const endpoint=deviceSession?'/api/v2/account/session':'/api/account/'+action;
+    const reply=await send(endpoint,deviceSession?'GET':'POST',fields===undefined?undefined:JSON.stringify(fields),'application/json',undefined,token,{limit:64*1024,signal}).catch(error=>{
+      if(deviceSession&&error instanceof CommunityHttpError&&error.status===404)return send('/api/account/session','GET',undefined,undefined,undefined,token,{limit:64*1024,signal});
+      throw error;
+    });
     return JSON.parse(reply.bytes.toString());
   });
   async function send(route:string,method:string,value?:string|Buffer,contentType='application/json',meta?:string,token?:string,budget:RequestBudget={}){
-    if(!apiRoute.test(route)||!['GET','POST','PATCH','DELETE'].includes(method))throw Error('社区请求无效');
+    if(typeof route!=='string'||!apiRoute.test(route)&&!apiV2Route.test(route)||!['GET','POST','PATCH','DELETE'].includes(method))throw Error('社区请求无效');
     if(!community)throw Error('社区地址配置无效。');
     const url=new URL(route,community);
     for(const [key,item] of community.searchParams)if(!url.searchParams.has(key))url.searchParams.set(key,item);
@@ -98,7 +104,9 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   async function request(route:string,method='GET',value?:string|Buffer,contentType?:string,meta?:string,budget:RequestBudget={}){
     const ownCatalog=route.startsWith('/api/works?')&&new URLSearchParams(route.split('?',2)[1]).get('mine')==='1';
     return communityDeadline(communityTimeout,async signal=>{
-      const session=ownCatalog||method!=='GET'&&!route.endsWith('/report')?await author.restore(signal):author.current();
+      const social=route.startsWith('/api/v2/');
+      const publicFresh=route==='/api/v2/account/start'||route==='/api/v2/account/claim'||route.startsWith('/api/v2/support/')&&!['queue','review'].includes(route.split('/').at(-1)!);
+      const session=!publicFresh&&(social||ownCatalog||method!=='GET'&&!route.endsWith('/report'))?await author.restore(signal):publicFresh?undefined:author.current();
       return send(route,method,value,contentType,meta,session?.token,{...budget,signal}).catch(error=>{
         if(error instanceof CommunityHttpError&&error.status===401)author.forget(session?.token);
         throw error;
@@ -106,10 +114,12 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     },budget.signal);
   }
   async function browse(route:string,refresh:boolean,localOnly:boolean){
-    if(typeof route!=='string'||!/^\/api\/works(?:\?[^#]{0,1200}|\/[a-f0-9]{32})?$/.test(route))throw Error('社区浏览地址无效');
+    if(typeof route!=='string'||!/^\/api\/(?:works(?:\?[^#]{0,1200}|\/[a-f0-9]{32})?|v2\/catalog(?:\?[^#]{0,1200})?)$/.test(route))throw Error('社区浏览地址无效');
     const url=new URL(route,defaultCommunity);
     url.searchParams.sort();
-    const list=url.pathname==='/api/works',mine=list&&url.searchParams.get('mine')==='1',endpoint=url.pathname+url.search;
+    const modern=url.pathname==='/api/v2/catalog';
+    if(modern&&['mine','following','bookmarks'].includes(url.searchParams.get('filter')??''))throw Error('社交数据使用独立请求');
+    const list=modern||url.pathname==='/api/works',mine=list&&url.searchParams.get('mine')==='1',endpoint=url.pathname+url.search;
     async function reloadProxy(signal:AbortSignal){
       if(refresh&&!localOnly)await session.defaultSession.forceReloadProxyConfig().catch(()=>{});
       signal.throwIfAborted();
@@ -130,7 +140,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       if(!mine)await reloadProxy(signal);
       const {bytes}=await send(endpoint,'GET',undefined,undefined,undefined,account?.token,{signal});
       const data=JSON.parse(bytes.toString());
-      if(list?!Array.isArray(data?.works):data?.id!==url.pathname.split('/').at(-1))throw Error('无法识别社区返回的数据');
+      if(list?!Array.isArray(modern?data?.items:data?.works):data?.id!==url.pathname.split('/').at(-1))throw Error('无法识别社区返回的数据');
       return bytes;
     });
     const options={refresh,persist:!mine,canUseStale:offlineCacheAllowed};
@@ -356,7 +366,23 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   handle('browse',(_host,route:string,refresh=false,localOnly=false)=>browse(route,refresh===true,localOnly===true));
   handle('request',async(_host,route,method,json)=>{
     if(route==='/api/account/session'&&(!method||method==='GET'))return {username:(await communityDeadline(communityTimeout,signal=>author.restore(signal)))?.username??null};
-    if(route==='/api/account/logout'&&method==='POST')return author.logout();
+    if((route==='/api/account/logout'||route==='/api/v2/account/logout')&&method==='POST')return author.logout();
+    if(typeof route==='string'&&route.startsWith('/api/v2/')){
+      if(!apiV2Route.test(route))throw Error('社区请求无效');
+      const payload=json===undefined?method==='POST'?'{}':undefined:JSON.stringify(json);
+      const maxPayload=/^\/api\/v2\/works\/[a-f0-9]{32}\/notes$/.test(route)?40_960:16_384;
+      if(payload&&Buffer.byteLength(payload)>maxPayload)throw Error('社区请求过大');
+      if(route==='/api/v2/account/start'&&method==='POST'&&json&&typeof json==='object'&&'username' in json&&typeof json.username==='string'){
+        const remembered=await author.resumeDevice(json.username);
+        if(remembered)return remembered;
+      }
+      const res=await request(route,method,payload);
+      const result=JSON.parse(res.bytes.toString());
+      if(result.token){await author.rememberDevice(result);delete result.token;}
+      const workMutation=route.match(/^\/api\/v2\/works\/([a-f0-9]{32})\/(status|like|feature)$/);
+      if(method==='POST'&&workMutation)await invalidateWork(workMutation[1],workMutation[2]==='status');
+      return result;
+    }
     if(!route.startsWith('/api/works')||method&&method!=='GET'&&!/^\/api\/works\/[a-f0-9]{32}(?:\/report)?$/.test(route))throw Error('请使用专用社区操作入口');
     const reply=await request(route,method,json===undefined?undefined:JSON.stringify(json));
     if(method==='PATCH'||method==='DELETE')await invalidateWork(route.split('/')[3],method==='DELETE');

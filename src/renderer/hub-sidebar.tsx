@@ -1,6 +1,8 @@
 import {uiText, useEditorLanguage} from './language';
 import type {ReactNode} from 'react';
 import {Icon} from './studio-ui';
+import {HubTheme} from './hub-theme';
+import {LanguageSelector} from './language';
 
 export function HubSidebar({label,children,feedback}:{label:string;children:ReactNode;feedback?:(kind:'bug'|'idea')=>void}){
  useEditorLanguage();
@@ -13,6 +15,7 @@ export function HubSidebar({label,children,feedback}:{label:string;children:Reac
     <footer className="hub-nav-footer">
       {feedback&&<nav aria-label={uiText("反馈")}><button type="button" onClick={()=>feedback('bug')}><Icon name="warning"/>{uiText("报告问题")}</button>
         <button type="button" onClick={()=>feedback('idea')}><Icon name="help"/>{uiText("功能建议")}</button></nav>}
+      <div className="hub-appearance"><HubTheme/>{!feedback&&<LanguageSelector/>}</div>
       <small className="hub-nav-note">{uiText("非官方创作工具")}</small>
     </footer>
   </aside>;

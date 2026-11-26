@@ -289,8 +289,10 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
               {!entry.missing&&previewButton(entry.key,entry.singleLevel?entry.cover:'world',entry.singleLevel?entry.name:uiText('{0} · 大地图',entry.name),'project')}
               {!entry.missing&&projectPlayButton(entry.key,entry.singleLevel?entry.name:uiText('{0} · 大地图',entry.name))}
               {!entry.missing&&<button className="hub-icon" title={entry.singleLevel?uiText("打开单关"):uiText("打开工程")} aria-label={(entry.singleLevel?uiText("打开单关 "):uiText("打开工程 "))+entry.name} onClick={()=>void action(()=>api.open(entry.key))}><Icon name="folder"/></button>}
-              {!entry.missing&&publishButton({kind:'project',key:entry.key},entry.name)}
-              {managementButtons('project',entry)}
+              <HubActionMenu title={entry.name}>
+                {!entry.missing&&publishButton({kind:'project',key:entry.key},entry.name)}
+                {managementButtons('project',entry)}
+              </HubActionMenu>
             </div>
           </div>
           {open&&<section className="hub-levels" aria-label={uiText("{0} 的分组和关卡", entry.name)}>

@@ -24,7 +24,7 @@ const objects:Objects={
 };
 const catalog=path.join(data,'catalog.sqlite');
 await migrateLocalCatalog(data,catalog,objects);
-const app=community(localDatabase(catalog),objects);
+const app=community(localDatabase(catalog),objects,{admins:process.env.SSTAR_COMMUNITY_ADMINS});
 const files:Record<string,string>={'/':'text/html; charset=utf-8','/index.html':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/app.css':'text/css; charset=utf-8'};
 const sample=nativeSample(path.resolve(process.env.SSTAR_NATIVE_SAMPLE_DIR??'.community-local/native-sample'));
 

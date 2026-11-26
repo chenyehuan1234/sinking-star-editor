@@ -1,7 +1,8 @@
 import {useEffect, useState, useSyncExternalStore} from 'react';
 import {defaultEditorLanguage, editorLanguages, isEditorLanguage, translate, translateMessage, type EditorLanguage} from '../language';
 
-let language = defaultEditorLanguage;
+let language: EditorLanguage = defaultEditorLanguage;
+const webLanguageKey='sstar-community-language';
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -32,7 +33,10 @@ export function uiLabel(source: string) {
 
 export async function initializeEditorLanguage() {
   const api = window.editorLanguage;
-  if (!api) return;
+  if (!api) {
+    try {const saved=localStorage.getItem(webLanguageKey);if(isEditorLanguage(saved))applyLanguage(saved);} catch { /* Storage may be disabled. */ }
+    return;
+  }
   let receivedChange = false;
   const stop = api.onChange(next => { receivedChange = true; applyLanguage(next); });
   window.addEventListener('pagehide', stop, {once:true});
@@ -49,11 +53,12 @@ export function LanguageSelector() {
   useEffect(() => setError(false), [selected]);
 
   async function change(next: string) {
-    if (!isEditorLanguage(next) || !window.editorLanguage) return;
+    if (!isEditorLanguage(next)) return;
     setPending(true);
     setError(false);
     try {
-      applyLanguage(await window.editorLanguage.set(next));
+      if(window.editorLanguage)applyLanguage(await window.editorLanguage.set(next));
+      else {try {localStorage.setItem(webLanguageKey,next);} catch { /* The preference applies for this visit. */ } applyLanguage(next);}
     } catch { setError(true); }
     finally { setPending(false); }
   }
