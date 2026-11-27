@@ -5325,5 +5325,20 @@
   "下列本地条目会移入回收站。": "These local items will move to the Recycle Bin.",
   "光束发射器": "Beam Emitter",
   "预览高度 Z": "Preview elevation Z",
-  "格内物件 · {0} 项": "Objects in cell · {0}"
+  "格内物件 · {0} 项": "Objects in cell · {0}",
+  "{0} 列": "{0} columns",
+  "筛选作品": "Filter",
+  "分页导航": "Page navigation",
+  "输入页码并按 Enter": "Enter a page number and press Enter",
+  "这一页没有作品": "No works on this page",
+  "返回第一页": "Back to first page",
+  "移至分组": "Move to group",
+  "重命名分组": "Rename group",
+  "移除分组": "Remove group",
+  "上移分组": "Move group up",
+  "下移分组": "Move group down",
+  "已存在同名分组": "A group with this name already exists",
+  "移除「{0}」后，组内关卡将回到未分组。": "Removing “{0}” moves its levels to Ungrouped.",
+  "搜索关卡、分组或作者": "Search levels, groups or authors",
+  "此分组还没有关卡": "This group has no levels yet"
 }

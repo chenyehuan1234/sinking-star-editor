@@ -3,7 +3,7 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {CommunityRead,HomeApi,HomeProject} from '../home-types';
 import {shareExpandedLimit,shareExtension,shareLimit,tagLength,tagLimit,type CommunitySort,type CommunityImage,type ShareDraft,type ShareManifest,type SharedWork} from '../share-types';
 import {Icon} from './studio-ui';
-import {HubActionMenu,HubGridCard,HubViewControl,useHubColumns} from './hub-view';
+import {HubActionMenu,HubGridCard,HubPagination,HubSelect,HubViewControl,useHubColumns} from './hub-view';
 import {GroupedLevels,type LevelSection} from './grouped-levels';
 import {HubSidebar} from './hub-sidebar';
 import {HubModal} from './hub-modal';
@@ -153,6 +153,8 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const [social,setSocial]=useState<SocialTarget>({page:'catalog'}),[choice,setChoice]=useState('all'),[shelf,setShelf]=useState(''),[noticeRevision,updateNotices]=useState(0),[accountRevision,updateAccount]=useState(0),[stageSearch,setStageSearch]=useState(false);
   const [savedDraft,setSavedDraft]=useState<{id:string;title:string;body:string}|null>(null);
   const [featured,setFeatured]=useState<SharedWork[]>([]);
+  const catalogToolbar=useRef<HTMLDivElement>(null);
+  const [showFilters,setShowFilters]=useState(false);
   const [releaseNotes,setReleaseNotes]=useState(''),[listing,setListing]=useState('');
   const [difficulty,setDifficulty]=useState('');
   const [tag,setTag]=useState(''),[sort,setSort]=useState<CommunitySort>('newest'),[editingInfo,setEditingInfo]=useState(false);
@@ -213,13 +215,18 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const read=readResult?.key===readKey&&readResult.revision===pagesRevision?readResult.value:recentPages.get(readKey);
   const catalog=!workId?read?.data as CommunityList|undefined:undefined;
   const works=catalog?.works??[],more=Boolean(catalog?.more),loaded=Boolean(catalog);
+  const pageLimit=modern?250:500;
+  function changeCatalogPage(next:number){
+    setPage(next);setExpanded({});
+    catalogToolbar.current?.scrollIntoView({block:'start'});
+  }
   const detail=workId?read?.data as SharedWork|undefined:undefined;
   const work=detail?{...detail,owner:Boolean(!detail.localSample&&(modern?authenticatedAccount?.id&&detail.authorId===authenticatedAccount.id:bridge?username&&detail.author===username:detail.owner))}:undefined;
   const connectionError=readError?.key===readKey?readError.text:'';
 
   useEffect(()=>{
     if(!bridge)return;
-    setWorkId('');setPage(0);setQuery('');setTag('');setDifficulty('');setExpanded({});setReadError(null);setEditingInfo(false);setSocial({page:'catalog'});setShelf('');
+    setWorkId('');setPage(0);setQuery('');setTag('');setDifficulty('');setExpanded({});setReadError(null);setEditingInfo(false);setSocial({page:'catalog'});setShelf('');setShowFilters(false);
   },[bridge,mine]);
   useEffect(()=>{if(bridge)return;const changed=()=>setWorkId(getHash());window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);},[bridge]);
   useEffect(()=>{
@@ -397,7 +404,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     return bridge?<button className="hub-icon" title={text} aria-label={text} disabled={tasks.has('download:'+item.id+':'+(level??''))} onClick={()=>download(item.id,level)}><Icon name="import"/></button>:<a className="hub-icon" href={route} title={text} aria-label={text} download><Icon name="import"/></a>;
   }
   function tagsFor(item:SharedWork){
-    return Boolean(item.tags?.length)&&<div className="hub-tags" aria-label={uiText("作品标签")}>{item.tags!.map(value=><button type="button" key={value} onClick={()=>filterTag(value,item.manifest.scope==='level'?'library':'projects')}>{value}</button>)}</div>;
+    return Boolean(item.tags?.length)&&<div className="hub-tags hub-work-tags" aria-label={uiText("作品标签")}>{item.tags!.map(value=><button type="button" key={value} onClick={()=>filterTag(value,item.manifest.scope==='level'?'library':'projects')}>{value}</button>)}</div>;
   }
   function thumbnail(item:SharedWork,level?:string,className?:string){
     const route=level?item.previews.includes(level)?workUrl(item.id)+'/previews/'+encodeURIComponent(level):'':workCover(item);
@@ -505,11 +512,14 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       <div><strong>{level.title}</strong>{level.requires?.length?<small>{uiText("还需 ")}{level.requires.map(id=>item.manifest.levels.find(l=>l.id===id)?.title??id).join('、')}</small>:null}</div><div className="hub-actions">{previewAction(item,level.id)}{downloadAction(item,level.id)}{(modern||inSearch)&&playAction(item,level.id)}</div>
     </div>}/>;
   };
+  const sortLabels={hot:'本周热门',newest:'最新发布',updated:'最近更新',likes:'点赞最多',oldest:'最早发布',featured:'编辑精选'};
+  const sortKeys:(keyof typeof sortLabels)[]=modern?['hot','newest','updated','likes']:['newest','updated','oldest'];
+  if(discovery&&(featured.length>0||shelf==='featured'))sortKeys.push('featured');
   const activeDirectory=workId&&work?.id===workId?(work.manifest.scope==='level'?'library':'projects'):type;
   const publishOpen=publishing&&(!bridge||Boolean(draft));
   const publishedId=typeof notice?.target==='object'?notice.target.id:undefined;
   const actionError=error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}{vpnHint(error)&&uiText(" 如果当前网络无法访问社区，请连接 VPN 后重试。")}</p>;
-  const directoryTabs=(bridge||modern)&&<div className="hub-segment" aria-label={mine?uiText("已发布类型"):uiText("社区浏览类型")}>
+  const directoryTabs=(bridge||modern)&&<div className="hub-segment hub-tabline" aria-label={mine?uiText("已发布类型"):uiText("社区浏览类型")}>
     {modern&&<button type="button" aria-pressed={choice==='all'&&!workId} onClick={()=>{show('');if(!catalogPage)setSocial({page:'catalog'});setChoice('all');setPage(0);}}>{uiText('全部')}</button>}
     {directories.map(([id,,title])=><button key={id} type="button" aria-pressed={modern&&!workId?choice===(id==='projects'?'project':'level'):activeDirectory===id} onClick={()=>selectDirectory(id)}>{uiText(title)}</button>)}
   </div>;
@@ -526,11 +536,12 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       {!modern&&(username?<button className="hub-button" onClick={bridge?()=>{setAuth('account');setRecovery('');}:logout}><Icon name="user"/>{username}{!bridge&&uiText(" · 退出")}</button>:<button className="hub-button" onClick={signIn}><Icon name="user"/>{uiText("登录")}</button>)}
       <button className="hub-primary" disabled={preparingSource||draftBusy||Boolean(draft)} onClick={()=>startPublish()}><Icon name="export"/>{uiText("发布作品")}</button>
     </div></header>
-    {modern&&<><div className="social-navigation" aria-label={uiText('社区导航')}>
+    {modern&&<><div className="social-navigation hub-tabline" aria-label={uiText('社区导航')}>
       {(creator?([['catalog','已发布作品'],['drafts','发布草稿']] as const):([['catalog','发现作品'],['following','关注动态']] as const)).map(([page,label])=><button key={page} type="button" aria-current={social.page===page&&!workId?'page':undefined} onClick={()=>(page==='catalog'||username)?navigate({page}):signIn()}>{uiText(label)}</button>)}
     </div>
-    <div className="social-search-bar"><label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索社区")} placeholder={uiText("搜索作品、小关或作者")} maxLength={100} value={query} onChange={e=>{if(workId)show('');if(!['catalog','following','bookmarks','authors'].includes(social.page))setSocial({page:'catalog'});setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>
-    <select aria-label={uiText('搜索范围')} value={social.page==='authors'?'authors':stageSearch?'levels':'works'} onChange={e=>switchSearch(e.target.value)}><option value="works">{uiText('作品')}</option><option value="levels">{uiText('小关')}</option><option value="authors">{uiText('作者')}</option></select></div>
+    <div className="social-search-bar hub-catalog-search"><label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索社区")} placeholder={uiText("搜索作品、小关或作者")} maxLength={100} value={query} onChange={e=>{if(workId)show('');if(!['catalog','following','bookmarks','authors'].includes(social.page))setSocial({page:'catalog'});setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>
+    <HubSelect className="hub-search-scope" label={uiText('搜索范围')} value={social.page==='authors'?'authors':stageSearch?'levels':'works'}
+      options={[{value:'works',label:uiText('作品')},{value:'levels',label:uiText('小关')},{value:'authors',label:uiText('作者')}]} onChange={switchSearch}/></div>
     {accountOpen&&visible&&<SocialAccount request={request} account={authenticatedAccount} desktop={!!bridge} go={navigate} unread={unread} close={()=>setAccountOpen(false)} onChange={()=>{clearPages();updateAccount(n=>n+1);refresh(n=>n+1);}} onLegacy={()=>{setAccountOpen(false);setAuth(bridge?'legacy':'login');}}/>}
     {visible&&!workId&&!catalogPage&&<SocialPageContent request={request} account={authenticatedAccount} query={query} target={social} signIn={signIn} go={navigate} openWork={show} changed={()=>updateNotices(n=>n+1)} resume={draft=>startPublish(undefined,draft)}/>}
     </>}
@@ -694,18 +705,39 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       {discovery&&!page&&!query.trim()&&!tag&&!difficulty&&choice==='all'&&shelf!=='featured'&&featured.length>0&&<section className="social-featured"><div className="hub-row"><h2>{uiText('编辑精选')}</h2><button className="hub-button" onClick={()=>{setShelf('featured');setSort('updated');setPage(0);}}>{uiText('查看全部')}</button></div><div className="social-featured-grid">
         {featured.map(item=><article className="social-featured-card" key={item.id}>{thumbnail(item)}<button className="social-link" onClick={()=>show(item.id)}><strong>{item.title}</strong></button><small>{item.author} · {label(item.manifest.scope)}</small></article>)}
       </div></section>}
-      {discovery&&<div className="social-shelves hub-actions" aria-label={uiText('作品排序')}>
-        {([['','hot','本周热门'],['','newest','最新发布'],['','updated','最近更新'],['','likes','点赞最多'],...(featured.length||shelf==='featured'?[['featured','updated','编辑精选']]:[])] as const).map(([mode,order,label])=><button type="button" className="hub-button" key={label} aria-pressed={shelf===mode&&sort===order} onClick={()=>{setShelf(mode);setSort(order as CommunitySort);setPage(0);setExpanded({});}}>{uiText(label)}</button>)}
+      <div className="hub-catalog-controls" ref={catalogToolbar}>
+      <div className="hub-catalog-rail">
+        {directoryTabs}
+        {!modern&&<label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索社区作品")} placeholder={mine?uiText("搜索自己的作品"):type==='projects'?uiText("搜索工程、关卡、作者或标签"):uiText("搜索关卡、作者或标签")} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>}
+        <div className="hub-rail-tools">
+          <HubSelect label={uiText('作品排序')} icon="sort" value={shelf==='featured'?'featured':sort}
+            options={sortKeys.map(value=>({value,label:uiText(sortLabels[value])}))} onChange={option=>{
+              if(!creator)setShelf(option==='featured'?'featured':'');
+              setSort(option==='featured'?'updated':option);
+              setPage(0);setExpanded({});
+            }}/>
+          <HubViewControl columns={columns} onChange={setColumns}/>
+          {(modern||tag)&&<button type="button" className="hub-rail-button" aria-expanded={showFilters}
+            aria-label={uiText('筛选作品')} title={uiText('筛选作品')} onClick={()=>setShowFilters(open=>!open)}>
+            <Icon name="filter" size={17}/><span>{uiText('筛选作品')}</span>
+            {(difficulty||tag||creator&&listing)&&<span className="hub-filter-count">{Number(Boolean(difficulty))+Number(Boolean(tag))+Number(Boolean(creator&&listing))}</span>}
+          </button>}
+        </div>
+      </div>
+      {showFilters&&(modern||tag)&&<div className="hub-refinements">
+        {modern&&creator&&<div className="hub-refinement-control"><span>{uiText('上架状态')}</span>
+          <HubSelect label={uiText('上架状态')} value={listing} onChange={value=>{setListing(value);setPage(0);}}
+            options={[{value:'',label:uiText('全部状态')},{value:'listed',label:uiText('已上架')},{value:'unlisted',label:uiText('已下架')}]}/></div>}
+        {modern&&<div className="hub-refinement-control"><span>{uiText('难度筛选')}</span>
+          <HubSelect label={uiText('难度筛选')} value={difficulty} onChange={value=>{setDifficulty(value);setPage(0);}}
+            options={[{value:'',label:uiText('全部难度')},...difficultyTags.map(value=>({value,label:uiText(value)}))]}/></div>}
+        {modern&&<div className="hub-refinement-control"><span>{uiText('标签筛选')}</span>
+          <HubSelect label={uiText('标签筛选')} value={tag} onChange={value=>{setTag(value);setPage(0);}}
+            options={[{value:'',label:uiText('全部标签')},...[...new Set([...mechanismTags,...(tag?[tag]:[])])].map(value=>({value,label:uiText(value)}))]}/></div>}
+        {tag&&!modern&&<span>{tag}</span>}
+        {(difficulty||tag||creator&&listing)&&<button className="hub-rail-button" type="button" onClick={()=>{setDifficulty('');setTag('');setListing('');setPage(0);setExpanded({});}}><Icon name="close" size={14}/>{uiText('清除筛选')}</button>}
       </div>}
-      <div className="hub-filters">
-      {directoryTabs}
-      {modern&&creator&&<select value={listing} aria-label={uiText('上架状态')} onChange={e=>{setListing(e.target.value);setPage(0);}}><option value="">{uiText('全部状态')}</option><option value="listed">{uiText('已上架')}</option><option value="unlisted">{uiText('已下架')}</option></select>}
-      {!modern&&<label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索社区作品")} placeholder={mine?uiText("搜索自己的作品"):type==='projects'?uiText("搜索工程、关卡、作者或标签"):uiText("搜索关卡、作者或标签")} value={query} onChange={e=>{setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>}
-      {!discovery&&<label className="hub-sort"><Icon name="clock"/><select aria-label={uiText("作品排序")} value={sort} onChange={e=>{setSort(e.target.value as CommunitySort);setPage(0);setExpanded({});}}><option value="newest">{uiText("最新发布")}</option>{modern?<><option value="hot">{uiText("本周热门")}</option><option value="likes">{uiText("点赞最多")}</option></>:<option value="oldest">{uiText("最早发布")}</option>}<option value="updated">{uiText("最近更新")}</option></select></label>}
-      <HubViewControl columns={columns} onChange={setColumns}/>
-      {modern&&<select aria-label={uiText('难度筛选')} value={difficulty} onChange={e=>{setDifficulty(e.target.value);setPage(0);}}><option value="">{uiText('全部难度')}</option>{difficultyTags.map(item=><option key={item} value={item}>{uiText(item)}</option>)}</select>}
-      {modern&&<select aria-label={uiText('标签筛选')} value={tag} onChange={e=>{setTag(e.target.value);setPage(0);}}><option value="">{uiText('全部标签')}</option>{[...new Set([...mechanismTags,...(tag?[tag]:[])])].map(item=><option key={item} value={item}>{uiText(item)}</option>)}</select>}
-      {tag&&<button className="hub-button" title={uiText("清除标签筛选")} aria-label={uiText("清除标签筛选 {0}", tag)} onClick={()=>{setTag('');setPage(0);}}>{tag}<Icon name="close" size={14}/></button>}</div>
+      </div>
       <div className={columns?'hub-grid hub-cols-'+columns:'hub-projects'}>{works.map(item=>{
         const match=matchingLevels(item);
         const grouped=item.manifest.scope!=='level';
@@ -741,9 +773,9 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
           {open&&<div className="hub-levels">{directory(item,true)}</div>}
         </article>;
       })}</div>
-      {loaded&&!works.length&&(!privateList||username)&&<div className="hub-empty"><Icon name={(modern?choice==='level':type==='library')?'cube':'world'} size={28}/><h2>{uiText(query||tag||difficulty?'找不到匹配的作品':social.page==='bookmarks'?'还没有收藏作品':social.page==='following'?'还没有关注动态':creator?'没有符合条件的发布':shelf==='featured'?'暂无精选作品':modern&&choice==='all'?'暂无社区作品':(modern?choice==='level':type==='library')?'暂无单关':'暂无社区工程')}</h2>{(query||tag||difficulty)&&<button className="hub-button" onClick={()=>{setQuery('');setTag('');setDifficulty('');setPage(0);setExpanded({});}}>{uiText("清除筛选")}</button>}</div>}
+      {loaded&&!works.length&&(!privateList||username)&&<div className="hub-empty"><Icon name={(modern?choice==='level':type==='library')?'cube':'world'} size={28}/><h2>{uiText(page>0?'这一页没有作品':query||tag||difficulty?'找不到匹配的作品':social.page==='bookmarks'?'还没有收藏作品':social.page==='following'?'还没有关注动态':creator?'没有符合条件的发布':shelf==='featured'?'暂无精选作品':modern&&choice==='all'?'暂无社区作品':(modern?choice==='level':type==='library')?'暂无单关':'暂无社区工程')}</h2>{page>0?<button className="hub-button" type="button" onClick={()=>changeCatalogPage(0)}>{uiText('返回第一页')}</button>:(query||tag||difficulty)&&<button className="hub-button" onClick={()=>{setQuery('');setTag('');setDifficulty('');setPage(0);setExpanded({});}}>{uiText("清除筛选")}</button>}</div>}
       {privateList&&!username?<div className="hub-message hub-row"><span>{uiText(creator?'登录后即可查看和管理自己发布的作品。':'登录后查看自己的收藏及关注动态。')}</span><button type="button" className="hub-button" onClick={signIn}>{uiText('登录')}</button></div>:!loaded&&!connectionError&&<p className="hub-message" role="status">{uiText("正在读取作品…")}</p>}
-      {(page>0||more)&&<div className="hub-actions hub-pagination"><button className="hub-button" disabled={!page} onClick={()=>setPage(n=>n-1)}>{uiText("上一页")}</button><span>{page+1}</span><button className="hub-button" disabled={!more} onClick={()=>setPage(n=>n+1)}>{uiText("下一页")}</button></div>}
+      {(page>0||more)&&<HubPagination page={page} lastAllowed={pageLimit} more={more} onPage={changeCatalogPage}/>}
     </>}
     </section>
   </>;

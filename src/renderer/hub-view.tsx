@@ -1,4 +1,4 @@
-import React,{useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import React,{useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {uiText,useEditorLanguage} from './language';
 import {readPref,writePref} from './local-preferences';
 import {Icon} from './studio-ui';
@@ -13,15 +13,118 @@ export function useHubColumns(context:string){
   }] as const;
 }
 
+type HubChoice<T>={value:T;label:string};
+
+export function HubSelect<T extends string|number>({value,options,onChange,label,icon,className=''}:{
+  value:T;options:ReadonlyArray<HubChoice<T>>;onChange:(value:T)=>void;label:string;icon?:string;className?:string
+}){
+  const id=useId();
+  const trigger=useRef<HTMLButtonElement>(null),menu=useRef<HTMLDivElement>(null);
+  const [open,setOpen]=useState(false),[active,setActive]=useState(0);
+  const current=Math.max(0,options.findIndex(option=>option.value===value));
+  const optionId=(index:number)=>id+'-'+index;
+  function show(){setActive(current);setOpen(true);}
+  function choose(index:number){
+    const option=options[index];
+    if(!option)return;
+    setOpen(false);
+    onChange(option.value);
+  }
+  useLayoutEffect(()=>{
+    if(!open)return;
+    const panel=menu.current!,button=trigger.current!;
+    if(!panel.matches(':popover-open'))panel.showPopover();
+    function place(){
+      const anchor=button.getBoundingClientRect();
+      panel.style.minWidth=Math.min(anchor.width,window.innerWidth-16)+'px';
+      const below=window.innerHeight-anchor.bottom-14,above=anchor.top-14;
+      const down=below>=Math.min(284,panel.scrollHeight+2)||below>=above;
+      panel.style.maxHeight=Math.max(44,Math.min(284,down?below:above))+'px';
+      const bounds=panel.getBoundingClientRect();
+      panel.style.left=Math.max(8,Math.min(anchor.left,window.innerWidth-bounds.width-8))+'px';
+      panel.style.top=Math.max(8,down?anchor.bottom+6:anchor.top-bounds.height-6)+'px';
+    }
+    function outside(event:PointerEvent){
+      if(event.target instanceof Node&&!panel.contains(event.target)&&!button.contains(event.target))setOpen(false);
+    }
+    function scrolled(event:Event){if(event.target!==panel)setOpen(false);}
+    place();
+    window.addEventListener('pointerdown',outside,true);
+    window.addEventListener('resize',place);
+    window.addEventListener('scroll',scrolled,true);
+    return()=>{
+      window.removeEventListener('pointerdown',outside,true);
+      window.removeEventListener('resize',place);
+      window.removeEventListener('scroll',scrolled,true);
+    };
+  },[open,options.length]);
+  useLayoutEffect(()=>{
+    if(!open)return;
+    const panel=menu.current!,option=panel.children[active] as HTMLElement|undefined;
+    if(!option)return;
+    const bottom=option.offsetTop+option.offsetHeight;
+    if(option.offsetTop<panel.scrollTop)panel.scrollTop=option.offsetTop;
+    else if(bottom>panel.scrollTop+panel.clientHeight)panel.scrollTop=bottom-panel.clientHeight;
+  },[open,active]);
+  return <div className={'hub-select '+className}>
+    <button type="button" role="combobox" className="hub-control-select" ref={trigger}
+      aria-label={label} aria-describedby={id+'-value'} title={label} aria-haspopup="listbox" aria-expanded={open}
+      aria-controls={open?id:undefined} aria-activedescendant={open?optionId(active):undefined}
+      onBlur={()=>setOpen(false)} onClick={()=>open?setOpen(false):show()}
+      onKeyDown={event=>{
+        if(event.nativeEvent.isComposing)return;
+        if(event.key==='Escape'&&open){event.preventDefault();event.stopPropagation();setOpen(false);return;}
+        if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+          event.preventDefault();
+          if(!open)show();
+          else setActive(index=>Math.max(0,Math.min(options.length-1,index+(event.key==='ArrowDown'?1:-1))));
+        }else if(open&&(event.key==='Home'||event.key==='End')){
+          event.preventDefault();setActive(event.key==='Home'?0:options.length-1);
+        }else if(open&&(event.key==='Enter'||event.key===' ')){
+          event.preventDefault();choose(active);
+        }
+      }}>
+      {icon&&<Icon name={icon} size={16}/>}<span id={id+'-value'}>{options[current]?.label}</span><Icon name="down" size={13}/>
+    </button>
+    {open&&<div id={id} className="hub-select-list" ref={menu} role="listbox" aria-label={label} popover="manual"
+      onMouseDown={event=>event.preventDefault()}>
+      {options.map((option,index)=><button type="button" role="option" key={option.value} id={optionId(index)}
+        tabIndex={-1} aria-selected={option.value===value} data-active={index===active}
+        onPointerMove={event=>{if(event.pointerType==='mouse')setActive(index);}} onClick={()=>choose(index)}>
+        <span>{option.label}</span>{option.value===value&&<Icon name="check" size={15}/>}
+      </button>)}
+    </div>}
+  </div>;
+}
+
 export function HubViewControl({columns,onChange}:{columns:HubColumns;onChange:(value:HubColumns)=>void}){
   useEditorLanguage();
-  return <label className="hub-sort hub-view-control">
-    <Icon name={columns?'grid':'panel'}/>
-    <select aria-label={uiText('浏览布局')} value={columns} onChange={e=>onChange(Number(e.target.value) as HubColumns)}>
-      <option value="0">{uiText('列表')}</option>
-      {([2,3,4] as const).map(count=><option key={count} value={count}>{uiText('缩略图 · 每行最多 {0} 张',count)}</option>)}
-    </select>
-  </label>;
+  const options:HubChoice<HubColumns>[]=[{value:0,label:uiText('列表')},
+    ...([2,3,4] as const).map(count=>({value:count,label:uiText('{0} 列',count)}))];
+  return <HubSelect value={columns} options={options} label={uiText('浏览布局')} icon={columns?'grid':'panel'} onChange={onChange}/>;
+}
+
+export function HubPagination({page,lastAllowed,more,onPage}:{page:number;lastAllowed:number;more:boolean;onPage:(page:number)=>void}){
+  const [entry,setEntry]=useState(String(page+1));
+  useEffect(()=>setEntry(String(page+1)),[page]);
+  function jump(){
+    if(/^\d+$/.test(entry)){
+      const next=Math.min(lastAllowed,Math.max(0,Number(entry)-1));
+      if(next!==page){onPage(next);return;}
+    }
+    setEntry(String(page+1));
+  }
+  return <nav className="hub-pagination" aria-label={uiText('分页导航')}>
+    <button type="button" className="hub-page-arrow" aria-label={uiText('上一页')} title={uiText('上一页')}
+      disabled={page===0} onClick={()=>onPage(page-1)}><Icon name="chevron" size={16}/></button>
+    <input type="text" inputMode="numeric" autoComplete="off" aria-label={uiText('输入页码并按 Enter')}
+      title={uiText('输入页码并按 Enter')} maxLength={String(lastAllowed+1).length} value={entry}
+      onChange={event=>setEntry(event.target.value.replace(/\D/g,''))} onBlur={()=>setEntry(String(page+1))}
+      onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();jump();}}}
+      onFocus={event=>event.currentTarget.select()}/>
+    <button type="button" className="hub-page-arrow" aria-label={uiText('下一页')} title={uiText('下一页')}
+      disabled={!more||page>=lastAllowed} onClick={()=>onPage(page+1)}><Icon name="chevron" size={16}/></button>
+  </nav>;
 }
 
 export function HubActionMenu({title,children}:{title:string;children:ReactNode}){

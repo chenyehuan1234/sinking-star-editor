@@ -293,10 +293,21 @@ export class EditorService {
   }
   async assertStopped(){
     if(process.platform!=='win32')return;
-    const query="[Diagnostics.Process]::GetProcessesByName('sinking_star').Length + [Diagnostics.Process]::GetProcessesByName('SinkingStarPlaytest').Length";
-    const result=await exec('powershell.exe',['-NoProfile','-NonInteractive','-Command',query],{windowsHide:true,timeout:5000});
-    const count=result.stdout.trim();
-    if(!/^\d+$/.test(count))throw Error('无法确认游戏进程状态，请重试');
+    // Windows can retain a terminated process record with no threads. A live
+    // game still has threads even while it starts, hangs, or has no window.
+    const query=[
+      "$ErrorActionPreference='Stop'",
+      '$running=0',
+      "foreach($name in 'sinking_star','SinkingStarPlaytest'){",
+      '  foreach($process in [Diagnostics.Process]::GetProcessesByName($name)){',
+      '    try{if($process.get_Threads().Count -gt 0){$running++}}finally{$process.Dispose()}',
+      '  }',
+      '}',
+      '$running',
+    ].join('\r\n');
+    const count=await exec('powershell.exe',['-NoProfile','-NonInteractive','-Command',query],{windowsHide:true,timeout:5000})
+      .then(result=>result.stdout.trim(),()=>null);
+    if(count===null||!/^\d+$/.test(count))throw Error('无法确认游戏进程状态，请重试');
     if(Number(count)>0)throw new Error('请先退出沉星之序或试玩窗口，再修改测试副本');
   }
   private statePath(){return path.join(this.workspace,'playtest-state.json');}

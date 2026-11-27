@@ -1,3 +1,21 @@
+# v0.14.2 · 首页菜单与关卡库分组
+
+## 中文
+
+- **首页界面**。社区和「我的发布」改用紧凑工具栏。排序、浏览布局、搜索范围和筛选使用配合深色与米白主题的菜单，支持方向键、Enter 和 Esc。作品标签用轻量的 # 标签显示。
+- **关卡库分组**。「我的关卡」和「已下载」可各自创建、重命名和排序分组，也可单独或批量移动关卡。移除分组后，组内关卡回到「未分组」。
+- **社区分页**。使用左右箭头换页，也可直接输入页码后按 Enter 跳转。
+- **试玩启动修复**。游戏卡死后残留的无线程进程记录不会继续阻止试玩。正在运行的原版和试玩程序仍会受到写入保护。
+
+## English
+
+- **Home controls.** The community and creator pages use a compact toolbar. Sort, layout, search scope, and filter menus follow the dark and warm light themes and support arrow keys, Enter, and Escape. Work tags now appear as lightweight hashtags.
+- **Level Library groups.** Create, rename, and reorder groups independently under My Levels and Downloads. Move levels individually or in bulk. Removing a group returns its levels to Ungrouped.
+- **Community pagination.** Use the arrows or type a page number and press Enter.
+- **Playtest startup fix.** A terminated game process with no remaining threads no longer blocks a new playtest. Running Steam games and playtests still prevent writes to the test copy.
+
+---
+
 # v0.14.1 · 立体 AI 关卡与方块配色
 
 ## 中文
