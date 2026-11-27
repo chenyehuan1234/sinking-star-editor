@@ -1,0 +1,14 @@
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ui-paper: #eee8db;
+  --ui-panel: #f6efe2;
+  --ui-field: #f1e9db;
+  --ui-raised: #e8dfd0;
+  --ui-hover: #dfd4c1;
+  --ui-active: #dfe7db;
+  --ui-line: #c6b69d;
+  --ui-text: #292520;
+  --ui-muted: #5b5146;
+  --ui-accent: #17645f;
+  --ui-danger: #8b2424;
+}

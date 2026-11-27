@@ -16,6 +16,7 @@ export interface WorldBuild {changes:Map<string,Buffer>;resources:{source:string
 import {mergeManifests} from './manifests';
 export {mergeManifests} from './manifests';
 const HUB_NAMESPACE=800;
+export const worldNameLimit=100;
 import {mapProject} from '../scene-project';
 import {compatiblePreview,copyReplayBase} from './compatible-preview';
 import {independentFreezer} from './placement';
@@ -26,7 +27,7 @@ export function newWorld(hash:string,build:string):WorldProject {
 }
 export function validateWorld(w:WorldProject){
   if(w?.native){validateNativeWorld(nativeDocument(w));return;}validateFolders(w?.levelGroups,w?.levels??[]);
-  if(!w||w.format!=='sinking-star-world'||![1,2,3,4].includes(w.version)||!/^[a-f0-9]{12}$/.test(w.id)||typeof w.name!=='string'||w.name.length>100||!/^[a-f0-9]{64}$/.test(w.sourceHash)||typeof w.sourceBuild!=='string')throw new Error('大地图工程格式无效');
+  if(!w||w.format!=='sinking-star-world'||![1,2,3,4].includes(w.version)||!/^[a-f0-9]{12}$/.test(w.id)||typeof w.name!=='string'||w.name.length>worldNameLimit||!/^[a-f0-9]{64}$/.test(w.sourceHash)||typeof w.sourceBuild!=='string')throw new Error('大地图工程格式无效');
   validateEditor(w.map?.editor);
   const m=w.map,spatial=w.version===4,limit=spatial?worldXYLimit:128;
   const coordinate=(n:unknown)=>typeof n==='number'&&Number.isInteger(n)&&Math.abs(n)<10000;

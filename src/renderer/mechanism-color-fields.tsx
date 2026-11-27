@@ -4,7 +4,7 @@ import {mechanismHex,mechanismRgb} from '../mechanism-color';
 import {uiText,useEditorLanguage} from './language';
 import {IconButton} from './studio-ui';
 
-export function MechanismColorFields({color,onChange,disabled=false}:{color:string;onChange:(color:string)=>void;disabled?:boolean}){
+export function MechanismColorFields({color,onChange,disabled=false,paletteLabel="机关调色板"}:{color:string;onChange:(color:string)=>void;disabled?:boolean;paletteLabel?:string}){
   useEditorLanguage();
   const [draft,setDraft]=useState(color);
   const [emptyChannel,setEmptyChannel]=useState<number|null>(null);
@@ -12,7 +12,7 @@ export function MechanismColorFields({color,onChange,disabled=false}:{color:stri
   const rgb=mechanismRgb(draft);
   function change(next:string){setDraft(next);onChange(next);}
   return <div className="s-mechanism-rgb">
-    <label className="s-mechanism-swatch"><input type="color" aria-label={uiText("机关调色板")} value={draft} disabled={disabled} onChange={event=>change(event.target.value)}/><code>{draft.toUpperCase()}</code></label>
+    <label className="s-mechanism-swatch"><input type="color" aria-label={uiText(paletteLabel)} value={draft} disabled={disabled} onChange={event=>change(event.target.value)}/><code>{draft.toUpperCase()}</code></label>
     {(['R','G','B'] as const).map((axis,index)=><label key={axis}>{axis}<input type="number" aria-label={axis+' 0–255'} min={0} max={255} step={1} value={emptyChannel===index?'':rgb[index]} disabled={disabled} onBlur={()=>setEmptyChannel(null)} onChange={event=>{
       const value=event.target.valueAsNumber;
       setEmptyChannel(Number.isFinite(value)?null:index);

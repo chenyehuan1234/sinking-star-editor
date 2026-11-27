@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import * as T from 'three';
 import {SceneModelBatches} from '../src/renderer/scene-model-batches';
 import {SelectionOutlines} from '../src/renderer/selection-outlines';
+import {nativeMaterialTints} from '../src/renderer/preview-materials';
 
 test('repeated meshes batch opaque surfaces and keep each transparent surface on its original mesh',()=>{
   const root=new T.Group();
@@ -52,6 +53,47 @@ test('repeated meshes batch opaque surfaces and keep each transparent surface on
     for(const {object,materials} of records)assert.equal(object.material,materials);
   }finally{
     models.dispose();geometry.dispose();solid.dispose();glass.dispose();
+  }
+});
+
+test('tinted mechanism parts share a batch while ordered transparent parts retain their own material',()=>{
+  const root=new T.Group(),models=new SceneModelBatches(root);
+  const geometry=new T.BoxGeometry(1,1,1);
+  const frame=new T.MeshStandardMaterial({color:0xc8ad86});
+  const glow=new T.MeshStandardMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,forceSinglePass:true});
+  const glass=new T.MeshStandardMaterial({transparent:true,opacity:.4});
+  const originals=Array.from({length:6},(_,i)=>{
+    const tint=new T.Color().setRGB((i+1)/6,.4,.7);
+    const materials=[frame,glow,glass].map(base=>{
+      const copy=base.clone();
+      copy.color.multiply(tint);
+      nativeMaterialTints.set(copy,{base,color:tint});
+      return copy;
+    });
+    geometry.groups.forEach((group,index)=>group.materialIndex=index%materials.length);
+    const mesh=new T.Mesh(geometry,materials),group=new T.Group();
+    group.userData.framingVisible=true;group.position.x=i;group.add(mesh);root.add(group);
+    return {mesh,tint,materials};
+  });
+  try{
+    models.render(()=>{
+      assert.equal(models.root.children.length,1);
+      const batch=models.root.children[0] as T.InstancedMesh<T.BufferGeometry,T.Material[]>;
+      assert.equal(batch.count,6);
+      assert.equal(batch.material[0],frame);assert.equal(batch.material[1],glow);
+      assert.equal(batch.material[2].visible,false);
+      originals.forEach(({mesh,tint,materials},i)=>{
+        const stored=new T.Color();
+        batch.getColorAt(i,stored);
+        assert.ok(stored.toArray().every((value,n)=>Math.abs(value-tint.toArray()[n])<1e-6));
+        assert.equal(mesh.material[0].visible,false);assert.equal(mesh.material[1].visible,false);
+        assert.equal(mesh.material[2],materials[2]);
+      });
+    });
+    for(const {mesh,materials} of originals)assert.equal(mesh.material,materials);
+  }finally{
+    models.dispose();geometry.dispose();frame.dispose();glow.dispose();glass.dispose();
+    originals.forEach(({materials})=>materials.forEach(material=>material.dispose()));
   }
 });
 

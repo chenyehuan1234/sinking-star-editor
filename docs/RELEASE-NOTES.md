@@ -1,3 +1,23 @@
+# v0.14.1 · 立体 AI 关卡与方块配色
+
+## 中文
+
+- **方块与晶体染色**。选中物件后在属性里用调色板或 RGB 0–255 调整，也可以多选统一配色。颜色写入原生材质字段。AI 立体关卡里的 `rock` 和 `crystal` 可用 `color: "#RRGGBB"`。
+- **立体 AI 格式**。可在任意高度摆放和叠放地形、水域、水流、荷叶与机关。门闸支持六向开合，开关和发射器支持 50% 尺寸与四分格位置。竖直栅栏按格边放置，水平栅栏按格心和表面高度放置。石块使用一格高的原版外观。零出口草稿可先导入编辑。
+- **批量导入与关卡资料**。AI ZIP 可按文件夹分组导入工程。选择 JSON、粘贴文本和 ZIP 中的 JSON 均移除原先的 512 物件和 256 KiB 限制。关卡库可多选删除。工程可直接导出选中分组的关卡资料供 AI 阅读。
+- **编辑与试玩修复**。方向键、拖动和移动柄保留物件原有的小数坐标。修复同一关内单人和多控组无法轮换，以及长工程标题导致的单关试玩失败。AI 水域沿用素材库的原版水材质，编辑器水面取消细波纹。
+- **界面与性能**。优化多物件场景的模型批处理、地形更新与缩略图生成。完善米白主题的首页分组和编辑工作台配色，成功提示短暂显示。
+
+## English
+
+- **Block and crystal colors.** Select one or more blocks or crystals and use the color picker or RGB 0–255 fields in the inspector. The editor writes the native tint fields. AI-designed 3D levels accept `color: "#RRGGBB"` for rocks and crystals.
+- **3D AI level format.** Place and stack terrain, water, currents, lily pads, and mechanisms at different heights. Gates open in six directions. Switches and beam emitters support half scale and quarter-cell positions. Vertical fences use cell edges. Horizontal grates sit at the center of a cell at the specified height. Standard rocks use the one-cell model. Levels without an exit can be imported as drafts.
+- **Batch import and level data export.** Import ZIP files into projects, grouped by folder. JSON file, pasted text, and ZIP entries accept more than 512 objects and 256 KiB. The local library supports multi-select deletion. Export a whole project level group as JSON for AI analysis.
+- **Editing and playtest fixes.** Keyboard movement, direct dragging, and the move gizmo preserve fractional positions. Fixed switching between independent characters and control groups and single-level playtest failures with long project names. AI water uses the native library material. The editor shows a flat water surface.
+- **Interface and performance.** Improved model batching, terrain updates, and thumbnail generation. Refined the warm light theme for project groups and the workspace. Success messages now clear automatically.
+
+---
+
 # v0.14.0 · 关卡社区新版
 
 ## 中文

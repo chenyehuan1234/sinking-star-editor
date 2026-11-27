@@ -32,7 +32,6 @@ export class DownloadLibrary {
       try {
         const entry=JSON.parse(await fs.readFile(path.join(this.folder,name),'utf8')) as DownloadedLevel;
         if(entry.key+'.json'!==name)return null;
-        await fs.access(this.filename(entry.key,'gz'));
         return await this.withLocalEdit(entry).catch(()=>entry);
       }catch{return null;}
     }));
@@ -106,13 +105,28 @@ export class DownloadLibrary {
     }
     await atomicWrite(this.filename(key,'json'),JSON.stringify(item));
   }
-  async remove(key:string,trash:(file:string)=>Promise<void>){
+  async removalPaths(key:string){
     const item=await this.rawItem(key);
     await this.materializing.get(key);
-    if(item.origin==='local'&&await this.editStat(key))await trash(this.filename(key,'sstar.json'));
-    await trash(this.filename(key,'gz'));
-    await trash(this.filename(key,'json'));
-    await fs.rm(this.filename(key,'preview.json'),{force:true});
+    const names=[...(item.origin==='local'&&await this.editStat(key)?[this.filename(key,'sstar.json')]:[]),this.filename(key,'gz'),this.filename(key,'json')];
+    const present=[];
+    for(const name of names){
+      const info=await fs.lstat(name).catch(error=>{if(error.code!=='ENOENT')throw error;});
+      if(!info)continue;
+      if(!info.isFile()||info.isSymbolicLink())throw Error('关卡库文件已移动或替换，请先刷新列表');
+      present.push(name);
+    }
+    return present;
+  }
+  async remove(key:string,trash:(file:string)=>Promise<void>){
+    const files=await this.removalPaths(key);
+    let removed=0;
+    try{for(const file of files){await trash(file);removed++;}}
+    catch(error){
+      if(!removed)throw error;
+      throw Error('此条目部分文件已移入回收站，可重试清理剩余文件。'+(error instanceof Error?error.message:String(error)));
+    }
+    await fs.rm(this.filename(key,'preview.json'),{force:true}).catch(()=>{});
   }
   async file(key:string){const item=await this.rawItem(key);const file=this.filename(key,item.origin==='local'&&await this.editStat(key)?'sstar.json':'gz');await fs.access(file);return file;}
   async signature(key:string){

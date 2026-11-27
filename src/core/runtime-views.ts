@@ -1,20 +1,23 @@
 import {writeEntities, type EntityFile, type EntityRecord} from './entities';
 import type {PropertyCodec} from './properties';
+import {runtimeCharacterAnchors} from './character-control';
 
 export function writeRuntimeEntities(file:EntityFile,c?:PropertyCodec):Buffer {
   if(!c)return writeEntities(file);
+  const replacements=runtimeCharacterAnchors(c,file.records);
+  const serialize=()=>writeEntities(replacements.size?{...file,records:file.records.map(r=>replacements.get(r.id)??r)}:file);
   const settings=file.records.find(r=>r.type==='Settings');
-  if(!settings||!c.parse(settings).complete)return writeEntities(file);
+  if(!settings||!c.parse(settings).complete)return serialize();
   const split=Boolean(c.get(settings,'per_screen_camera',false));
   const scrolls=file.records.filter(r=>r.type==='View_Giver'&&c.parse(r).complete);
-  if(!scrolls.length)return writeEntities(file);
+  if(!scrolls.length)return serialize();
   const overviewFields=['map_overview_id','map_overview_id_2'] as const;
   const linked=scrolls.map(scroll=>({
     scroll,
     ids:overviewFields.map(field=>Number(c.get(scroll,field,0))),
     name:String(c.get(scroll,'viewpoint_name',''))
   })).filter(({ids,name})=>split?name&&name!=='overview':ids.some(Boolean));
-  if(!linked.length)return writeEntities(file);
+  if(!linked.length)return serialize();
 
   const cameras=file.records.filter(r=>r.type==='Camera_Control'&&c.parse(r).complete);
   const overviews=new Map(cameras.filter(r=>c.get(r,'is_for_map_overview',false)).map(r=>[r.id,r]));
@@ -26,7 +29,7 @@ export function writeRuntimeEntities(file:EntityFile,c?:PropertyCodec):Buffer {
     namedViews.set(name,auxiliary&&!namedViews.has(name)?r:null);
   }
   const occupied=new Set([...cameras.map(r=>String(c.get(r,'entity_name',''))),...scrolls.map(r=>String(c.get(r,'viewpoint_name','')))]);
-  const replacements=new Map<number,EntityRecord>(),names=new Map<number,string>();
+  const names=new Map<number,string>();
   for(const {scroll,ids,name:authored} of linked){
     const auxiliary=namedViews.get(authored);
     if(split){
@@ -55,5 +58,5 @@ export function writeRuntimeEntities(file:EntityFile,c?:PropertyCodec):Buffer {
     overviewFields.forEach((field,index)=>{if(overviews.has(ids[index]))values[field]=0;});
     replacements.set(scroll.id,c.patch(scroll,values));
   }
-  return writeEntities(replacements.size?{...file,records:file.records.map(r=>replacements.get(r.id)??r)}:file);
+  return serialize();
 }

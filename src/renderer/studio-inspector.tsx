@@ -11,11 +11,10 @@ import {gateDisplayName} from '../gate-library';
 import {beamColors,beamColorValues,beamDirection,beamDirectionEdits,beamDirections,beamEntityColor,beamEntityMount,isBeamColor,type BeamColor} from '../beam-emitter';
 import {GateDirectionControl} from './gate-controls';
 import {MechanismColorFields} from './mechanism-color-fields';
-import {entityMechanismColor,entityMechanismColorChanges} from '../mechanism-color';
+import {entityMechanismColor,entityMechanismColorChanges,entityTintValues,mechanismHexFromTint} from '../mechanism-color';
 import {ordinaryChannelObject} from '../placement-edit';
 import {assetFamilies} from '../asset-variants';
 import {categoryOf,channelHue} from './scene-display';
-import {terrainTint} from '../terrain-paint';
 import{CharacterControlInspector}from'./character-control';
 import React,{useEffect,useMemo,useRef,useState}from'react';import * as T from'three';import type{EditOp,EntityView,Vec3}from'../shared';import type{ObjectCatalog,ObjectField,NativeValue,ObjectPreset}from'../catalog-types';
 import {PrismInspector} from './prism-inspector';
@@ -112,6 +111,8 @@ export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,
     return <label className={'s-field '+(f.name==='flavor'?'channel':'')} key={f.name}>{f.name==='flavor'&&<i style={{background:`hsl(${channelHue(current)} 55% 65%)`}}/>}{label}{entity.type==='Gate'&&f.name==='height'&&<small>{entities.every(e=>e.nativeProperties?.find(p=>p.field.name==='height')?.defaulted)?uiText("原生默认 1"):uiText("显式设置")}</small>}<BufferInput label={label} value={current} type={f.kind==='string'?'text':'number'} integer={f.kind!=='string'&&f.kind!=='number'} onPreview={f.kind==='string'?undefined:v=>property(f.name,f.size===8?v:Number(v),true)} onCommit={v=>property(f.name,f.kind==='string'?v:f.size===8?v:Number(v))}/></label>;
   }
   function profile(p:ObjectPreset){if(p.type==='Gate'&&catalog&&!p.placementValues)p=configureGate(catalog,p,gateLibraryDraft(catalog,p));const placementValues=p.placementValues?Object.fromEntries(Object.entries(p.placementValues).filter(([key])=>p.type!=='Gate'||!['flavor','notted','open'].includes(key))):undefined;onApply(entities.flatMap<EditOp>(e=>[{kind:'profile',id:e.id,template:p.template,sourceId:p.sourceId,...(e.type==='Gate'?{preserveGateResponse:true as const}:{})},...(placementValues?[{kind:'properties' as const,id:e.id,values:placementValues},{kind:'transform' as const,id:e.id,yaw:p.placementYaw??0}]:[])]));setProfileOpen(false);}
+  const blockColor=entities.every(e=>e.editable&&e.type==='Rock'&&
+    !(Number(e.nativeProperties?.find(p=>p.field.name==='properties')?.value)&2));
   const beam=sameType&&entity.type==='Promesst_Light';
   const beamColor=beam?common(entities,beamEntityColor):'';
   const freezer=sameType&&entity.type==='Freezer'&&!!references;
@@ -158,10 +159,14 @@ export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,
     <MechanismColorFields key={entity.id} color={entityMechanismColor(entity)} disabled={busy}
       onChange={color=>onApply([{kind:'properties',id:entity.id,values:entityMechanismColorChanges(entity,color)}])}/>
   </details>}
+  {blockColor&&<details className="s-inspector-section" open>
+    <summary>{uiText("方块与晶体配色")} <small>RGB 0–255</small></summary>
+    <MechanismColorFields key={key} color={mechanismHexFromTint(entity.tint??[1,1,1])} disabled={busy} paletteLabel="方块调色板"
+      onChange={color=>onApply(entities.map(e=>({kind:'properties',id:e.id,values:entityTintValues(color)})))}/>
+  </details>}
   {entities.every(e=>e.editable&&['Inanimate','Decal'].includes(e.type)&&categoryOf(e)==='terrainArt')&&<section className="s-terrain-palette">
     <label><span>{uiText("地形模型染色")}</span><input type="color" aria-label={uiText("地形模型染色")} disabled={busy} value={'#'+new T.Color().setRGB(...(entity.tint??[1,1,1])).getHexString()} onChange={e=>{
-      const [red,green,blue]=terrainTint(e.target.value);
-      onApply(entities.map(entity=>({kind:'properties',id:entity.id,values:{'tint_color_a.x':red,'tint_color_a.y':green,'tint_color_a.z':blue}})));
+      onApply(entities.map(entity=>({kind:'properties',id:entity.id,values:entityTintValues(e.target.value)})));
     }}/></label>
     <small className="s-muted">{uiText("适用于支持染色的原生材质。")}</small>
   </section>}

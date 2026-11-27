@@ -1,9 +1,11 @@
-import {aiBeamColors,aiHeroPresets,aiLevelVersion,aiPlacementOrder,aiTerrainColorKey,isAiMirror,type AiLevel,type AiLevelIssue,type AiMirrorReflection,type AiMirrorType} from '../ai-level';
+import {aiBeamColors,aiHeroPresets,aiObjectZ,aiSlots,aiWaterDirections,aiPlacementOrder,aiTerrainColorKey,isAiMirror,type AiLevel,type AiLevelIssue,type AiMirrorReflection,type AiMirrorType} from '../ai-level';
 import {configureBeam} from '../beam-emitter';
 import type {NativeValue,ObjectCatalog,ObjectPreset} from '../catalog-types';
 import {nativeQuaternion} from '../editor-math';
-import {configureColorSwitch,switchSource} from '../mechanism-color';
+import {configureColorSwitch,entityTintValues,switchSource} from '../mechanism-color';
 import {colorGate} from '../mechanism-placement';
+import {gateDirectionChanges} from '../gate-config';
+import type {WaterDirection} from '../water-edit';
 import {floorFace,terrainPlacementFaces,type TerrainFacePaint} from '../terrain-paint';
 import type {EditorProject,PrefabOp,TerrainOp,Vec3} from '../shared';
 import {blankHeroId,createBlank} from './blank';
@@ -29,44 +31,50 @@ export class AiLevelConversionError extends Error {
 
 /** The caller validates the interchange document before translating it to regular edit operations. */
 export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg:GamePackage,codec:PropertyCodec):EditorProject {
-  const height=level.grid.length, width=level.grid[0].length;
-  const layered=level.version===aiLevelVersion;
-  const project=createBlank(catalog.sourceHash,catalog.build,layered?4:width+2,layered?4:height+2);
+  const [width,height]=level.version===3?level.size:[level.grid[0].length,level.grid.length];
+  const project=createBlank(catalog.sourceHash,catalog.build,level.version===1?width+2:4,level.version===1?height+2:4);
   Object.assign(project,{version:3,name,title:level.name});
-  const nativePosition=([col,row]:[number,number],z=0):Vec3=>[col+1,height-row,z];
+  const nativePosition=([col,row]:readonly number[],z=0):Vec3=>[col+1,height-row,z];
   project.operations.push({kind:'delete',id:blankHeroId});
   const terrainColors=level.terrainColors;
   const faces:TerrainFacePaint[]=[];
-  if(layered){
+  if(level.version!==1){
     // Remove the small blank template floor before adding the authored cells.
     const cells:TerrainOp['cells']=Array.from({length:16},(_,i)=>({x:i%4,y:Math.floor(i/4),z:-1,solid:false}));
     project.operations.push({kind:'terrain',id:0,cells});
     const terrain:Vec3[]=[];
-    const colors=new Map(terrainColors?.cells?.map(({surface,at:[x,y],color})=>[aiTerrainColorKey(surface,x,y),color]));
-    for(let row=0;row<height;row++) for(let col=0;col<width;col++){
-      const upper=level.grid[row][col];
-      if(level.lowerGrid![row][col]==='.'){
-        const cell=nativePosition([col,row],-2);
-        terrain.push(cell);
-        const color=colors.get(aiTerrainColorKey('lowerFloor',col,row))??terrainColors?.lowerFloor;
-        if(color)faces.push({cell,face:floorFace,color});
-      }
-      if(upper!=='~'){
-        const cell=nativePosition([col,row],-1);
-        terrain.push(cell);
-        const color=colors.get(aiTerrainColorKey('floor',col,row));
-        if(color)faces.push({cell,face:floorFace,color});
-      }
-      if(upper==='#'){
-        const cell=nativePosition([col,row],0);
-        terrain.push(cell);
-        const override=colors.get(aiTerrainColorKey('wall',col,row));
-        const color=override??terrainColors?.wall;
-        if(color)faces.push({cell,face:floorFace,color});
-        if(override)faces.push(...terrainPlacementFaces([cell],'wall',override));
+    if(level.version===3){
+      for(const {z,solid} of level.layers)solid?.forEach((line,y)=>{
+        for(let x=0;x<line.length;x++)if(line[x]==='#')terrain.push(nativePosition([x,y],z-1));
+      });
+      for(const {at,surface,color} of terrainColors?.cells??[])faces.push(...terrainPlacementFaces([nativePosition(at,at[2]!-1)],surface==='floor'?'floor':'wall',color));
+    }else{
+      const colors=new Map(terrainColors?.cells?.map(({surface,at:[x,y],color})=>[aiTerrainColorKey(surface,x,y),color]));
+      for(let row=0;row<height;row++) for(let col=0;col<width;col++){
+        const upper=level.grid[row][col];
+        if(level.lowerGrid![row][col]==='.'){
+          const cell=nativePosition([col,row],-2);
+          terrain.push(cell);
+          const color=colors.get(aiTerrainColorKey('lowerFloor',col,row))??terrainColors?.lowerFloor;
+          if(color)faces.push({cell,face:floorFace,color});
+        }
+        if(upper!=='~'){
+          const cell=nativePosition([col,row],-1);
+          terrain.push(cell);
+          const color=colors.get(aiTerrainColorKey('floor',col,row));
+          if(color)faces.push({cell,face:floorFace,color});
+        }
+        if(upper==='#'){
+          const cell=nativePosition([col,row],0);
+          terrain.push(cell);
+          const override=colors.get(aiTerrainColorKey('wall',col,row));
+          const color=override??terrainColors?.wall;
+          if(color)faces.push({cell,face:floorFace,color});
+          if(override)faces.push(...terrainPlacementFaces([cell],'wall',override));
+        }
       }
     }
-    project.operations.push({kind:'stamp',id:0,position:[0,0,0],yaw:0,bundle:{
+    if(terrain.length)project.operations.push({kind:'stamp',id:0,position:[0,0,0],yaw:0,bundle:{
       format:'sstar-region',version:2,sourceHash:project.sourceHash,sourceBuild:project.sourceBuild,
       name:level.name,sources:['3d_intro_heroes'],records:[],terrain,warnings:[],
     }});
@@ -86,10 +94,12 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   const sourceCamera=pkg.entries.some(entry=>entry.name===`data-common/${settingsTemplate}.entities`)?
     parseEntities(pkg.get(`data-common/${settingsTemplate}.entities`)).records.find(r=>r.type==='Camera_Control'&&codec.parse(r).complete&&
       !codec.get(r,'is_for_map_overview',false)&&!Number(codec.get(r,'minus_one_if_not_primary',0))):undefined;
-  if(!sourceCamera) throw new AiLevelConversionError({path:'$.grid',message:'当前游戏安装缺少可用的单屏镜头预设。'});
-  const fov=45, distance=Math.max(width+2,height+2)*1.4;
+  if(!sourceCamera) throw new AiLevelConversionError({path:level.version===3?'$.layers':'$.grid',message:'当前游戏安装缺少可用的单屏镜头预设。'});
+  const heights=level.version===3?[...level.layers.filter(layer=>[layer.solid,layer.water].some(rows=>rows?.some(row=>/[^.]/.test(row)))).map(layer=>layer.z),...level.objects.map(aiObjectZ)]:[0];
+  const minZ=Math.min(...heights),maxZ=Math.max(...heights);
+  const fov=45, distance=Math.min(2000,Math.max(width+2,height+2,maxZ-minZ+2)*1.4);
   project.camera={mode:'single',origin:[-2,-2],screenSize:[width+6,height+6],margins:[0,0], controls:[{
-    id:sourceCamera.id,target:[(width+1)/2,(height+1)/2,0],upDistance:distance,
+    id:sourceCamera.id,target:[(width+1)/2,(height+1)/2,(minZ+maxZ)/2],upDistance:distance,
     southDistance:distance*.23,lookAtSouthDistance:0,fov,
   }]};
 
@@ -101,7 +111,7 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
     return selected.get(key);
   };
   const simplePresets={
-    rock:['Rock','GAME_PROM_Boulder_A'], crystal:['Rock','GAME_SOKO_Crystal_A'],
+    rock:['Rock','GAME_PROM_Boulder_B'], crystal:['Rock','GAME_SOKO_Crystal_A'],
     gem:['Gem',''], gem_slot:['Gem_Slot',''], goblin:['Monster','soko1_goblin'], dragon:['Monster','soko1_dragon'],
   } as const;
 
@@ -109,8 +119,32 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   const indices=new Map(level.objects.map((object,index)=>[object,index]));
   const groupMembers=new Map<string,number[]>();
   let heroOrder=0;
-  for(const [i,object] of order.entries()) {
-    const id=900*0x100000+1+i, position=nativePosition(object.at,object.z);
+  let nextId=900*0x100000+1;
+  if(level.version===3)for(const {z,water} of level.layers){
+    if(!water)continue;
+    const cells=new Map<'.'|'~'|keyof typeof aiWaterDirections,[number,number][]>();
+    for(const [row,line] of water.entries())for(const [col,value] of [...line].entries()){
+      const symbol=value as '.'|'~'|keyof typeof aiWaterDirections;
+      const positions=cells.get(symbol)??[];
+      const [x,y]=nativePosition([col,row]);
+      positions.push([x,y]);cells.set(symbol,positions);
+    }
+    const wet=[...cells].flatMap(([symbol,positions])=>symbol==='.'?[]:positions);
+    if(!wet.length)continue;
+    const xs=wet.map(p=>p[0]),ys=wet.map(p=>p[1]);
+    const minX=Math.min(...xs),minY=Math.min(...ys),maxX=Math.max(...xs),maxY=Math.max(...ys),id=nextId++;
+    project.operations.push({kind:'waterCreate',id,position:[minX,minY,z],width:maxX-minX+1,height:maxY-minY+1});
+    const holes=(cells.get('.')??[]).filter(([x,y])=>x>=minX&&x<=maxX&&y>=minY&&y<=maxY);
+    if(holes.length)project.operations.push({kind:'water',id,mode:'hole',direction:0,cells:holes});
+    for(const [direction,code] of Object.entries(aiWaterDirections)){
+      const flow=cells.get(direction as keyof typeof aiWaterDirections);
+      if(flow?.length)project.operations.push({kind:'water',id,mode:'flow',direction:code as WaterDirection,cells:flow});
+    }
+  }
+  for(const object of order) {
+    const id=nextId++, position=nativePosition(object.at,aiObjectZ(object));
+    const slot=(object.type==='beam'||object.type==='switch')&&object.scale===0.5?object.slot:undefined;
+    if(slot){const [dx,dy]=aiSlots[slot];position[0]+=dx;position[1]-=dy;}
     const missing=()=>new AiLevelConversionError({path:`$.objects[${indices.get(object)}]`,message:'当前游戏安装缺少原生预设 {0}。',values:[object.type==='hero'?object.role:object.type]});
     let preset:ObjectPreset|undefined, yaw:number|undefined, values:Record<string,NativeValue>|undefined;
     if(object.type==='exit') {
@@ -133,12 +167,20 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       }
     } else if(object.type==='gate'||object.type==='switch') {
       const color=level.channels![object.channel],flavor=channels.get(object.channel)!;
-      if(object.type==='gate') preset=colorGate(catalog,color,{flavor,autoChannel:false,notted:object.inverted??false},'short');
+      if(object.type==='gate'){
+        const direction=object.facing??'DOWN',sideways=direction!=='UP'&&direction!=='DOWN';
+        const changes=sideways?gateDirectionChanges(true,false,{E:0,N:1,W:2,S:3}[direction]):{negate_direction:direction==='UP'};
+        preset=colorGate(catalog,color,{flavor,autoChannel:false,notted:object.inverted??false,sideways,negate_direction:direction==='UP',yaw:0,...changes},sideways?'side':direction==='UP'?'up':'short');
+        yaw=preset?.placementYaw;
+      }
       else {
         const source=switchSource(catalog);
         if(source)preset=configureColorSwitch(source,color,flavor);
       }
       values=preset?.placementValues;
+    } else if(object.type==='lily') {
+      preset=pick('lily',p=>p.type==='Lily'&&p.mesh==='GAME_SKIP_Lilypad_C'&&!p.signature.moving_direction&&!p.signature.movement_group&&!p.signature.nonmoving);
+      values={nonmoving:object.fixed??false};
     } else if(object.type==='beam') {
       const source=pick('horizontal-beam',p=>p.type==='Promesst_Light'&&p.mesh==='GAME_PROM_Laser_Base_A'&&
         !p.signature.vertical_up&&!p.signature.vertical_down&&!p.signature.reflected_vertically);
@@ -147,9 +189,14 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       values=preset?.placementValues;
     } else if(object.type==='fence') {
       // The native mesh is already offset half a cell along its local +X.
-      preset=pick('fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Straight_A'&&!p.signature.is_floor);
+      preset=pick('fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Straight_A'&&!p.values.is_floor);
       yaw=facingYaw[object.edge];
       values={blocking:true,is_floor:false};
+    } else if(object.type==='floor_fence') {
+      // The original grate spans one cell around its origin at the walking height.
+      preset=pick('floor_fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Ground_Straight_A'&&
+        Boolean(p.values.is_floor)&&!p.values.blocking&&p.materials.every(material=>!material));
+      yaw=facingYaw[object.facing??'E'];
     } else if(isAiMirror(object)) {
       const mode=object.reflection??'horizontal',mesh=mirrorMeshes[object.type][mode];
       preset=pick(object.type+':'+mode,p=>p.type==='Mirror'&&p.mesh===mesh&&
@@ -165,11 +212,12 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
         return true;
       });
       if(object.type==='goblin'||object.type==='dragon')yaw=facingYaw[object.facing];
+      if((object.type==='rock'||object.type==='crystal')&&object.color)values=entityTintValues(object.color);
     }
     if(!preset||!pkg.entries.some(e=>e.name===`data-common/${preset.template}.level_manifest`))throw missing();
     const op:PrefabOp={kind:'prefab',id,position,template:preset.template,sourceId:preset.sourceId,values};
     project.operations.push(op);
-    if(yaw!==undefined)project.operations.push({kind:'transform',id,rotation:nativeQuaternion(yaw)});
+    if(yaw!==undefined||slot)project.operations.push({kind:'transform',id,rotation:yaw===undefined?undefined:nativeQuaternion(yaw),scale:slot?[0.5,0.5,0.5]:undefined});
   }
   for(const ids of groupMembers.values()) if(ids.length>1)project.operations.push({kind:'control',id:ids[0],ids,targetId:ids[0]});
   return project;

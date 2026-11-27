@@ -3,12 +3,14 @@ import type {ProjectTabAction,ProjectTabState} from '../project-tabs';
 import {Icon} from './studio-ui';
 import {ProjectHome} from './project-home';
 import {LanguageSelector, uiText, uiMessage, useEditorLanguage} from './language';
+import {useTheme} from './ui-theme';
 import './project-tabs.css';
 
 const mime='application/x-sstar-project-tab';
 
 export function ProjectTabs(){
  useEditorLanguage();
+  useTheme();
   const api=window.projectTabs!;
   const [state,setState]=useState<ProjectTabState>({tabs:[]});
   const [error,setError]=useState('');

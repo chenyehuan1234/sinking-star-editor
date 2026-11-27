@@ -25,5 +25,14 @@ export function applyCharacterControl(c:PropertyCodec,file:EntityFile,op:Control
  // Detaching a group's anchor must leave its unselected members together.
  for(const [old,ids]of groups){if(!selected.has(old)||destination===old)continue;const remaining=ids.filter(id=>!selected.has(id));if(!remaining.length)continue;const next=remaining.find(id=>!groups.has(id));if(next===undefined)throw Error('原生控制关系含交叉锚点，请先选择整组角色后修改');reanchors.set(old,next);for(const id of remaining)if(byId.has(id))changes.set(id,next);}
  for(const id of selected)changes.set(id,destination??id);
- file.records=file.records.map(r=>{if(changes.has(r.id))return c.patch(r,{turn_order_id:changes.get(r.id)!});if(r.type==='Rock'){const old=Number(c.get(r,'transmute_stashed_turn_order_id',0));if(reanchors.has(old))return c.patch(r,{transmute_stashed_turn_order_id:reanchors.get(old)!});}return r;});
+ file.records=file.records.map(r=>{const anchor=changes.get(r.id);if(anchor!==undefined)return c.patch(r,{turn_order_id:anchor===r.id?0:anchor});if(r.type==='Rock'){const old=Number(c.get(r,'transmute_stashed_turn_order_id',0));if(reanchors.has(old))return c.patch(r,{transmute_stashed_turn_order_id:reanchors.get(old)!});}return r;});
+}
+
+/** Older editor operations and copies could serialize the leader as its own follower. */
+export function runtimeCharacterAnchors(c:PropertyCodec,records:EntityRecord[]){
+ const fixes=new Map<number,EntityRecord>();
+ for(const r of records)if(r.type==='Guy'&&c.parse(r).complete&&Number(c.get(r,'turn_order_id'))===r.id){
+  fixes.set(r.id,c.patch(r,{turn_order_id:0}));
+ }
+ return fixes;
 }

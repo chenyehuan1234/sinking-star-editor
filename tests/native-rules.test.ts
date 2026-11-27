@@ -57,6 +57,12 @@ test('同外观新角色默认独立，显式控制操作加入目标原生组�
  p.operations.push({kind:'prefab',id:a,template:'clone_maze',sourceId:source.id,position:[3,3,0]},{kind:'prefab',id:b,template:'clone_maze',sourceId:source.id,position:[5,3,0]});
  let f=file(p);assert.notEqual(key(f,a),key(f,b));assert.equal(c!.get(f.records.find(r=>r.id===a)!,'turn_order_id'),0);
  p.operations.push({kind:'control',id:a,ids:[a,b],targetId:a});f=file(p);assert.equal(key(f,a),key(f,b));
+ assert.equal(c!.get(f.records.find(r=>r.id===a)!,'turn_order_id'),0);
+ const legacy={...p,operations:[...p.operations,{kind:'properties' as const,id:a,values:{turn_order_id:a}}]};
+ assert.equal(c!.get(file(legacy).records.find(r=>r.id===a)!,'turn_order_id'),a);
+ const runtime=parseEntities(buildChanges(pkg!,legacy,c!).get('data-common/'+legacy.name+'.entities')!);
+ const [solo,leader,follower]=[hero.id,a,b].map(id=>runtime.records.find(r=>r.id===id)!);
+ assert.deepEqual([solo,leader,follower].map(r=>c!.get(r,'turn_order_id')),[0,0,a]);
  const alt=raw('on_command').records.find(r=>r.type==='Guy'&&c!.get(r,'mesh')==='cleric_alt')!;
  p.operations.push({kind:'profile',id:b,template:'on_command',sourceId:alt.id});f=file(p);assert.equal(c!.get(f.records.find(r=>r.id===b)!,'mesh'),'cleric_alt');assert.equal(key(f,a),key(f,b));assert.equal(key(f,hero.id),hero.id);
 });

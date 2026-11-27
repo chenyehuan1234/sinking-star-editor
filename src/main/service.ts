@@ -57,10 +57,17 @@ import {placeNative} from '../core/placement';
 import {migrateEntrances} from '../core/entries';
 import {nativeRegions} from '../core/native-regions';
 import {exportDocument,exportWorld} from '../core/export-scope';
+import {levelStudyData} from '../core/level-study';
 import type {ExportRequest,ExportResult} from '../export-types';
 import {designLevels, encodeShare, shareLevel, type ShareDesign} from '../core/share';
 
 const exec=promisify(execFile);
+async function exportFilePath(parent:string,target:string){
+  const file=path.join(parent,path.basename(target));
+  const entry=await fs.lstat(file).catch(error=>{if(error.code!=='ENOENT')throw error;});
+  if(entry?.isSymbolicLink())throw Error('导出文件不能是链接');
+  return file;
+}
 export async function atomicWrite(file:string,data:Buffer|string):Promise<void>{
   await fs.mkdir(path.dirname(file),{recursive:true});
   const temp=file+'.'+randomUUID()+'.tmp';
@@ -111,16 +118,41 @@ export class EditorService {
     return encodeShare(design,'project',editorVersion,levels);
   }
   async exportDesign(request:ExportRequest,target:string):Promise<ExportResult>{
-    if(!request||!['project','runtime'].includes(request.format))throw Error('导出类型无效');
-    const source=request.project;if(source.format==='sinking-star-world')await this.checkWorld(source);else await this.nativeIndex(source);
-    const parent=await fs.realpath(request.format==='project'?path.dirname(target):target);
+    if(!request||!['project','runtime','study'].includes(request.format))throw Error('导出类型无效');
+    const source=request.project.format==='sinking-star-world'&&request.project.native?nativeDocument(request.project):request.project;
+    let nativeIndex:NativeWorldIndex|undefined;
+    if(source.format==='sinking-star-world')await this.checkWorld(source);else nativeIndex=await this.nativeIndex(source);
+    const parent=await fs.realpath(request.format==='runtime'?target:path.dirname(target));
     for(const protectedRoot of[this.gamePath,this.campaigns.saves,this.testRoot])if(protectedRoot){const rel=path.relative(await fs.realpath(protectedRoot).catch(()=>protectedRoot),parent);if(!rel||!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel))throw Error('请选择游戏、正式存档及试玩副本以外的导出位置');}
+    if(request.format==='study'){
+      const scoped=exportWorld(source,request.scope);
+      const levels:WorldProject['levels']=scoped.format==='sinking-star-world'?scoped.levels:scoped.scenes??nativeIndex!.levels.filter(id=>id!=='overworld').map(id=>({id,title:id,project:nativeScene(scoped,id)!}));
+      const folders=new Map((scoped.format==='sinking-star-world'?scoped.levelGroups:scoped.directory)?.map(group=>[group.id,group.title]));
+      const rows=[];
+      const bounds={min:[-Infinity,-Infinity,-Infinity] as Vec3,max:[Infinity,Infinity,Infinity] as Vec3};
+      if(!this.codec)throw Error('当前游戏缺少已验证的类型信息');
+      for(const {id,title,project,folderId} of levels){
+        try{
+          const file=applyProject(this.pkg,project,this.codec);
+          const view=levelView(this.pkg,project.template,file,this.codec,bounds);
+          rows.push({...levelStudyData(id,title,view),group:folderId?folders.get(folderId):undefined});
+        }catch(error){throw Error(title+'：'+(error instanceof Error?error.message:String(error)));}
+        await new Promise<void>(resolve=>setImmediate(resolve));
+      }
+      const file=await exportFilePath(parent,target);
+      const study={format:'sstar-level-study',version:1,title:source.name,sourceBuild:source.sourceBuild,levelCount:rows.length,
+        coordinates:'Native game coordinates [x,y,z], with Z up. Terrain runs [z,y,minX,maxX] cover solid cells inclusively; z is the top surface of each cell.',
+        notes:'Effective layouts for analysis. Gameplay properties use native names and game defaults apply to absent fields. Matching character controlGroup values move together. Links can point outside the selection. Decoration, resource files, player saves and solutions are excluded. This is not an editor import format.',
+        levels:rows};
+      await atomicWrite(file,JSON.stringify(study,null,2));
+      return {path:file,files:1};
+    }
     if(source.format==='sinking-star-native-world'&&source.version===5&&request.scope.mode!=='world'){const selected=new Set(request.scope.levelIds);for(const l of source.scenes!.filter(l=>selected.has(l.id))){const file=applyProject(this.pkg,l.project,this.codec);for(const r of file.records.filter(r=>r.type==='Door'))for(const field of ['target_level','switch_to_level_set']){const target=String(this.codec!.get(r,field,''));if(source.scenes!.some(l=>l.id===target)&&!selected.has(target))throw Error('「'+l.title+'」出口依赖未选关卡 '+target+'，请一并导出');}}}const scoped=exportWorld(source,request.scope),document=exportDocument(source,request.scope);
     if(scoped.format==='sinking-star-world'){
       for(const l of scoped.levels){const file=applyProject(this.pkg,l.project,this.codec);for(const r of file.records.filter(r=>r.type==='Door'))for(const field of['target_level','switch_to_level_set']){const name=String(this.codec!.get(r,field,''));if(!name)continue;const match=source.format==='sinking-star-world'?source.levels.find(t=>name===`ed_${source.id}_${t.id}`||name===t.project.name):undefined;if(match&&!scoped.levels.some(t=>t.id===match.id))throw Error(`「${l.title}」的 ${field} 依赖未选关卡「${match.title}」，请一并导出`);if(match&&request.format==='runtime')l.project.operations.push({kind:'properties',id:r.id,values:{[field]:`ed_${scoped.id}_${match.id}`}});}}
     }
     if(request.format==='project'){
-      const file=path.join(parent,path.basename(target));try{if((await fs.lstat(file)).isSymbolicLink())throw Error('导出文件不能是链接');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+      const file=await exportFilePath(parent,target);
       await atomicWrite(file,JSON.stringify(document,null,2));return{path:file,files:1};
     }
     await this.verifySourceHash();let output:Buffer,resources:{source:string;target:string}[]=[];

@@ -1,7 +1,20 @@
 import type{EntityFile,EntityRecord}from'./entities';import{parseEntities}from'./entities';import type{PropertyCodec}from'./properties';import type{GamePackage}from'./package';import type{WaterCreateOp,WaterPaintOp,WaterResizeOp,WaterView}from'../shared';import{waterValue,waterIndex}from'../water-edit';
-export const WATER_TEMPLATE='skipping_near_beams_v2';
+export const WATER_TEMPLATE='end1';
+const libraryWaterMaterial='Ocean_Basic_Prom-child~'+WATER_TEMPLATE;
+const libraryWaterSources=new WeakMap<GamePackage,EntityRecord>();
+
+function libraryWaterSource(pkg:GamePackage,codec:PropertyCodec){
+ const cached=libraryWaterSources.get(pkg);
+ if(cached)return cached;
+ const source=parseEntities(pkg.get('data-common/'+WATER_TEMPLATE+'.entities')).records.find(record=>
+   record.type==='Ocean_Map'&&Number(codec.get(record,'kind'))===0&&(codec.get(record,'materials',[]) as string[]).includes(libraryWaterMaterial));
+ if(!source)throw Error('当前原游戏版本缺少基础水域');
+ libraryWaterSources.set(pkg,source);
+ return source;
+}
 export function validateWaterOp(op:WaterCreateOp|WaterPaintOp|WaterResizeOp){
  if(!Number.isInteger(op.id)||op.id<1||op.id>0xffffffff)throw Error('水域 ID 无效');
+ if(op.kind==='waterCreate'&&op.appearance!==undefined&&op.appearance!=='clear')throw Error('水域外观无效');
  if(op.kind==='water'){if(!['flow','still','water','hole'].includes(op.mode)||!Number.isInteger(op.direction)||op.direction<0||op.direction>4||op.mode==='flow'&&!op.direction||!Array.isArray(op.cells)||!op.cells.length||op.cells.length>4096||op.cells.some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isInteger(n)||Math.abs(n)>10000)))throw Error('水流方向或笔画数据无效（最多 4096 格）');}
  else if(!Number.isInteger(op.width)||!Number.isInteger(op.height)||op.width<1||op.height<1||op.width>128||op.height>128||op.width*op.height>4096||!Array.isArray(op.position)||op.position.length!==3||op.position.some(n=>!Number.isInteger(n)||Math.abs(n)>10000))throw Error('水域尺寸必须为正整数，最多 4096 格；位置和高度必须为整数');
 }
@@ -44,8 +57,13 @@ export function waterView(c:PropertyCodec,f:EntityFile,r:EntityRecord):WaterView
 }
 export function applyWater(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:WaterCreateOp|WaterPaintOp|WaterResizeOp){validateWaterOp(op);
  if(op.kind==='waterCreate'){
-  if(f.records.some(r=>r.id===op.id))throw Error('新水域 ID 冲突');const source=parseEntities(pkg.get('data-common/'+WATER_TEMPLATE+'.entities')).records.find(r=>r.type==='Ocean_Map'&&Number(c.get(r,'kind'))===0);if(!source)throw Error('当前原游戏版本缺少基础水域');const typeIndex=f.types.indexOf('Ocean_Map');if(typeIndex<0)throw Error('当前场景缺少水域类型');let r={...source,id:op.id,typeIndex};const clear:Record<string,number|string>={entity_name:'自定义水域',group_id:0};for(const field of c.parse(r).fields)if(field.schema.pid)clear[field.schema.name]=0;r=c.patch(r,clear);const[x,y,z]=op.position;
-  f.records.push(c.patch(r,{'position.x':x,'position.y':y,'position.z':z,'visual_position.x':x,'visual_position.y':y,'visual_position.z':z,'orientation.x':0,'orientation.y':0,'orientation.z':0,'orientation.w':1,'scale.x':1,'scale.y':1,'scale.z':1,'grid.corner.x':0,'grid.corner.y':0,'grid.corner.z':0,'grid.squares_x':op.width,'grid.squares_y':op.height,'grid.num_squares':op.width*op.height,'grid.wrapping':false,kind:0,sink:.1,detect_holes:false,ocean_values:Array(op.width*op.height).fill(1)}));return;
+  if(f.records.some(r=>r.id===op.id))throw Error('新水域 ID 冲突');
+  const source=libraryWaterSource(pkg,c);
+  const typeIndex=f.types.indexOf('Ocean_Map');if(typeIndex<0)throw Error('当前场景缺少水域类型');
+  const r={...source,id:op.id,typeIndex},values:Record<string,number|string>={entity_name:'自定义水域',group_id:0};
+  for(const field of c.parse(r).fields)if(field.schema.pid)values[field.schema.name]=0;
+  const [x,y,z]=op.position;
+  f.records.push(c.patch(r,{...values,'position.x':x,'position.y':y,'position.z':z,'visual_position.x':x,'visual_position.y':y,'visual_position.z':z,'orientation.x':0,'orientation.y':0,'orientation.z':0,'orientation.w':1,'scale.x':1,'scale.y':1,'scale.z':1,'grid.corner.x':0,'grid.corner.y':0,'grid.corner.z':0,'grid.squares_x':op.width,'grid.squares_y':op.height,'grid.num_squares':op.width*op.height,'grid.wrapping':false,kind:0,detect_holes:false,ocean_values:Array(op.width*op.height).fill(1)}));return;
  }
  const index=f.records.findIndex(r=>r.id===op.id),r=f.records[index];if(!r||r.type!=='Ocean_Map'||!c.parse(r).complete)throw Error('目标水域不存在或不能解析');const view=waterView(c,f,r);if(view.error)throw Error(view.error);const l=waterLayout(c,r);
  if(op.kind==='water'){

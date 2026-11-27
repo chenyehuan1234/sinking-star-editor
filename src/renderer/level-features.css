@@ -35,4 +35,4 @@
 .s-terrain-placement-popover select{border:1px solid var(--tone-536572,#536572);border-radius:3px;background:var(--tone-17242d,#17242d);color:inherit;padding:5px;font:inherit}
 .s-terrain-placement-swatch,.s-terrain-placement-popover footer button{display:inline-flex;align-items:center;gap:6px}
 .s-terrain-placement-popover input[type=color]{width:36px;height:26px;padding:2px;cursor:pointer}
-.s-screen-power-preview[aria-pressed=true]{border-color:#72d0f4;color:#9fe3fa}
+.s-screen-power-preview[aria-pressed=true]{border-color:#72d0f4;color:var(--ui-accent,#9fe3fa)}

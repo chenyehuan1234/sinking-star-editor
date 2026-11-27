@@ -1,6 +1,7 @@
 import {uiText, uiMessage, useEditorLanguage} from './language';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import type {HomeDirectory,HomePlaySource,HomeProject,HomeShareSource,HomeSolutionSource,LibraryAddResult,ThumbnailSource,DownloadedLevel} from '../home-types';
+import type {HomeDirectory,HomePlaySource,HomeProject,HomeShareSource,HomeSolutionSource,LibraryAddResult,LibraryItemRef,ThumbnailSource,DownloadedLevel} from '../home-types';
+import type {AiLevelIssue} from '../ai-level';
 import type {ShareDraft,SharedWork} from '../share-types';
 import type {PreparationProgress as PlayProgress} from '../shared';
 import {matchDirectory,searchKey} from '../level-catalog';
@@ -21,9 +22,12 @@ import './workbench-home.css';
 
 type Page='local'|'library'|'community'|'published';
 type ManageItem={scope:'project'|'library';key:string;name:string;operation:'rename'|'remove';missing?:boolean};
+type NamedLibraryItem=LibraryItemRef&{name:string};
+const libraryKey=(item:LibraryItemRef)=>item.kind+':'+item.key;
+const libraryItemRef=(item:HomeProject|DownloadedLevel):NamedLibraryItem=>({kind:'manifest' in item?'library':'project',key:item.key,name:item.name});
 const pages=[['local','folder','我的工程'],['library','cube','关卡库'],['community','world','关卡社区'],['published','export','我的发布']] as const;
 
-function HomeImportMenu({library=false,disabled,onFile,onAi}:{library?:boolean;disabled:boolean;onFile:()=>void;onAi:()=>void}){
+function HomeImportMenu({library=false,disabled,onFile,onAi,onZip}:{library?:boolean;disabled:boolean;onFile:()=>void;onAi:()=>void;onZip?:()=>void}){
   const [open,setOpen]=useState(false);
   const trigger=useRef<HTMLButtonElement>(null);
   function choose(action:()=>void){setOpen(false);trigger.current?.focus();action();}
@@ -34,6 +38,7 @@ function HomeImportMenu({library=false,disabled,onFile,onAi}:{library?:boolean;d
     {open&&<div className="hub-popover">
       <button type="button" onClick={()=>choose(onFile)}><Icon name="folder"/>{uiText(library?'从文件添加':'从文件导入')}</button>
       <button type="button" onClick={()=>choose(onAi)}><Icon name="template"/>{uiText('AI 导入')}</button>
+      {onZip&&<button type="button" onClick={()=>choose(onZip)}><Icon name="folder"/>{uiText('AI 压缩包')}</button>}
     </div>}
   </div>;
 }
@@ -57,6 +62,10 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [collected,setCollected]=useState<{key:string;result:LibraryAddResult}|null>(null);
   const [menu,setMenu]=useState(false),[draft,setDraft]=useState<ShareDraft|null>(null);
   const [aiImport,setAiImport]=useState(false);
+  const [zipBusy,setZipBusy]=useState(false),zipWorking=useRef(false),[zipIssues,setZipIssues]=useState<AiLevelIssue[]>([]);
+  const [bulk,setBulk]=useState<Map<string,NamedLibraryItem>|null>(null);
+  const [confirmRemove,setConfirmRemove]=useState<NamedLibraryItem[]|null>(null);
+  const [removeReport,setRemoveReport]=useState<{count:number;failures:(NamedLibraryItem&{reason:string})[]}|null>(null);
   const [choosingShare,setChoosingShare]=useState<{update?:SharedWork}|null>(null);
   const [submittingShare,setSubmittingShare]=useState(false);
   const [communityOnline,setCommunityOnline]=useState<boolean|null>(null);
@@ -64,7 +73,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [manage,setManage]=useState<ManageItem|null>(null),[newName,setNewName]=useState(''),[manageError,setManageError]=useState('');
   const scroller=useRef<HTMLDivElement>(null),previousScroll=useRef<number|null>(null),generation=useRef(0);
   const communityPageOpen=page==='community'||page==='published';
-  function setPage(next:Page){setPreview(null);setSolution(null);navigate(old=>({page:next,communityPage:next==='community'||next==='published'?next:old.communityPage}));}
+  function setPage(next:Page){setPreview(null);setSolution(null);if(next!=='library'){setBulk(null);setConfirmRemove(null);setRemoveReport(null);}navigate(old=>({page:next,communityPage:next==='community'||next==='published'?next:old.communityPage}));}
   function aiImported(items:DownloadedLevel[],partial:boolean){
     const keys=new Set(items.map(item=>item.key));
     setDownloads(old=>[...items,...old.filter(row=>!keys.has(row.key))]);
@@ -85,8 +94,14 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     if(active&&page==='library')void api.downloads().then(setDownloads).catch(e=>setError(String(e)));
   },[active,page]);
   useEffect(()=>warmCommunityCatalog(api),[api]);
+  useEffect(()=>{setBulk(null);setConfirmRemove(null);setRemoveReport(null);},[libraryFilter]);
   useEffect(()=>api.onShareDraft(()=>{void api.shareDraft().then(value=>{setDraft(value);if(value)setPage('community');}).catch(e=>setError(String(e)));}),[api]);
   useEffect(()=>api.onLibraryPlayProgress((message,progress)=>{setPlayStatus(message);setPlayProgress(progress??null);}),[api]);
+  useEffect(()=>{
+    if(!playStatus||playBusy||playError)return;
+    const timer=window.setTimeout(()=>setPlayStatus(''),7000);
+    return ()=>window.clearTimeout(timer);
+  },[playStatus,playBusy,playError]);
   useLayoutEffect(()=>{
     if(!query&&page==='local'&&previousScroll.current!==null&&scroller.current){
       scroller.current.scrollTop=previousScroll.current;previousScroll.current=null;
@@ -99,6 +114,37 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   async function action(cmd:()=>Promise<void>){
     if(busy)return;setBusy(true);setError('');
     try{await cmd();}catch(e){setError(String(e).replace(/^Error: Error invoking remote method '[^']+': Error: /,''));}finally{setBusy(false);}
+  }
+  async function importZip(){
+    if(zipWorking.current)return;
+    zipWorking.current=true;setZipBusy(true);setZipIssues([]);setError('');
+    try{
+      const result=await api.importAiZip();
+      if(!result)return;
+      if('issues' in result){setZipIssues(result.issues);return;}
+      await load();
+      setSelected(result.project);
+    }catch(error){setError(String(error).replace(/^Error: Error invoking remote method '[^']+': Error: /,''));}
+    finally{zipWorking.current=false;setZipBusy(false);}
+  }
+  function selectLibraryItems(items:NamedLibraryItem[],checked:boolean){
+    setBulk(current=>{
+      if(!current)return current;
+      const next=new Map(current);
+      for(const item of items){const key=libraryKey(item);if(checked)next.set(key,item);else next.delete(key);}
+      return next;
+    });
+  }
+  async function deleteLibraryItems(){
+    if(!confirmRemove||busy)return;
+    const items=confirmRemove;
+    await action(async()=>{
+      const result=await api.removeLevelItems(items.map(({kind,key})=>({kind,key})));
+      selectLibraryItems(result.removed.map(item=>({...item,name:''})),false);
+      setRemoveReport({count:result.removed.length,failures:result.failed.map(item=>({...item,name:items.find(source=>libraryKey(source)===libraryKey(item))?.name??item.key}))});
+      setConfirmRemove(null);
+      await Promise.all([load(),api.downloads().then(setDownloads)]);
+    });
   }
   function expand(entry:HomeProject,value:boolean){
     if(query.trim())setSearchOpened(old=>({...old,[entry.key]:value}));
@@ -190,6 +236,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const filtered=useMemo(()=>entries.filter(entry=>!entry.singleLevel).map(entry=>({entry,match:matchDirectory(directories[entry.key]?.levels??[],directories[entry.key]?.groups,query,[entry.name])})).filter(({match})=>match.rootMatch||match.count),[entries,directories,query]);
   const matches=downloads.filter(item=>(item.origin??'community')===libraryFilter&&searchKey([item.name,item.author,item.version,...item.manifest.levels.map(level=>level.title)].join(' ')).includes(searchKey(downloadQuery)));
   const standalone=libraryFilter==='local'?entries.filter(entry=>entry.singleLevel&&!entry.missing&&searchKey(entry.name).includes(searchKey(downloadQuery))):[];
+  const visibleLibraryItems=[...standalone,...matches];
   function revealButton(key:string,source:ThumbnailSource,name:string,path?:string){
     return <button type="button" className="hub-icon" title={path??uiText('在文件夹中显示')} data-action-label={uiText('在文件夹中显示')} aria-label={uiText('在文件夹中显示 {0}',name)} onClick={()=>void action(()=>api.revealItem(key,source))}><Icon name="folder"/></button>;
   }
@@ -200,6 +247,13 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     const cover=<ProjectCover id={item.key} level={level} revision={(downloaded?Date.parse(item.at):item.modified)+revision} source={kind} alt={item.name}/>;
     const meta=downloaded?<>{item.origin==='local'?'Build '+item.version:uiText('{0} · 版本 {1}',item.author,item.version)} · {item.manifest.levels.length}{uiText(' 关')}</>
       :new Date(item.modified).toLocaleDateString(language);
+    if(bulk){
+      const ref=libraryItemRef(item),checked=bulk.has(libraryKey(ref));
+      return <article key={libraryKey(ref)} className={(libraryColumns?'hub-grid-card':'hub-download-row hub-card')+' hub-bulk-card'} data-checked={checked}>
+        {cover}<label className="hub-level-pick"><input type="checkbox" disabled={busy} checked={checked}
+          onChange={event=>selectLibraryItems([ref],event.target.checked)}/><span>{item.name} <small>{meta}</small></span></label>
+      </article>;
+    }
     const edit=()=>void action(()=>downloaded?api.openLibraryItem(item.key):api.open(item.key));
     const editLabel=downloaded&&item.manifest.scope!=='level'?'编辑副本':'编辑单关';
     const editButton=<button type="button" className="hub-icon" title={uiText(editLabel)} aria-label={`${uiText(editLabel)} ${item.name}`} disabled={busy} onClick={edit}><Icon name="template"/></button>;
@@ -252,17 +306,19 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       </div></header>
       {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
       {playback}
-      <div className="hub-filters"><div className="hub-segment" aria-label={uiText("关卡来源")}>{([['local','我的关卡'],['community','已下载']] as const).map(([id,label])=><button key={id} aria-pressed={libraryFilter===id} onClick={()=>setLibraryFilter(id)}>{uiText(label)}</button>)}</div><label className="hub-search"><Icon name="search"/><input value={downloadQuery} onChange={e=>setDownloadQuery(e.target.value)} aria-label={uiText("搜索关卡库")} placeholder={uiText("搜索关卡、作者或版本")}/></label><HubViewControl columns={libraryColumns} onChange={setLibraryColumns}/></div>
+      <div className="hub-filters"><div className="hub-segment" aria-label={uiText("关卡来源")}>{([['local','我的关卡'],['community','已下载']] as const).map(([id,label])=><button key={id} aria-pressed={libraryFilter===id} onClick={()=>setLibraryFilter(id)}>{uiText(label)}</button>)}</div><label className="hub-search"><Icon name="search"/><input value={downloadQuery} onChange={e=>setDownloadQuery(e.target.value)} aria-label={uiText("搜索关卡库")} placeholder={uiText("搜索关卡、作者或版本")}/></label><HubViewControl columns={libraryColumns} onChange={setLibraryColumns}/><button type="button" className="hub-button" aria-pressed={bulk!==null} disabled={busy} onClick={()=>setBulk(current=>current?null:new Map())}>{uiText(bulk?'退出多选':'多选')}</button></div>
+      {bulk&&<div className="hub-filters hub-bulk-tools"><span role="status">{uiText('已选择 {0} 项',bulk.size)}</span><button type="button" className="hub-button" disabled={busy||!visibleLibraryItems.length} onClick={()=>selectLibraryItems(visibleLibraryItems.map(libraryItemRef),true)}>{uiText('全选当前结果')}</button><button type="button" className="hub-button" disabled={busy||!bulk.size} onClick={()=>setBulk(new Map())}>{uiText('清空选择')}</button><button type="button" className="hub-button hub-remove" disabled={busy||!bulk.size} onClick={()=>{setError('');setConfirmRemove([...bulk.values()]);}}><Icon name="trash"/>{uiText('删除选中关卡')}</button></div>}
+      {removeReport&&<div className="hub-message" role="status"><span>{uiText('已删除 {0} 项',removeReport.count)}</span>{removeReport.failures.length>0&&<><ul className="hub-bulk-names">{removeReport.failures.map(item=><li key={libraryKey(item)}>{item.name} · {uiMessage(item.reason)}</li>)}</ul><button type="button" className="hub-button" disabled={busy} onClick={()=>{setError('');setConfirmRemove(removeReport.failures);}}>{uiText('重试失败项')}</button></>}</div>}
       {loading&&libraryFilter==='local'&&!standalone.length&&<p className="hub-message" role="status">{uiText("正在读取关卡目录…")}</p>}
       <div className={libraryColumns?"hub-grid hub-cols-"+libraryColumns:"hub-group-items"}>
-        {[...standalone,...matches].map(libraryCard)}
+        {visibleLibraryItems.map(libraryCard)}
       </div>
       {!matches.length&&!standalone.length&&!(loading&&libraryFilter==='local')&&<div className="hub-empty"><Icon name="cube" size={30}/><h2>{downloadQuery?uiText("找不到匹配的关卡"):uiText("这里还没有关卡")}</h2></div>}
     </section>
     :<section className="hub-main hub-local-projects" aria-labelledby="my-projects-title">
       <header className="hub-header"><div><h1 id="my-projects-title">{uiText("我的工程")}</h1><p>{entries.filter(entry=>!entry.missing&&!entry.singleLevel).length}{uiText(" 个本地工程")}</p></div><div className="hub-actions">
         <button className="hub-button" onClick={()=>onAction('open')}><Icon name="folder"/>{uiText("打开")}</button>
-        <HomeImportMenu disabled={busy} onAi={()=>setAiImport(true)} onFile={()=>void action(async()=>{const item=await api.importFile();if(item){await load();if(item.singleLevel){setLibraryFilter('local');setPage('library');}else setSelected(item);}})}/>
+        <HomeImportMenu disabled={busy||zipBusy} onAi={()=>setAiImport(true)} onZip={()=>void importZip()} onFile={()=>void action(async()=>{const item=await api.importFile();if(item){await load();if(item.singleLevel){setLibraryFilter('local');setPage('library');}else setSelected(item);}})}/>
         <button className="hub-button" onClick={()=>onAction('new-level')}><Icon name="plus"/>{uiText("新建单关")}</button>
         <button className="hub-primary" onClick={()=>onAction('new')}><Icon name="plus"/>{uiText("新建工程")}</button>
         <div className="hub-menu"><button className="hub-icon" aria-label={uiText("更多工程操作")} title={uiText("更多工程操作")} aria-expanded={menu} onClick={()=>setMenu(v=>!v)}><Icon name="more"/></button>{menu&&<div className="hub-popover" onKeyDown={e=>{if(e.key==='Escape')setMenu(false);}}>
@@ -273,6 +329,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       </div></header>
       {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
       {playback}
+      {zipBusy&&<p className="hub-message" role="status">{uiText('正在导入 AI 压缩包…')}</p>}
       {selected&&<div className="hub-card hub-row"><strong>{uiText("已导入 ")}{selected.name}</strong><button className="hub-button" onClick={()=>void action(()=>api.openImported(selected.key))}>{uiText("打开工程 ")}<Icon name="chevron"/></button><button className="hub-icon" aria-label={uiText("关闭导入提示")} onClick={()=>setSelected(null)}><Icon name="close"/></button></div>}
       <div className="hub-filters"><label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索工程、分组或关卡")} placeholder={uiText("搜索工程、分组或关卡")} value={query} onChange={e=>changeQuery(e.target.value)}/></label><HubViewControl columns={columns} onChange={setColumns}/>{query&&<button className="hub-icon" aria-label={uiText("清除搜索")} onClick={()=>changeQuery('')}><Icon name="close"/></button>}</div>
       {loading&&!entries.length&&<p className="hub-message" role="status">{uiText("正在读取工程…")}</p>}
@@ -328,6 +385,15 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
         </article>;
       })}</div>
     </section>}
+    {active&&page==='local'&&zipIssues.length>0&&<HubModal title={uiText('AI 压缩包导入失败')} onClose={()=>setZipIssues([])}>
+      <ul className="hub-bulk-names">{zipIssues.map((issue,index)=><li key={index}><code>{issue.path}</code> {uiText(issue.message,...(issue.values??[]))}</li>)}</ul>
+    </HubModal>}
+    {active&&page==='library'&&confirmRemove&&<HubModal title={uiText('删除选中的 {0} 项',confirmRemove.length)} onClose={()=>{if(!busy)setConfirmRemove(null);}}>
+      <p>{uiText('下列本地条目会移入回收站。')}</p>
+      {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
+      <ul className="hub-bulk-names">{confirmRemove.map(item=><li key={libraryKey(item)}>{item.name}</li>)}</ul>
+      <div className="hub-actions"><button type="button" className="hub-button" disabled={busy} onClick={()=>setConfirmRemove(null)}>{uiText('取消')}</button><button type="button" className="hub-button hub-remove" disabled={busy} onClick={()=>void deleteLibraryItems()}>{uiText(busy?'正在处理…':'删除')}</button></div>
+    </HubModal>}
     {active&&aiImport&&<AiLevelImport api={api} onClose={()=>setAiImport(false)} onImport={aiImported}/>}
     {active&&choosingShare&&<ShareSourcePicker api={api} scope={choosingShare.update?.manifest.scope}
       onClose={()=>setChoosingShare(null)} onPrepare={source=>prepareShare(source,choosingShare.update?.id)}/>}

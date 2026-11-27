@@ -139,7 +139,22 @@ if(lock)app.whenReady().then(async()=>{
   });
   const storage=()=>new StorageManager(service.workspace,app.isPackaged?(path.basename(path.dirname(app.getPath('exe')))==='win-unpacked'?path.dirname(path.dirname(path.dirname(app.getPath('exe')))):undefined):root,async()=>{if(process.platform!=='win32')return[process.execPath];const r=await promisify(execFile)('powershell.exe',['-NoProfile','-Command',"[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); @(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq '沉星之序关卡编辑器.exe' -or $_.Name -eq 'electron.exe' -or $_.Name -eq 'sinking_star.exe' -or $_.Name -eq 'SinkingStarPlaytest.exe') } | ForEach-Object { $_.ExecutablePath; if ($_.CommandLine -match '--app-path=\"([^\"]+)\"') { $Matches[1] } }) | ConvertTo-Json -Compress"],{windowsHide:true});const parsed=JSON.parse(r.stdout.trim()||'[]');return [...(Array.isArray(parsed)?parsed:[parsed]),process.execPath].filter((p):p is string=>typeof p==='string');},()=>[...projectPaths.values(),...nativePaths.values()]);
   let storageManager=storage();const profiles=()=>new TestProfiles(service.workspace);
-  handle('exportDesign',async(r:ExportRequest)=>{if(!r||!['project','runtime'].includes(r.format))throw Error('导出类型无效');const document=exportDocument(r.project,r.scope);if(r.format==='project'){const suffix=document.format==='sinking-star-project'?'.sstar.json':document.format==='sinking-star-world'?'.sstar-world.json':'.sstar-native-world.json';const result=await dialog.showSaveDialog(parent(),{title:projectWindows.text('导出可编辑工程'),defaultPath:((document.format==='sinking-star-project'?document.title:undefined)||document.name||'design').replace(/[<>:"/\\|?*]/g,'_')+suffix,filters:[{name:projectWindows.text('编辑工程'),extensions:['json']}]});if(result.canceled||!result.filePath)return null;return service.exportDesign(r,await projectWindows.fileAvailable(tab(),result.filePath));}const result=await dialog.showOpenDialog(parent(),{title:projectWindows.text('选择原生运行包的目标目录'),properties:['openDirectory','createDirectory']});if(result.canceled)return null;return service.exportDesign(r,result.filePaths[0]);},true);
+  handle('exportDesign',async(r:ExportRequest)=>{if(!r||!['project','runtime','study'].includes(r.format))throw Error('导出类型无效');
+    if(r.format==='study'){
+      const project=r.project;
+      const levels=project.format==='sinking-star-world'?project.levels:project.scenes??[];
+      const groups=project.format==='sinking-star-world'?project.levelGroups:project.directory;
+      const wanted=new Set(r.scope.levelIds);
+      const selected=levels.filter(level=>wanted.has(level.id));
+      const groupId=selected[0]?.folderId;
+      const group=r.scope.mode==='subset'&&groupId&&selected.every(level=>level.folderId===groupId)?groups?.find(group=>group.id===groupId):undefined;
+      const title=group?group.title:r.scope.mode==='single'&&selected[0]?selected[0].title:project.name;
+      const result=await dialog.showSaveDialog(parent(),{title:projectWindows.text('关卡资料 JSON（供 AI 阅读）'),defaultPath:(title||'levels').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.level-study.json',filters:[{name:'JSON',extensions:['json']}]});
+      if(result.canceled||!result.filePath)return null;
+      return service.exportDesign(r,await projectWindows.fileAvailable(tab(),result.filePath));
+    }
+    const source=r.project.format==='sinking-star-world'&&r.project.native?nativeDocument(r.project):r.project;
+    const document=exportDocument(source,r.scope);if(r.format==='project'){const suffix=document.format==='sinking-star-project'?'.sstar.json':document.format==='sinking-star-world'?'.sstar-world.json':'.sstar-native-world.json';const result=await dialog.showSaveDialog(parent(),{title:projectWindows.text('导出可编辑工程'),defaultPath:((document.format==='sinking-star-project'?document.title:undefined)||document.name||'design').replace(/[<>:"/\\|?*]/g,'_')+suffix,filters:[{name:projectWindows.text('编辑工程'),extensions:['json']}]});if(result.canceled||!result.filePath)return null;return service.exportDesign(r,await projectWindows.fileAvailable(tab(),result.filePath));}const result=await dialog.showOpenDialog(parent(),{title:projectWindows.text('选择原生运行包的目标目录'),properties:['openDirectory','createDirectory']});if(result.canceled)return null;return service.exportDesign(r,result.filePaths[0]);},true);
   handle('storageScan',async()=>{storageManager=storage();return storageManager.inspect();});
   handle('storageClean',async(token,ids)=>{await service.assertStopped();return storageManager.clean(token,ids);},true);
   handle('playPreferences',()=>profiles().preferences());handle('playPreferencesSave',p=>profiles().setPreferences(p),true);

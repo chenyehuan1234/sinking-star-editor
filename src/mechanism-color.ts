@@ -13,9 +13,12 @@ export function mechanismTint(color:string){
   const rgb=terrainTint(color);
   return gateColorValues([...rgb,1,...rgb,1]);
 }
-export function pressureSwitchTint(color:string){
+export function entityTintValues(color:string){
   const [red,green,blue]=terrainTint(color);
-  return {'tint_color_a.x':red,'tint_color_a.y':green,'tint_color_a.z':blue,'tint_color_a.w':1};
+  return {'tint_color_a.x':red,'tint_color_a.y':green,'tint_color_a.z':blue};
+}
+export function pressureSwitchTint(color:string){
+  return {...entityTintValues(color),'tint_color_a.w':1};
 }
 export function entityMechanismColor(entity:EntityView){
   const native=Object.fromEntries(entity.nativeProperties?.map(p=>[p.field.name,p.value])??[]);

@@ -4,6 +4,7 @@ import type {LevelView} from '../shared';
 import {gameplayObject} from '../editor-math';
 import {fullImageSize} from '../share-types';
 import {ViewAssets} from './native-assets';
+import {waterSurfaceMaterial} from './water-surface';
 
 let renderer:T.WebGLRenderer|undefined,assets:ViewAssets|undefined,draws=0;
 export function withDeadline<T>(task:Promise<T>,ms:number,message:string):Promise<T>{
@@ -71,7 +72,7 @@ export async function buildPreviewScene(level:LevelView,assets:ViewAssets,live:(
   const models=new Map<number,T.Object3D>();
   const light=new T.DirectionalLight(0xffedcf,3);light.position.set(-3,-5,10);scene.add(light,new T.HemisphereLight(0xd4efff,0x69736a,2));
   const geo=new T.BoxGeometry(1,1,1),mat=new T.MeshStandardMaterial({color:0x87978b});
-  const waterGeo=new T.PlaneGeometry(1,1),waterMat=new T.MeshStandardMaterial({color:0x377384,transparent:true,opacity:.58});
+  const waterGeo=new T.PlaneGeometry(1,1),waterMat=waterSurfaceMaterial();
   const dispose=()=>{
     for(const object of root.children){
       if(!(object instanceof T.Mesh))continue;
@@ -93,7 +94,7 @@ export async function buildPreviewScene(level:LevelView,assets:ViewAssets,live:(
     }
     for(const water of level.waters?.slice(0,32)??[]){
       if(water.kind===1)continue;
-      const mesh=new T.Mesh(waterGeo,waterMat);mesh.scale.set(water.width,water.height,1);mesh.position.set(water.x+(water.width-1)*.5,water.y+(water.height-1)*.5,water.gridZ??water.z);root.add(mesh);
+      const mesh=new T.Mesh(waterGeo,waterMat);mesh.scale.set(water.width,water.height,1);mesh.position.set(water.x+(water.width-1)*.5,water.y+(water.height-1)*.5,water.z);root.add(mesh);
     }
     const entities=level.entities.filter(e=>e.position&&e.mesh&&(gameplayObject(e)||e.type==='Level_Entry'));
     if(priority)entities.sort((a,b)=>Number(priority.has(b.id))-Number(priority.has(a.id)));

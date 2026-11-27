@@ -12,7 +12,8 @@ export interface ControlOp {kind:'control';id:number;ids:number[];targetId?:numb
 export interface PropertiesOp {kind:'properties';id:number;values:Record<string,NativeValue>;sourceTemplate?:string;viewCameraId?:number;entryTargets?:import('./association').ManagedEntryTargets}
 export interface PrefabOp {kind:'prefab';id:number;template:string;sourceId:number;position:Vec3;values?:Record<string,NativeValue>;assembly?:boolean;standaloneFreezer?:boolean}
 export interface TerrainOp {kind:'terrain';id:number;cells:{x:number;y:number;z:number;solid:boolean}[]}
-export interface WaterCreateOp {kind:'waterCreate';id:number;position:Vec3;width:number;height:number}
+/** The legacy appearance flag is accepted when replaying older documents. */
+export interface WaterCreateOp {kind:'waterCreate';id:number;position:Vec3;width:number;height:number;appearance?:'clear'}
 export interface WaterResizeOp {kind:'waterResize';id:number;position:Vec3;width:number;height:number}
 export interface WaterPaintOp {kind:'water';id:number;mode:WaterPaintMode;direction:WaterDirection;cells:[number,number][]}
 export interface WaterView {id:number;x:number;y:number;z:number;width:number;height:number;cells:number[];gridZ?:number;kind?:number;detectHoles?:boolean;name?:string;error?:string}

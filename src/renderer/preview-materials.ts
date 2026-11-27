@@ -1,5 +1,7 @@
 import * as T from 'three';
 
+export const nativeMaterialTints = new WeakMap<T.Material,{base:T.Material;color:T.Color}>();
+
 /** Three's Material.clone does not copy shader callbacks used by native world UV/tint. */
 export function cloneNativeMaterial<M extends T.Material>(source:M):M{
   const copy=source.clone();

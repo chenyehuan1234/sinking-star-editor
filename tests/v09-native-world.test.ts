@@ -9,6 +9,35 @@ import {mergePreview} from '../src/preview-delta';
 const root=process.env.SINKING_STAR_GAME??'',available=fs.existsSync(root+'/sinking_star.exe');let data:ReturnType<typeof make>|undefined;
 function make(){const pkg=new GamePackage(fs.readFileSync(root+'/data/levels.package')),codec=new PropertyCodec(new ExeReflection(fs.readFileSync(root+'/sinking_star.exe'))),localization=fs.readFileSync(root+'/data/strings/s-cn.localization','utf8'),engine=new UnifiedNativeWorldEngine(pkg,codec,sha256(pkg.buffer),'test',localization),legacy:NativeWorldProject={format:'sinking-star-native-world',version:4,id:'0123456789ab',name:'完整世界',sourceHash:sha256(pkg.buffer),sourceBuild:'test',base:'overworld',edits:{},levelEdits:{},assignments:[]},index=engine.index(legacy),world=nativeWorkbench(legacy,index,nativeRegions(pkg,codec,localization));return {pkg,codec,engine,legacy,index,world};}
 const fixture=()=>data??=make();
+test('整组原版小关导出为带实际地形和物件的 AI 资料 JSON',{skip:!available},async()=>{
+ const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'sstar-study-'));
+ const service=new EditorService(dir);
+ try{
+  const installed=await service.connect(root),world=structuredClone(fixture().world);
+  world.sourceBuild=installed.build;
+  for(const level of world.levels)level.project.sourceBuild=installed.build;
+  const group=world.levelGroups!.find(group=>{
+   const count=world.levels.filter(level=>level.folderId===group.id).length;
+   return count>=3&&count<=8;
+  })!;
+  const levelIds=world.levels.filter(level=>level.folderId===group.id).map(level=>level.id);
+  const output=path.join(dir,'关卡图例.level-study.json');
+  await service.exportDesign({project:world,scope:{mode:'subset',levelIds},format:'study'},output);
+  const study=JSON.parse(await fs.promises.readFile(output,'utf8'));
+  assert.equal(study.format,'sstar-level-study');
+  assert.equal(study.levelCount,levelIds.length);
+  assert.deepEqual(study.levels.map((level:{id:string})=>level.id),levelIds);
+  for(const level of study.levels){
+   assert.equal(level.group,group.title);
+   assert.ok(level.terrainRuns.length&&level.terrainRuns.every((run:number[])=>run.length===4&&run[2]<=run[3]));
+   assert.ok(level.objects.some((object:{type:string;controlGroup?:number})=>object.type==='Guy'&&object.controlGroup));
+   assert.equal(level.operations,undefined);
+  }
+ }finally{
+  await (service as any).previews?.dispose();await service.assets?.dispose();
+  await fs.promises.rm(dir,{recursive:true,force:true});
+ }
+});
 test('统一世界预览由后台返回分区差量并校验基础修订',{skip:!available},async()=>{
  const hash=createHash('sha256');
  for await(const chunk of fs.createReadStream(path.join(root,'data/levels.package')))hash.update(chunk);

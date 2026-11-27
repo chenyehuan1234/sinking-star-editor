@@ -167,6 +167,11 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const thumbnailQueue=useRef(Promise.resolve());
   const [username,setUsername]=useState(''),[auth,setAuth]=useState<''|'login'|'signup'|'recover'|'device'|'device-recover'|'legacy'|'account'>(''),[recovery,setRecovery]=useState('');
   const [tasks,setTasks]=useState<ReadonlySet<string>>(()=>new Set()),[error,setError]=useState(''),[notice,setNotice]=useState<CommunityNotice|null>(null);
+  useEffect(()=>{
+    if(!notice)return;
+    const timer=window.setTimeout(()=>setNotice(current=>current===notice?null:current),7000);
+    return ()=>window.clearTimeout(timer);
+  },[notice]);
   const running=useRef(new Set<string>());
   const busy=tasks.has('action'),draftBusy=tasks.has('draft'),preparingSource=tasks.has('source');
   const downloadCount=[...tasks].filter(key=>key.startsWith('download:')).length;
@@ -536,9 +541,9 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     {!publishOpen&&actionError}
     {downloadCount>0&&<p className="hub-message" role="status">{downloadCount===1?uiText("正在下载作品…"):uiText("正在下载 {0} 项作品…", downloadCount)}</p>}
     {notice&&<div className="hub-message hub-row" role="status"><span>{notice.text}</span>
-      {notice.target==='library'&&onDownloads&&<button type="button" className="hub-button" onClick={onDownloads}>{uiText("查看本机关卡库")}</button>}
-      {notice.target==='projects'&&onProjects&&<button type="button" className="hub-button" onClick={onProjects}>{uiText("查看我的工程")}</button>}
-      {publishedId&&publishedId!==workId&&<button type="button" className="hub-button" onClick={()=>show(publishedId)}>{uiText("查看作品")}</button>}
+      {notice.target==='library'&&onDownloads&&<button type="button" className="hub-button" onClick={()=>{setNotice(null);onDownloads();}}>{uiText("查看本机关卡库")}</button>}
+      {notice.target==='projects'&&onProjects&&<button type="button" className="hub-button" onClick={()=>{setNotice(null);onProjects();}}>{uiText("查看我的工程")}</button>}
+      {publishedId&&publishedId!==workId&&<button type="button" className="hub-button" onClick={()=>{setNotice(null);show(publishedId);}}>{uiText("查看作品")}</button>}
     </div>}
     {visible&&bridge&&auth&&<HubModal title={auth==='account'?uiText("作者账号"):auth==='device-recover'?uiText("恢复作者账号"):uiText("作者登录")} onClose={()=>{setAuth('');setRecovery('');}}>
       {auth==='account'?<div className="hub-manage-form">

@@ -16,4 +16,4 @@ await fs.cp('examples','dist/examples',{recursive:true});
 await fs.copyFile('LICENSE','dist/LICENSE');
 await fs.copyFile('THIRD_PARTY_NOTICES.md','dist/THIRD_PARTY_NOTICES.md');
 await fs.mkdir('dist/licenses',{recursive:true});
-for(const name of ['react','react-dom','three']){const dir='node_modules/'+name;const names=await fs.readdir(dir);const license=names.find(n=>/^license(\.|$)/i.test(n));if(!license)throw Error('Missing license: '+name);await fs.copyFile(dir+'/'+license,'dist/licenses/'+name+'.txt');}
+for(const name of ['react','react-dom','three','unzipper']){const dir='node_modules/'+name;const names=await fs.readdir(dir);const license=names.find(n=>/^license(\.|$)/i.test(n));if(!license)throw Error('Missing license: '+name);await fs.copyFile(dir+'/'+license,'dist/licenses/'+name+'.txt');}

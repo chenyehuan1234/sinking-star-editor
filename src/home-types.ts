@@ -6,6 +6,9 @@ export interface HomeDirectory {groups:SharedGroup[];levels:HomeLevel[]}
 export interface HomeProject { key:string; name:string; path:string; modified:number; count:number; cover:string; singleLevel?:boolean; missing?:boolean; directoryPending?:boolean }
 export interface DownloadedLevel {key:string;name:string;author:string;version:string;at:string;manifest:ShareManifest;work:string;level?:string;source:string;size:number;origin?:'local'|'community'}
 export interface AiLevelImportResult {items:DownloadedLevel[];issues?:import('./ai-level').AiLevelIssue[]}
+export type AiZipImportResult = {project:HomeProject}|{issues:import('./ai-level').AiLevelIssue[]};
+export interface LibraryItemRef {kind:ThumbnailSource; key:string}
+export interface LibraryRemoveResult {removed:LibraryItemRef[];failed:(LibraryItemRef&{reason:string})[]}
 export interface LibraryAddResult {saved:number;failed:{id:string;title:string;reason:string}[]}
 export type DownloadResult={kind:'project';project:HomeProject}|{kind:'level';item:DownloadedLevel};
 export interface SceneThumbnail {image:string;fallback?:boolean}
@@ -28,6 +31,7 @@ export interface HomeApi {
   chooseAiLevel():Promise<string|null>;
   pasteAiLevel():Promise<string|null>;
   importAiLevel(text:string):Promise<AiLevelImportResult>;
+  importAiZip():Promise<AiZipImportResult|null>;
   renameProject(key:string,title:string):Promise<void>;
   removeProject(key:string):Promise<void>;
   feedback(kind:'bug'|'idea'):Promise<void>;
@@ -54,6 +58,7 @@ export interface HomeApi {
   downloads():Promise<DownloadedLevel[]>;
   renameLibraryItem(key:string,title:string):Promise<void>;
   removeLibraryItem(key:string):Promise<void>;
+  removeLevelItems(items:LibraryItemRef[]):Promise<LibraryRemoveResult>;
   downloadSave(key:string):Promise<string|null>;
   openLibraryItem(key:string):Promise<void>;
   libraryPlay(key:string):Promise<string>;

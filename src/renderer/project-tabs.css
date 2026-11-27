@@ -26,3 +26,16 @@
 .project-window-empty h1{margin:0;color:#dce3e7;font-size:20px}
 .project-window-empty div{display:flex;gap:8px}
 .project-window-empty button{padding:7px 12px;border:1px solid #46545d;border-radius:5px;color:#dce3e7}
+
+[data-theme="light"] .project-window{background:var(--ui-paper);color:var(--ui-text)}
+[data-theme="light"] .project-strip{background:var(--ui-raised);border-color:var(--ui-line)}
+[data-theme="light"] .project-tab.active{background:var(--ui-panel);border-color:var(--ui-line);border-bottom-color:var(--ui-panel)}
+[data-theme="light"] .project-strip button:hover,[data-theme="light"] .project-window-empty button:hover{background:var(--ui-hover)}
+[data-theme="light"] .project-strip .project-home-button{color:var(--ui-accent)}
+[data-theme="light"] .project-strip .project-home-button[aria-pressed=true]{background:var(--ui-active)}
+[data-theme="light"] .project-language select,[data-theme="light"] .project-window-empty button{background:var(--ui-panel);color:var(--ui-text);border-color:var(--ui-line)}
+[data-theme="light"] .project-language .project-tab-error{background:var(--ui-panel);border-color:var(--ui-danger)}
+[data-theme="light"] .project-tab-error{color:var(--ui-danger)}
+[data-theme="light"] .project-window-empty,[data-theme="light"] .project-window-empty h1{color:var(--ui-text)}
+[data-theme="light"] .project-window :focus-visible{outline-color:var(--ui-accent)}
+[data-theme="light"] .project-tab.insert-before::before,[data-theme="light"] :is(.project-tab-end,.project-tab i){background:var(--ui-accent)}

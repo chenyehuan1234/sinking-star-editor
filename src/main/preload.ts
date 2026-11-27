@@ -56,7 +56,7 @@ if(process.argv.includes('--sstar-project-tabs')){
   const home:HomeApi={
     list:()=>homeInvoke('list'),levels:k=>homeInvoke('levels',k),catalog:()=>homeInvoke('catalog'),addDirectory:()=>homeInvoke('addDirectory'),open:(k,l)=>homeInvoke('open',k,l),
     importFile:()=>homeInvoke('importFile'),openImported:k=>homeInvoke('openImported',k),thumbnail:(k,l,o)=>homeInvoke('thumbnail',k,l,o),
-    chooseAiLevel:()=>homeInvoke('chooseAiLevel'),pasteAiLevel:()=>homeInvoke('pasteAiLevel'),importAiLevel:text=>homeInvoke('importAiLevel',text),
+    chooseAiLevel:()=>homeInvoke('chooseAiLevel'),pasteAiLevel:()=>homeInvoke('pasteAiLevel'),importAiLevel:text=>homeInvoke('importAiLevel',text),importAiZip:()=>homeInvoke('importAiZip'),
     renameProject:(k,t)=>homeInvoke('renameProject',k,t),removeProject:k=>homeInvoke('removeProject',k),feedback:k=>homeInvoke('feedback',k),
     preview:(k,l,o)=>homeInvoke('preview',k,l,o),thumbnailSave:(k,l,i,s,o)=>homeInvoke('thumbnailSave',k,l,i,s,o),useCover:i=>homeInvoke('useCover',i),
     prepare:(p,l,c)=>homeInvoke('prepare',p,l,c),shareSave:d=>homeInvoke('shareSave',d),shareDraft:()=>homeInvoke('shareDraft'),shareClear:d=>homeInvoke('shareClear',d),
@@ -64,7 +64,7 @@ if(process.argv.includes('--sstar-project-tabs')){
     preparePublishedUpdate:id=>homeInvoke('preparePublishedUpdate',id),
     authorSignIn:i=>homeInvoke('authorSignIn',i),authorRecovery:()=>homeInvoke('authorRecovery'),request:(r,m,j)=>homeInvoke('request',r,m,j),
     browse:(r,f,l)=>homeInvoke('browse',r,f,l),image:(r,v,f)=>homeInvoke('image',r,v,f),saveImage:(i,t)=>homeInvoke('saveImage',i,t),download:(id,l)=>homeInvoke('download',id,l),downloads:()=>homeInvoke('downloads'),downloadSave:k=>homeInvoke('downloadSave',k),
-    renameLibraryItem:(k,t)=>homeInvoke('renameLibraryItem',k,t),removeLibraryItem:k=>homeInvoke('removeLibraryItem',k),
+    renameLibraryItem:(k,t)=>homeInvoke('renameLibraryItem',k,t),removeLibraryItem:k=>homeInvoke('removeLibraryItem',k),removeLevelItems:items=>homeInvoke('removeLevelItems',items),
     libraryAddFile:()=>homeInvoke('libraryAddFile'),libraryAddLevels:(k,ids)=>homeInvoke('libraryAddLevels',k,ids),
     openLevelFile:()=>homeInvoke('openLevelFile'),revealItem:(k,s)=>homeInvoke('revealItem',k,s),libraryAddScene:(p,l)=>homeInvoke('libraryAddScene',p,l),openLibraryItem:k=>homeInvoke('openLibraryItem',k),
     libraryPlay:k=>homeInvoke('libraryPlay',k),temporaryPlay:s=>homeInvoke('temporaryPlay',s),onLibraryPlayProgress:f=>listen('libraryPlayProgress',f),

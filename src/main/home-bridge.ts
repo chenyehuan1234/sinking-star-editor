@@ -5,8 +5,8 @@ import path from 'node:path';
 import {HomeLibrary,imageBytes} from './home-library';
 import {digest,designLevels,encodeShare,independentDesign,parseShare,previewScene,retargetDesignId,shareLevel,singleWorld,type ShareDesign} from '../core/share';
 import {nativeScene,nativeWorkbench} from '../native-project';
-import {coverLimit,fullImageLimit,scenePreviewLimit,shareExtension,shareLimit,type CommunityImage,type CommunityPreviewSource,type ShareDraft,type SharedWork} from '../share-types';
-import type {CommunitySignIn,HomePlaySource,HomeShareSource,HomeSolutionSource,LevelImportChoice,LibraryAddResult,SceneThumbnail,ThumbnailSource} from '../home-types';
+import {coverLimit,fullImageLimit,scenePreviewLimit,shareExtension,shareExpandedLimit,shareLimit,type CommunityImage,type CommunityPreviewSource,type ShareDraft,type SharedWork} from '../share-types';
+import type {AiZipImportResult,CommunitySignIn,HomePlaySource,HomeShareSource,HomeSolutionSource,LevelImportChoice,LibraryAddResult,LibraryItemRef,LibraryRemoveResult,SceneThumbnail,ThumbnailSource} from '../home-types';
 import type {EditorProject,RunRequest,WorldProject} from '../shared';
 import {attachSolution,solutionFor} from '../core/solution';
 import {SolutionLibrary} from './solution-library';
@@ -21,8 +21,8 @@ import type {ProjectWindows} from './project-windows';
 import {CommunityAuthor,CommunityHttpError} from './community-author';
 import {CommunityCache} from './community-cache';
 import {CommunityConnectionError,communityDeadline,communityTimeout} from '../community-network';
-import {aiLevelLimits} from '../ai-level';
 import {importAiLevel} from './ai-level-import';
+import {buildAiZipWorld,loadAiZip} from './ai-zip';
 
 const apiV2Route=/^\/api\/v2\/(?:catalog|(?:account|support|admin)\/[a-z-]{1,20}|(?:works|authors|comments|drafts|messages|blocks)(?:\/[a-f0-9]{32}(?:\/[a-z-]{1,20})?)?|notices|reports)(?:\?[^#]{0,1200})?$/;
 const apiRoute=/^\/api\/(?:works(?:\/[a-f0-9]{32}(?:\/(?:report|cover|previews\/[\w.-]{1,100}|download))?)?|account\/(?:signup|login|logout|recover|session))(?:\?[^#]{0,1200})?$/;
@@ -197,13 +197,18 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       const errors=await engine.nativeValidate(adapted);
       if(errors.some(e=>e.severity==='error'))throw Error(errors.find(e=>e.severity==='error')!.message);
     }
+    return saveImportedProject(engine,copy);
+  }
+  async function saveImportedProject(engine:EditorService,copy:ReturnType<typeof independentDesign>){
     const native=copy.format==='sinking-star-native-world';
+    const json=JSON.stringify(copy);
+    if(Buffer.byteLength(json)>shareExpandedLimit)throw Error('转换后的工程超过本机工程大小上限。');
     const dir=path.join(engine.workspace,'projects');
     await fs.mkdir(dir,{recursive:true});
     const real=await fs.realpath(dir);
     for(const protectedRoot of [engine.gamePath,engine.campaigns.saves,engine.testRoot])if(protectedRoot&&directoriesOverlap(real,await fs.realpath(protectedRoot).catch(()=>protectedRoot)))throw Error('请选择游戏与存档目录之外的导入位置');
     const file=path.join(real,copy.id+(native?'.sstar-native-world.json':'.sstar-world.json'));
-    await atomicWrite(file,JSON.stringify(copy));
+    await atomicWrite(file,json);
     return (await library.inspect(await library.remember(file))).row;
   }
   const handle=(name:string,fn:(host:ReturnType<ProjectWindows['homeOwner']>,...args:any[])=>unknown)=>ipcMain.handle('home:'+name,(event,...args)=>fn(windows.homeOwner(event),...args));
@@ -255,7 +260,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     return library.levels(key);
   });
   handle('addDirectory',async host=>{const choice=await dialog.showOpenDialog(host.window,{title:windows.text('添加工程目录'),properties:['openDirectory']});if(choice.canceled)return false;await library.addRoot(choice.filePaths[0]);return true;});
-  handle('open',(host,key,level)=>windows.openPath(host,library.file(key),level));
+  handle('open',(host,key,level)=>manageItem({kind:'project',key},()=>windows.openPath(host,library.file(key),level)));
   handle('revealItem',async(_host,key:string,source:ThumbnailSource)=>{
     if(source!=='project'&&source!=='library')throw Error('关卡来源无效');
     const file=source==='project'?library.file(key):await downloads.file(key);
@@ -267,18 +272,27 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(windows.isOpen(file))throw Error('请先关闭该工程的编辑标签');
     return file;
   }
-  handle('renameProject',async(_host,key,title)=>{closedFile(key);await library.rename(key,title);});
-  handle('removeProject',async(_host,key)=>{
+  handle('renameProject',(_host,key,title)=>manageItem({kind:'project',key},async()=>{closedFile(key);await library.rename(key,title);}));
+  const managingItems=new Set<string>();
+  async function manageItem<T>(item:LibraryItemRef,operation:()=>Promise<T>){
+    const tag=item.kind+':'+item.key;
+    if(managingItems.has(tag))throw Error('该条目正在处理，请稍候。');
+    managingItems.add(tag);
+    try{return await operation();}finally{managingItems.delete(tag);}
+  }
+  async function removeProject(key:string,onlyLevel=false){
     const file=closedFile(key),previous=await recent();
     const present=await fs.lstat(file).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
     if(present){
       if(!present.isFile()||present.isSymbolicLink())throw Error('工程文件已移动或替换，请先刷新列表');
-      await library.readFile(file);
+      const document=await library.readFile(file);
+      if(onlyLevel&&document.format!=='sinking-star-project')throw Error('关卡库只能批量删除单关文件。');
       await shell.trashItem(file);
     }
     if(previous&&directoriesOverlap(previous,file))await atomicWrite(lastProject,JSON.stringify({}));
     await library.forget(key);
-  });
+  }
+  handle('removeProject',(_host,key)=>manageItem({kind:'project',key},()=>removeProject(key)));
   handle('feedback',(_host,kind)=>{
     if(kind!=='bug'&&kind!=='idea')throw Error('请选择问题或建议');
     const url=new URL('https://github.com/chenyehuan1234/sinking-star-editor/issues/new');
@@ -304,26 +318,26 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     try {
       const info=await file.stat();
       if(!info.isFile())throw Error(windows.text('请选择 JSON 文件或粘贴关卡文本。'));
-      const limit=aiLevelLimits.bytes;
-      if(info.size>limit)throw Error(windows.text('AI 关卡文本上限为 256 KiB。'));
-      const bytes=Buffer.alloc(limit+1);
-      let offset=0;
-      while(offset<bytes.length){
-        const {bytesRead}=await file.read(bytes,offset,bytes.length-offset,offset);
-        if(!bytesRead)break;
-        offset+=bytesRead;
-      }
-      if(offset>limit)throw Error(windows.text('AI 关卡文本上限为 256 KiB。'));
-      try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,offset));}
+      const bytes=await file.readFile();
+      try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
       catch{throw Error(windows.text('请选择 UTF-8 编码的 JSON 文件。'));}
     } finally {await file.close();}
   });
   handle('pasteAiLevel',async()=>{
     const text=await clipboard.readText();
-    if(Buffer.byteLength(text,'utf8')>aiLevelLimits.bytes)throw Error(windows.text('AI 关卡文本上限为 256 KiB。'));
     return text.trim()?text:null;
   });
   handle('importAiLevel',(_host,text:unknown)=>importAiLevel(text,async()=>await backgroundGame()?service():null,downloads,editorVersion));
+  handle('importAiZip',async(host):Promise<AiZipImportResult|null>=>{
+    const choice=await dialog.showOpenDialog(host.window,{title:windows.text('选择 AI 压缩包'),filters:[{name:'ZIP',extensions:['zip']}],properties:['openFile']});
+    if(choice.canceled||!choice.filePaths[0])return null;
+    const file=choice.filePaths[0],parsed=await loadAiZip(file);
+    if('issues' in parsed)return parsed;
+    if(!await backgroundGame())throw Error('请先连接 Steam 原游戏，以转换 AI 关卡。');
+    const engine=service(),result=await buildAiZipWorld(file,parsed.levels,engine);
+    if(result.issues)return {issues:result.issues};
+    return {project:await saveImportedProject(engine,result.world)};
+  });
   handle('openLevelFile',async host=>{
     const folder=path.join(service().workspace,'levels');
     const choice=await dialog.showOpenDialog(host.window,{title:windows.text('打开单关'),defaultPath:folder,filters:[{name:windows.text('沉星之序单关'),extensions:['json']}],properties:['openFile']});
@@ -332,7 +346,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(document.format!=='sinking-star-project')throw Error('请选择可编辑的单关文件');
     return windows.openPath(host,file);
   });
-  handle('openImported',(host,key)=>windows.openPath(host,library.file(key)));
+  handle('openImported',(host,key)=>manageItem({kind:'project',key},()=>windows.openPath(host,library.file(key))));
   handle('thumbnail',(_host,key,level,source:ThumbnailSource='project')=>source==='library'?downloads.thumbnail(key):library.thumbnail(key,level));
   handle('thumbnailSave',(_host,key,level,image:SceneThumbnail,signature,source:ThumbnailSource='project')=>{
     if(source!=='library')return library.thumbnailSave(key,level,image,signature);
@@ -429,10 +443,25 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     return file;
   });
   async function checkClosedLibraryItem(key:string){
-    if(windows.isOpen(await downloads.file(key)))throw Error('请先关闭该关卡的编辑标签');
+    if((await downloads.removalPaths(key)).some(file=>windows.isOpen(file)))throw Error('请先关闭该关卡的编辑标签');
   }
-  handle('renameLibraryItem',async(_host,key,title)=>{await checkClosedLibraryItem(key);await downloads.rename(key,title);});
-  handle('removeLibraryItem',async(_host,key)=>{await checkClosedLibraryItem(key);await downloads.remove(key,file=>shell.trashItem(file));});
+  handle('renameLibraryItem',(_host,key,title)=>manageItem({kind:'library',key},async()=>{await checkClosedLibraryItem(key);await downloads.rename(key,title);}));
+  async function removeLibraryItem(key:string){
+    await checkClosedLibraryItem(key);
+    await downloads.remove(key,file=>shell.trashItem(file));
+  }
+  handle('removeLibraryItem',(_host,key)=>manageItem({kind:'library',key},()=>removeLibraryItem(key)));
+  handle('removeLevelItems',async(_host,items:LibraryItemRef[]):Promise<LibraryRemoveResult>=>{
+    if(!Array.isArray(items)||!items.length||items.some(item=>!item||!['project','library'].includes(item.kind)||typeof item.key!=='string'||!/^[a-f0-9]{64}$/.test(item.key)))throw Error('请选择关卡库中的条目。');
+    const result:LibraryRemoveResult={removed:[],failed:[]};
+    for(const item of new Map(items.map(({kind,key})=>[kind+':'+key,{kind,key}] as const)).values()){
+      try{
+        await manageItem(item,()=>item.kind==='project'?removeProject(item.key,true):removeLibraryItem(item.key));
+        result.removed.push(item);
+      }catch(error){result.failed.push({...item,reason:error instanceof Error?error.message:String(error)});}
+    }
+    return result;
+  });
   handle('libraryAddFile',async host=>{
     const choice=await dialog.showOpenDialog(host.window,{title:windows.text('添加到本机关卡库'),filters:[{name:windows.text('关卡文件'),extensions:['json','gz']}],properties:['openFile']});
     if(choice.canceled||!choice.filePaths[0])return null;
@@ -461,7 +490,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     }
     return result;
   });
-  handle('openLibraryItem',async(host,key)=>{
+  handle('openLibraryItem',(host,key)=>manageItem({kind:'library',key},async()=>{
     const editable=await downloads.editableFile(key);
     if(editable){await windows.openPath(host,editable,undefined,true);return;}
     const bytes=await downloads.bytes(key),{manifest,design}=parseShare(bytes);
@@ -471,7 +500,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     }
     const project=await installShare(bytes);
     await windows.openPath(host,library.file(project.key));
-  });
+  }));
   handle('libraryPlay',async(host,key:string)=>{
     const {manifest,design}=parseShare(await downloads.bytes(key));
     if(manifest.scope==='project'||design.format==='sinking-star-native-world')throw Error('请选择库中的单关或关卡组');

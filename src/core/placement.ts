@@ -24,15 +24,27 @@ function clearDetachedGroupFlags(c:PropertyCodec,r:EntityRecord){
   const next=flags&~groupState;
   return next===flags?r:c.patch(r,{entity_flags:next.toString()});
 }
+const prefabRecords=new WeakMap<GamePackage,Map<string,Map<number,EntityRecord>>>();
+function prefabTemplate(pkg:GamePackage,template:string){
+  let templates=prefabRecords.get(pkg);
+  if(!templates)prefabRecords.set(pkg,templates=new Map());
+  let records=templates.get(template);
+  if(!records){
+    records=new Map(parseEntities(pkg.get(`data-common/${template}.entities`)).records.map(record=>[record.id,record]));
+    if(templates.size>=16)templates.delete(templates.keys().next().value!);
+  }else templates.delete(template);
+  templates.set(template,records);
+  return records;
+}
 export function placeNative(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:PrefabOp){
-  const source=parseEntities(pkg.get(`data-common/${op.template}.entities`)),root=source.records.find(r=>r.id===op.sourceId);
+  const source=prefabTemplate(pkg,op.template),root=source.get(op.sourceId);
   if(!root||!editableType(root.type)||!c.parse(root).complete)throw new Error('该对象尚不能独立解析，请使用它的原版关卡模板');
   const selected=new Map<number,EntityRecord>([[root.id,root]]);
   if(op.assembly){
     for(const r of selected.values()){
       for(const field of c.parse(r).fields){
         if((!field.schema.pid&&!field.schema.pidArray)||['group_id','riding_on_id'].includes(field.schema.name))continue;
-        for(const target of field.schema.pidArray?field.value as number[]:[field.value]){const dep=source.records.find(r=>r.id===Number(target));if(dep&&editableType(dep.type)&&c.parse(dep).complete)selected.set(dep.id,dep);}
+        for(const target of field.schema.pidArray?field.value as number[]:[field.value]){const dep=source.get(Number(target));if(dep&&editableType(dep.type)&&c.parse(dep).complete)selected.set(dep.id,dep);}
       }
       if(selected.size>256)throw new Error('关联组合超过 256 个对象，请直接添加原版模板并在其中编辑');
     }
