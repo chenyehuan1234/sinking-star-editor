@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {removeWorldLevel,reservedEntityIds,operationTargets,entityKey,entryKey,organizeOperations,copyGroups,removeMembers,validateEditor,gameplayWorld,type EditorMetadata} from '../src/editor-organization';
-import {diffPreview,mergePreview,terrainChunk} from '../src/preview-delta';
+import {diffPreview,mergePreview,missingPreviewProject,terrainChunk,type PreviewRequest} from '../src/preview-delta';
 import {PreviewSession} from '../src/renderer/preview-session';
 import {arrayOperations,arrayOffsets} from '../src/batch-edit';
 import {HeldNudge} from '../src/held-nudge';
@@ -19,6 +19,28 @@ test('编辑元数据不进入游戏数据与构建修订输入',()=>{const w={m
 test('差量只改变涉及实体和地形块，保持未变对象身份',()=>{const old=view(),next=structuredClone(old);next.entities[0].position=[8,0,0];next.terrain!.push({x:21,y:0,z:0});const delta=diffPreview(old,next,{scene:'test',revision:2,baseRevision:1,project:p});assert.equal(delta.entities!.length,1);assert.equal(delta.chunks!.length,1);const merged=mergePreview(old,delta,1);assert.deepEqual(merged,next);assert.equal(merged.entities[1],old.entities[1]);assert.equal(merged.terrain![0],old.terrain![0]);assert.throws(()=>mergePreview(old,delta,0));assert.equal(terrainChunk({x:-1,y:-16,z:-17}),'-1,-1,-2');});
 test('预览删除物件、清空地形及移除相机保持正确',()=>{const old=view();old.camera={perScreen:false,screenSize:[16,16],origin:[0,0],margins:[0,0],controls:[],regions:[]};const next={...view(),entities:[],terrain:[],camera:undefined};assert.deepEqual(mergePreview(old,diffPreview(old,next,{scene:'a',revision:2,baseRevision:1,project:p}),1),next);});
 test('预览会话顺序确认、切关重置，不错误套用其他场景差量',async()=>{let calls=0;const session=new PreviewSession({previewUpdate:async r=>{calls++;const v=view();v.name=r.scene;return diffPreview(null,v,r);}});const [a,b]=await Promise.all([session.request('a',{project:p}),session.request('b',{project:p})]);assert.equal(a.name,'a');assert.equal(b.name,'b');assert.equal(calls,2);const bad=new PreviewSession({previewUpdate:async r=>({...diffPreview(null,view(),r),scene:'wrong'})});await assert.rejects(()=>bad.request('a',{project:p}));});
+test('连续编辑只发送追加操作，重开、改写历史和后台丢失基线时可重同步',async()=>{
+ const add={kind:'clone',id:1,newId:3,position:[3,0,0]} satisfies import('../src/shared').EditOp;
+ const placed={...p,operations:[add]},deleted={...placed,operations:[add,{kind:'delete' as const,id:3}]};
+ const requests:PreviewRequest[]=[];let missing=false;
+ const session=new PreviewSession({previewUpdate:async r=>{
+  requests.push(r);
+  return missing&&r.append?missingPreviewProject(r):diffPreview(null,view(),r);
+ }});
+ await session.request('a',{project:p});
+ await session.request('a',{project:placed});
+ assert.deepEqual(requests[1],{scene:'a',revision:2,baseRevision:1,append:[add]});
+ missing=true;
+ await session.request('a',{project:deleted});
+ assert.deepEqual(requests[2].append,[{kind:'delete',id:3}]);
+ assert.equal(requests[3].project,deleted);
+ assert.equal(requests[2].revision,requests[3].revision);
+ await session.request('a',{project:placed});
+ assert.equal(requests[4].project,placed);
+ await session.request('b',{project:deleted});
+ assert.equal(requests[5].project,deleted);
+ assert.equal(requests[5].baseRevision,undefined);
+});
 test('对象锁定、隔离与高度过滤叠加，地形保留支撑背景',()=>{const d=defaultDisplay(),e=entity(1);d.objects={'entity:1':{locked:true}};assert.equal(canModify(e,d,0),false);assert.equal(visibility(e,d,0),'visible');d.objects['entity:1'].hidden=true;assert.equal(visibility(e,d,0),'hidden');d.objects={};d.isolate=['entity:2'];assert.equal(visibility(e,d,0),'hidden');assert.equal(visibility({...e,type:'Wall_Set'},d,0),'visible');d.objects={'entry:a':{locked:true}};assert.equal(keyLocked(entryKey('a'),d),true);});
 test('普通频道保留 64 位精度且排除特殊开关和怪物门',()=>{const a=entity(1,'Switch'),b=entity(2,'Gate'),special=entity(3,'Gate');const prop=(name:string,value:any)=>({field:{name,kind:'integer'}as any,value});a.nativeProperties=[prop('flavor','9007199254740993')];b.nativeProperties=[prop('flavor','9007199254740992')];special.nativeProperties=[prop('flavor','9007199254740993'),prop('is_monster_gate',true)];const graph=relations({...view(),entities:[a,b,special]});assert.equal(graph.channels.length,2);assert.equal(graph.channels[0].members.length,1);assert.notEqual(graph.channels[0].id,graph.channels[1].id);});
 test('局部拉伸三种平面、正负法线、孔洞与被遮盖面',()=>{for(const normal of[[0,0,1],[0,0,-1],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0]]as [number,number,number][]){const axis=normal.findIndex(Boolean),axes=[0,1,2].filter(i=>i!==axis);const cells:{x:number;y:number;z:number}[]=[];for(let u=-2;u<=0;u++)for(let v=-2;v<=0;v++){if(u===-1&&v===-1)continue;const at=[0,0,0];at[axes[0]]=u;at[axes[1]]=v;cells.push({x:at[0],y:at[1],z:at[2]+1});}const index=new VoxelIndex(cells),start:[number,number,number]=[0,0,0],end:[number,number,number]=[0,0,0];start[axes[0]]=-2;start[axes[1]]=-2;const face=rectangularFace(index,start,end,normal);assert.equal(face.length,8);assert.equal(extrudeFace(index,face,normal,1).positions.length,8);assert.equal(extrudeFace(index,face,normal,-1).positions.length,8);assert.equal(index.cells.size,8);}});

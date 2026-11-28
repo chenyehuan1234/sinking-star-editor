@@ -15,7 +15,7 @@ import {editableType,placeNative} from './placement';
 import {objectFields,validateNativeProperties,nativeFieldDefault} from './object-catalog';
 import {applyLevelSettings,levelSettingsView} from './level-settings';
 import {validateLevelSettings,type LevelSettings} from '../level-settings';
-import {applyTerrainPaint,generatedTerrainName,paintSurfaceTemplate} from './terrain-paint';
+import {applyTerrainPaint,generatedTerrainName,paintSurfaceTemplate,type TerrainPaintReplay} from './terrain-paint';
 import {faceKey,faceNormals,validateTerrainFaces,validateTerrainPalette,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import {defaultPrismColors} from '../prism-settings';
 import {applyTerrain} from './terrain';
@@ -62,7 +62,7 @@ import {copyReplayBase,ReplayError} from './compatible-preview';
 
 export function validName(s: unknown): s is string {return typeof s==='string'&&/^[a-zA-Z0-9_.-]{1,100}$/.test(s)&&s!=='.'&&!s.includes('..');}
 export type ProjectReplayCheckpoint={
-  count:number;file:EntityFile;settings:LevelSettings;palette:TerrainPalette;paint:Map<string,TerrainFacePaint>;
+  count:number;file:EntityFile;settings:LevelSettings;palette:TerrainPalette;paint:Map<string,TerrainFacePaint>;terrainPaint?:TerrainPaintReplay;
 };
 type ProjectReplayReuse={from?:ProjectReplayCheckpoint;cache?:(checkpoint:ProjectReplayCheckpoint)=>void};
 export function applyProject(pkg:GamePackage,project:EditorProject,codec?:PropertyCodec,base?:EntityFile,reuse?:ProjectReplayReuse):EntityFile {
@@ -71,8 +71,9 @@ export function applyProject(pkg:GamePackage,project:EditorProject,codec?:Proper
   const f=prior?copyReplayBase(prior.file):base??(project.base?.kind==='blank'?(codec?blankFile(pkg,codec,project.base.width,project.base.height):(()=>{throw new Error('空白场景需要游戏类型信息');})()):parseEntities(pkg.get(`data-common/${project.template}.entities`)));
   const settings:LevelSettings={...prior?.settings};
   let palette:TerrainPalette=prior?.palette??{};
-  const paint=new Map(prior?.paint);
-  const applyPaint=(rows:TerrainFacePaint[])=>{for(const row of rows){const key=faceKey(row.cell,row.face);if(row.color===null)paint.delete(key);else paint.set(key,row);}};
+  let paint=prior?.paint??new Map<string,TerrainFacePaint>();
+  function editPaint(){if(paint===prior?.paint)paint=new Map(paint);}
+  const applyPaint=(rows:TerrainFacePaint[])=>{editPaint();for(const row of rows){const key=faceKey(row.cell,row.face);if(row.color===null)paint.delete(key);else paint.set(key,row);}};
   for(let operationIndex=prior?.count??0;operationIndex<project.operations.length;operationIndex++)try{
     const o=project.operations[operationIndex];
     if(o.kind==='terrainPaint'){if(o.defaults!==undefined)palette=o.defaults;if(o.faces)applyPaint(o.faces);continue;}
@@ -81,7 +82,7 @@ export function applyProject(pkg:GamePackage,project:EditorProject,codec?:Proper
     if(o.kind==='control'){if(!codec)throw Error('角色同步控制需要原生类型信息');applyCharacterControl(codec,f,o);continue;}
     if(o.kind==='stamp'){if(!codec)throw new Error('区域放置需要类型信息');applyStamp(pkg,codec,f,o);if(o.bundle.terrainPaint?.length)applyPaint(stampPaint(o));continue;}
     if(o.kind==='duplicate'){if(!codec)throw new Error('批量复制需要类型信息');if(o.copies.some(p=>!editableType(f.records.find(r=>r.id===p.id)?.type??'')))throw new Error('不能复制内部对象');duplicateRecords(codec,f,o);continue;}
-    if(o.kind==='terrain'){if(!codec)throw new Error('地形编辑需要游戏类型信息');applyTerrain(pkg,codec,f,o);for(const {x,y,z,solid} of o.cells)if(!solid)faceNormals.forEach((_,face)=>paint.delete(faceKey([x,y,z],face)));continue;}
+    if(o.kind==='terrain'){if(!codec)throw new Error('地形编辑需要游戏类型信息');applyTerrain(pkg,codec,f,o);for(const {x,y,z,solid} of o.cells)if(!solid){editPaint();faceNormals.forEach((_,face)=>paint.delete(faceKey([x,y,z],face)));}continue;}
     if(o.kind==='prefab'){
       if(!codec)throw new Error('机关预设需要游戏反射信息');
       placeNative(pkg,codec,f,o);continue;
@@ -122,13 +123,14 @@ export function applyProject(pkg:GamePackage,project:EditorProject,codec?:Proper
   // Keep the operation result before the derived terrain colors, camera and
   // topology are applied, so the next preview can safely append more edits.
   const checkpoint=reuse?.cache?{count:project.operations.length,file:copyReplayBase(f),settings,palette,paint}:undefined;
+  let terrainPaint:TerrainPaintReplay|undefined;
   if(project.base?.kind==='blank'&&codec&&!project.topology)updateBlankBounds(codec,f);
   if(!codec&&(paint.size||Object.keys(palette).length))throw Error('地形配色需要原生类型信息');
   if(codec){
     try{applyLevelSettings(codec,f,settings);}catch(error){throw new ReplayError('levelSettings',error);}
     try{applyTopology(codec,f,project.topology);}catch(error){throw new ReplayError('topology',error);}
     try{applyCamera(codec,f,project.camera,pkg);}catch(error){throw new ReplayError('camera',error);}
-    try{applyTerrainPaint(codec,f,palette,paint);}catch(error){throw new ReplayError('terrainPaint',error);}
+    try{terrainPaint=applyTerrainPaint(codec,f,palette,paint,palette===prior?.palette&&paint===prior?.paint?prior?.terrainPaint:undefined,!!checkpoint);}catch(error){throw new ReplayError('terrainPaint',error);}
     // Resolve authoring IDs after camera edits. Native named links then follow a
     // rename without an old rename in history redirecting a newer association.
     const links=new Map<number,{target:number;operationIndex:number}>();
@@ -136,32 +138,47 @@ export function applyProject(pkg:GamePackage,project:EditorProject,codec?:Proper
     const recordIndices=links.size?new Map(f.records.map((r,i)=>[r.id,i])):new Map<number,number>();
     for(const [id,{target,operationIndex}]of links)try{const index=recordIndices.get(id);if(index===undefined)continue;const giver=f.records[index];if(giver.type!=='View_Giver')throw Error('视角关联对象不是卷轴');const cameraIndex=recordIndices.get(target),camera=cameraIndex===undefined?undefined:f.records[cameraIndex];if(target&&(!camera||camera.type!=='Camera_Control'||codec.get(camera,'is_for_map_overview',false)||Number(codec.get(camera,'minus_one_if_not_primary',0))!==-1))throw Error('卷轴关联的辅助镜头不可用 #'+target);const name=camera?String(codec.get(camera,'entity_name','')):'';if(camera&&!name)throw Error('卷轴关联的辅助镜头尚未命名');f.records[index]=codec.patch(giver,{viewpoint_name:name});}catch(error){throw new ReplayError('cameraLink',error,operationIndex);}
   }
-  if(checkpoint)reuse?.cache?.(checkpoint);
+  if(checkpoint)reuse?.cache?.({...checkpoint,terrainPaint});
   return f;
 }
 type PreviousLevelView = {file:EntityFile;view:LevelView};
 export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:PropertyCodec,bounds?:{min:Vec3;max:Vec3},previous?:PreviousLevelView):LevelView {
   if(!validName(name))throw new Error('无效关卡名称');
   const f=file??parseEntities(pkg.get(`data-common/${name}.entities`));
-  const terrain:NonNullable<LevelView['terrain']>=[];
-  if(codec)for(const r of f.records.filter(r=>r.type==='Wall_Set')){
+  const walls=codec?f.records.filter(r=>r.type==='Wall_Set'):[];
+  const previousWalls=previous&&!bounds&&f.terrainColors===previous.file.terrainColors?previous.file.records.filter(r=>r.type==='Wall_Set'):undefined;
+  const reuseTerrain=previousWalls?.length===walls.length&&walls.every((record,index)=>record===previousWalls[index]);
+  const terrain:NonNullable<LevelView['terrain']>=reuseTerrain?previous!.view.terrain??[]:[];
+  if(codec&&!reuseTerrain)for(const r of walls){
     const parsed=codec.parse(r),values=new Map(parsed.fields.map(f=>[f.schema.name,f.value]));if(!parsed.complete||Number(values.get('kind')??0)!==0)continue;const get=(s:string,d=0)=>Number(values.get(s)??d),p=position(r)??[0,0,0];
     const sx=get('wall_data.dimensions.x'),sy=get('wall_data.dimensions.y'),sz=get('wall_data.dimensions.z'),slots=(values.get('wall_data.bits.slots')??[])as string[];const cx=get('wall_data.corner.x'),cy=get('wall_data.corner.y'),cz=get('wall_data.corner.z'),bits=slots.map(v=>BigInt(v));
     if(sx*sy*sz>1000000||sx<1||sy<1||sz<1)continue;
     const generated=generatedTerrainName(String(values.get('entity_name')??''));
-    const terrainLimit=bounds?Infinity:30000,corner=[p[0]+cx,p[1]+cy,p[2]+cz+1],dims=[sx,sy,sz],lo=dims.map((_,i)=>bounds?Math.max(0,Math.ceil(bounds.min[i]-corner[i])):0),hi=dims.map((n,i)=>bounds?Math.min(n-1,Math.floor(bounds.max[i]-corner[i])):n-1);
+    const terrainLimit=bounds||generated?Infinity:30000,corner=[p[0]+cx,p[1]+cy,p[2]+cz+1],dims=[sx,sy,sz],lo=dims.map((_,i)=>bounds?Math.max(0,Math.ceil(bounds.min[i]-corner[i])):0),hi=dims.map((n,i)=>bounds?Math.min(n-1,Math.floor(bounds.max[i]-corner[i])):n-1);
     for(let z=lo[2];z<=hi[2]&&terrain.length<terrainLimit;z++)for(let y=lo[1];y<=hi[1]&&terrain.length<terrainLimit;y++)for(let x=lo[0];x<=hi[0]&&terrain.length<terrainLimit;x++){const i=(z*sy+y)*sx+x;if(((bits[i>>6]??0n)&(1n<<BigInt(i%64)))!==0n){
       const cell={id:r.id,x:corner[0]+x,y:corner[1]+y,z:corner[2]+z};
       const colors=generated?f.terrainColors?.get([cell.x,cell.y,cell.z-1].join(',')):undefined;
       terrain.push(generated?{...cell,paintable:true,...(colors?{colors}:{})}:cell);
     }}
   }
-  const waters=codec?f.records.filter(r=>r.type==='Ocean_Map'&&codec.parse(r).complete).map(r=>waterView(codec,f,r)):[];
-  const earlier=previous&&new Map(previous.file.records.map((record,index)=>[record.id,{record,entity:previous.view.entities[index]}]));
-  return {name,typeCount:f.types.length,terrain,waters,replayIssues:f.replayIssues,managedSpawnId:f.managedSpawnId,managedEntryIds:f.managedEntryIds?Object.fromEntries(f.managedEntryIds):undefined,missingEntryTargets:f.missingEntryTargets?Object.fromEntries(f.missingEntryTargets):undefined,levelSettings:codec?levelSettingsView(codec,f):undefined,topology:codec?topologyView(codec,f):undefined,camera:codec?cameraView(codec,f):undefined,manifest:f.replayIssues?.length&&!pkg.entries.some(e=>e.name===`data-common/${name}.level_manifest`)?'':pkg.get(`data-common/${name}.level_manifest`).toString('utf8'),entities:f.records.map(r=>{
-    const old=earlier?.get(r.id);
-    if(old?.entity&&old.record.type===r.type&&(r.id===f.managedSpawnId)===(r.id===previous?.file.managedSpawnId)&&
-        f.prismPresets?.get(r.id)===previous?.file.prismPresets?.get(r.id)&&r.diff.equals(old.record.diff))return old.entity;
+  const oceans=f.records.filter(record=>record.type==='Ocean_Map');
+  const previousOceans=reuseTerrain&&previous?previous.file.records.filter(record=>record.type==='Ocean_Map'):undefined;
+  const reuseWater=previousOceans?.length===oceans.length&&oceans.every((record,index)=>record===previousOceans[index]);
+  const waters=reuseWater?previous!.view.waters??[]:codec?oceans.filter(r=>codec.parse(r).complete).map(r=>waterView(codec,f,r)):[];
+  let earlier:Map<number,number>|undefined;
+  return {name,typeCount:f.types.length,terrain,waters,replayIssues:f.replayIssues,managedSpawnId:f.managedSpawnId,managedEntryIds:f.managedEntryIds?Object.fromEntries(f.managedEntryIds):undefined,missingEntryTargets:f.missingEntryTargets?Object.fromEntries(f.missingEntryTargets):undefined,levelSettings:codec?levelSettingsView(codec,f):undefined,topology:codec?topologyView(codec,f):undefined,camera:codec?cameraView(codec,f):undefined,manifest:f.replayIssues?.length&&!pkg.entries.some(e=>e.name===`data-common/${name}.level_manifest`)?'':pkg.get(`data-common/${name}.level_manifest`).toString('utf8'),entities:f.records.map((r,index)=>{
+    if(previous){
+      let oldIndex:number|undefined=index;
+      if(previous.file.records[index]?.id!==r.id){
+        // Most edits leave the record order intact. Index only when it shifts.
+        earlier??=new Map(previous.file.records.map((record,i)=>[record.id,i]));
+        oldIndex=earlier.get(r.id);
+      }
+      const source=oldIndex===undefined?undefined:previous.file.records[oldIndex];
+      const entity=oldIndex===undefined?undefined:previous.view.entities[oldIndex];
+      if(entity&&source?.type===r.type&&(r.id===f.managedSpawnId)===(r.id===previous.file.managedSpawnId)&&
+          f.prismPresets?.get(r.id)===previous.file.prismPresets?.get(r.id)&&(source===r||r.diff.equals(source.diff)))return entity;
+    }
     const field=baseFields(r.diff).fields.find(f=>f.id===0x1f);
     const editable=codec?editableType(r.type)&&codec.parse(r).complete:canEdit(r);
     const raw=codec?Object.fromEntries(codec.parse(r).fields.map(f=>[f.schema.name,f.value])):{};

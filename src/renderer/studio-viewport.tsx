@@ -49,6 +49,8 @@ const framingTypes=new Set(['Inanimate','Decal','Animating','Procedurally_Animat
 export type Placement={key:string;drag?:boolean;yaw:number;bundle?:RegionBundle;slot?:number;gatePair?:import('../mechanism-placement').GatePair};
 type Props={quickTurnStep?:QuickTurnStep;terrainPalette:TerrainPalette;terrainPlacement?:TerrainPalette;terrainColorIssue?:string;onTerrainPalette:(palette:TerrainPalette)=>void;terrainPaintColor:string|null;onTerrainPaintColor:(color:string|null)=>void;onTerrainPaint:(faces:TerrainFacePaint[])=>void;regionBox?:{min:Vec3;max:Vec3};regionRange?:[number,number];regionEntryPoints?:Vec3[];cameraRoom?:[number,number];cameraEditSource?:'camera'|'screen';onCameraRoom?:(room:[number,number])=>void;onCameraLayoutCommit:(c:CameraConfig,p:import('../editor-organization').CameraPlan)=>void;cameraPlan?:import('../editor-organization').CameraPlan;onEditCamera?:(id:number)=>void;nativeWorld?:boolean;onNativeOverview?:()=>void;onNativeOpen?:(name:string)=>void;onRange?:(range:{min:Vec3;max:Vec3;overview:boolean;includeBackground?:boolean})=>void;onInspect?:(id:number)=>void;onEraseWorld:(positions:Vec3[])=>void;waterBrush?:WaterBrush;waterEditing?:boolean;waterReason?:string;onWaterBrush?:(v:Partial<WaterBrush>)=>void;onWaterCommit?:(op:WaterPaintOp)=>Promise<boolean>;blankScene?:boolean;onAdoptCamera:(v:CameraConfig,id:number)=>void;terrainPreferences:import('../terrain-edit').TerrainPreferences;onTerrainPreferences:(v:import('../terrain-edit').TerrainPreferences)=>void;onProbe?:(state:any)=>void;onFrame?:(ms:number)=>void;relationScope:RelationScope;overlapMode:boolean;onOverlapEnd:()=>void;arrayPreview:Vec3[];pickingIds?:number[];associationCandidates?:ReadonlySet<string>;onAssociationPick?:(key:string)=>void;entryPreviewKey?:string;picking:boolean;onTerrainEdit:(positions:Vec3[],solid:boolean)=>void;cameraRegionsEditing:boolean;cameraRegionId:number;onCameraRegionSelect:(id:number)=>void;onCameraRegionPatch:(id:number,values:Record<string,number|string|boolean>,preview?:boolean)=>void;cameraProbing:boolean;cameraProbe:Vec3|null;onCameraProbe:(p:Vec3)=>void;placementPreferences:PlacementPreferences;onPlacementPreferences:(p:PlacementPreferences)=>void;mousePreferences:MousePreferences;sampling:boolean;onSampleTerrain?:(cell:Vec3,normal:Vec3,color:string)=>void;onSample:(id:number)=>void;onDuplicateMove:(ids:number[],offset:Vec3)=>void;workplaneRequest:number;onHeightMode:(mode:'locked'|'surface')=>void;cameraId:number;onCameraId:(id:number)=>void;cameraEditing:boolean;cameraConfig?:CameraConfig;onCameraDraft:(v:CameraConfig|null)=>void;onCameraCommit:(v:CameraConfig)=>void;keyboardBlocked?:boolean;navigationBlocked?:boolean;showRelations:boolean;onRelation:(ids:number[])=>void;display:SceneDisplay;onDisplay:(d:SceneDisplay)=>void;extras?:React.ReactNode;onCapture:(a:Vec3,b:Vec3)=>void;level:LevelView|null;selection:number[];selectedEntry?:string|null;selectedEntries?:string[];onSelect:(ids:number[],input?:Ticket)=>void;onCommit:(ops:EditOp[])=>boolean|void;onDelete:(ids:number[])=>void;onDeleteArea:(ids:number[],entries:string[])=>void;placing:Placement|null;onPlace:(position:Vec3,yaw:number,key?:string)=>void;onStamp:(positions:Vec3[])=>void;onPaintRect:(positions:Vec3[],voxel?:boolean)=>void;onCancel:()=>void;layer:number;onLayer:(z:number)=>void;heightMode:'locked'|'surface';brush:number;viewKey:string;fitKey:number;world?:WorldProject|null;tool:string;onTool:(tool:EditorTool)=>void;onCell?:(x:number,y:number,first:boolean,z?:number)=>void;onStrokeEnd?:(cancel?:boolean)=>void;onEntry?:(id:string|null)=>void;onOpen?:(id:string)=>void;onEntryDelete?:(id:string)=>void;onHover?:(p:Vec3)=>void;draft?:EditOp[];design:boolean;onDesign:(v:boolean)=>void};
 type CameraMemory={orthographic?:boolean;span?:number;zoom?:number;position:number[];target:number[];fov:number;up?:number[];near?:number;far?:number};type Snapshot=Map<number,{p:T.Vector3;q:T.Quaternion;s:T.Vector3}>;
+type ObjectSync={engine:object;viewKey:string;design:boolean;nativeWorld?:boolean;worldId?:string;display:SceneDisplay;layer:number;
+ terrain:LevelView['terrain'];terrainBoxes:Map<number,T.Box3>;waters:LevelView['waters'];camera:LevelView['camera'];spawn:LevelView['managedSpawnId'];entities:Map<number,EntityView>};
 type Drag={kind:'tint'|'faceSelect'|'extrude'|'move'|'marquee'|'deleteRect'|'paint'|'rect'|'capture'|'cameraRegion';start:T.Vector3;x:number;y:number;moved:boolean;add:boolean;items:Snapshot;ids:number[];last:string;copy?:boolean;copyModels?:Map<number,T.Object3D>;decorationMove?:boolean;moveAnchor?:T.Vector3;end?:T.Vector3;plane?:WorkPlane;voxel?:boolean;positions?:Vec3[];terrain?:TerrainRectangleGesture;region?:{id:number;position:Vec3};face?:Vec3[];normal?:Vec3;depth?:number;solid?:boolean;surfacePlane?:T.Plane;screenNormal?:[number,number];screenScale?:number;paintCells?:Map<string,Vec3>;fixed?:boolean;rightErase?:boolean;singleCell?:Vec3;spec?:TerrainRectSpec};
 const cameraMemory=new Map<string,CameraMemory>(),transformModes=['translate','rotate','scale'],terrainTools=['floor','wall','erase'];
 export function StudioViewport(props:Props){
@@ -95,6 +97,7 @@ export function StudioViewport(props:Props){
  const[objectMenu,setObjectMenu]=useState<{x:number;y:number;id?:number;entry?:string}|null>(null),[axisLock,setAxisLock]=useState<number|null>(null);const axisRef=useRef<number|null>(null);axisRef.current=axisLock;const surfaceIndex=useRef(0);const planeRequest=useRef(props.workplaneRequest);
  const[navigation,setNavigation]=useState('all'),[navigationPage,setNavigationPage]=useState(0),[bookmarks,setBookmarks]=useState<Record<string,CameraMemory>>({});
  const settings=useRef({snap,collision,rectangle,spacing,background,unlock,terrainBrush,planeChoice});settings.current={snap,collision,rectangle,spacing,background,unlock,terrainBrush,planeChoice};const state=useRef<any>(null);
+ const objectSync=useRef<ObjectSync|null>(null);
  useCommands((id,e)=>state.current?.command(id,e)??false,30,()=>state.current?.scope()??'idle');
  useEffect(()=>{
   const element=host.current!,renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.localClippingEnabled=true;renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;element.appendChild(renderer.domElement);
@@ -802,7 +805,89 @@ export function StudioViewport(props:Props){
    s.draw();
  },[props.regionBox,props.placing?.bundle]);
  useEffect(()=>{const s=state.current;if(!s)return;s.disposeHelper(s.topologyBounds);const v=props.level?.topology;if(loopBounds&&v?.wrapping){const size=new T.Vector3(...v.size),center=new T.Vector3(...v.corner).addScaledVector(size,.5).addScalar(-.5),box=new T.BoxGeometry(...v.size),edges=new T.EdgesGeometry(box);box.dispose();const line=new T.LineSegments(edges,new T.LineBasicMaterial({color:0x78d9bd,transparent:true,opacity:.7,depthWrite:false}));line.position.copy(center);s.topologyBounds.add(line);}s.draw();},[topologyKey,loopBounds]);
- useEffect(()=>{const s=state.current;if(!s)return;perf.setScene(props.nativeWorld||props.world?'world':props.level?'level':'none',props.level?.entities.length??0,props.level?.terrain?.length??0);const sync=perf.begin();const cameraIds=cameraOwnedIds(props.level);const keep=new Set<number>(),terrainBoxes=new Map<number,T.Box3>();for(const cell of props.level?.terrain??[]){if(cell.id===undefined)continue;const box=terrainBoxes.get(cell.id)??new T.Box3();box.expandByPoint(new T.Vector3(cell.x,cell.y,cell.z));terrainBoxes.set(cell.id,box);}setWarning('');for(const e of props.level?.entities??[]){if(cameraIds.has(e.id)||!e.position||e.type==='Level_Entry'&&!props.nativeWorld||e.generatedSurface&&props.design||categoryOf(e)==='terrainArt'&&props.design||visibility(e,props.display,props.layer)==='hidden')continue;if(!e.mesh&&!selectableObject(e,unlock)&&!(props.nativeWorld&&e.type==='Level_Entry')&&!['Wall_Set','Ocean_Map'].includes(e.type))continue;keep.add(e.id);let group=s.groups.get(e.id)as T.Group|undefined;if(!group||group.userData.entry){group=new T.Group();group.userData.id=e.id;s.groups.set(e.id,group);s.root.add(group);}group.userData.category=categoryOf(e);group.userData.framingVisible=gameplayObject(e)||framingTypes.has(e.type);group.visible=visibility(e,props.display,props.layer)!=='hidden';group.userData.faded=visibility(e,props.display,props.layer)==='faded';group.userData.selectable=canModify(e,props.display,props.layer)&&(selectableObject(e,unlock)||props.nativeWorld&&e.type==='Level_Entry'&&e.editable)&&(!props.world||(e.id>>>20)===900||e.id===props.level?.managedSpawnId);group.userData.support=canModify(e,props.display,props.layer)&&(['Rock','Elevator_Platform','Lily','Rover'].includes(e.type)||e.type==='Inanimate'&&selectableObject(e,unlock));group.position.fromArray(e.position);group.quaternion.fromArray(e.rotation??[0,0,0,1]);group.scale.fromArray(e.scale??[1,1,1]);const signature=JSON.stringify([e.mesh,e.materials,e.tint,e.type==='Promesst_Light'?beamEntityColor(e):undefined,e.nativeFlags,e.accessoryMask,e.nativeProperties?.find(p=>p.field.name==='inventory_flags')?.value,e.type==='Wall_Set'?terrainBoxes.get(e.id):null,e.type==='Ocean_Map'?props.level?.waters?.filter(w=>w.id===e.id).map(w=>[w.x,w.y,w.z,w.width,w.height]):null]);if(group.userData.resource!==signature){group.userData.resource=signature;s.releaseGroup(group);const g=group;if(e.mesh&&!['Wall_Set','Ocean_Map'].includes(e.type))void s.assets.entity(e).then((mesh:T.Mesh)=>{if(s.groups.get(e.id)===g&&g.userData.resource===signature){mesh.userData.native=true;g.add(mesh);g.userData.category=categoryOf(e);g.visible=visibility(e,latest.current.display,latest.current.layer)!=='hidden'&&!(categoryOf(e)==='terrainArt'&&latest.current.design);s.invalidatePickBox(g);s.fade(g);s.models.refresh();s.draw();}}).catch((error:unknown)=>{setWarning('原生模型预览失败：'+String(error));if(s.groups.get(e.id)===g){g.add(new T.Mesh(new T.BoxGeometry(.8,.8,.8),new T.MeshBasicMaterial({color:0xe4ab85,wireframe:true})));s.draw();}});else if(['Wall_Set','Ocean_Map'].includes(e.type)){const box=terrainBoxes.get(e.id)?.clone();const water=props.level?.waters?.find(w=>w.id===e.id);if(water){const lower=new T.Vector3(water.x-.5,water.y-.5,water.z-.05),upper=new T.Vector3(water.x+water.width-.5,water.y+water.height-.5,water.z+.05);const b=new T.Box3(lower,upper);const mesh=new T.Mesh(new T.BoxGeometry(...b.getSize(new T.Vector3()).toArray()),new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));const inverse=g.quaternion.clone().invert();mesh.position.copy(b.getCenter(new T.Vector3())).sub(g.position).applyQuaternion(inverse);mesh.quaternion.copy(inverse);g.add(mesh);}else if(box&&!box.isEmpty()){box.min.add(new T.Vector3(-.5,-.5,-1));box.max.add(new T.Vector3(.5,.5,0));const mesh=new T.Mesh(new T.BoxGeometry(...box.getSize(new T.Vector3()).toArray()),new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));mesh.position.copy(box.getCenter(new T.Vector3())).sub(g.position);g.add(mesh);}}else{const proxy=new T.Mesh(new T.OctahedronGeometry(.35),new T.MeshStandardMaterial({color:0xd5b778,transparent:true,opacity:.65}));proxy.position.z=.3;g.add(proxy);}}}for(const[id,g]of s.groups)if(!keep.has(id)&&!g.userData.entry){s.releaseGroup(g);s.root.remove(g);s.groups.delete(id);}for(const group of s.groups.values())if(!group.userData.entry)s.fade(group);s.models.refresh();perf.end(sync,'frame.sceneSync');s.draw();const timer=setTimeout(()=>{if(state.current===s)void s.assets.prune(s.scene).catch(()=>{});},1500);return()=>clearTimeout(timer);},[props.level,props.design,props.world?.id,background,unlock,props.display,props.layer]);
+ useEffect(()=>{
+  const s=state.current;if(!s)return;
+  const {level,design,world,nativeWorld,display,layer}=props;
+  perf.setScene(nativeWorld||world?'world':level?'level':'none',level?.entities.length??0,level?.terrain?.length??0);
+  const sync=perf.begin(),previous=objectSync.current;
+  const sameContext=previous!==null&&previous.engine===s&&previous.viewKey===props.viewKey&&previous.design===design&&
+    previous.nativeWorld===nativeWorld&&previous.worldId===world?.id&&previous.display===display&&previous.layer===layer&&
+    previous.terrain===level?.terrain&&previous.waters===level?.waters&&previous.camera===level?.camera&&previous.spawn===level?.managedSpawnId;
+  const entities=new Map<number,EntityView>(),keep=new Set<number>();
+  const cameraIds=cameraOwnedIds(level),reuseTerrainBoxes=previous!==null&&previous.terrain===level?.terrain;
+  const terrainBoxes=reuseTerrainBoxes?previous.terrainBoxes:new Map<number,T.Box3>();
+  if(!reuseTerrainBoxes){
+   const point=new T.Vector3();
+   for(const cell of level?.terrain??[]){
+    if(cell.id===undefined)continue;
+    const box=terrainBoxes.get(cell.id)??new T.Box3();
+    box.expandByPoint(point.set(cell.x,cell.y,cell.z));terrainBoxes.set(cell.id,box);
+   }
+  }
+  const waters=new Map(level?.waters?.map(water=>[water.id,water]));
+  let changed=false;
+  setWarning('');
+  for(const e of level?.entities??[]){
+   entities.set(e.id,e);
+   let group=s.groups.get(e.id)as T.Group|undefined;
+   if(sameContext&&previous.entities.get(e.id)===e){
+    if(group&&!group.userData.entry)keep.add(e.id);
+    continue;
+   }
+   if(cameraIds.has(e.id)||!e.position||e.type==='Level_Entry'&&!nativeWorld||e.generatedSurface&&design)continue;
+   const category=categoryOf(e),shown=visibility(e,display,layer),selectable=selectableObject(e,unlock);
+   if(category==='terrainArt'&&design||shown==='hidden')continue;
+   if(!e.mesh&&!selectable&&!(nativeWorld&&e.type==='Level_Entry')&&!['Wall_Set','Ocean_Map'].includes(e.type))continue;
+   keep.add(e.id);changed=true;
+   if(!group||group.userData.entry){group=new T.Group();group.userData.id=e.id;s.groups.set(e.id,group);s.root.add(group);}
+   group.userData.category=category;group.userData.framingVisible=gameplayObject(e)||framingTypes.has(e.type);
+   group.visible=true;group.userData.faded=shown==='faded';
+   const modifiable=canModify(e,display,layer);
+   group.userData.selectable=modifiable&&(selectable||nativeWorld&&e.type==='Level_Entry'&&e.editable)&&(!world||(e.id>>>20)===900||e.id===level?.managedSpawnId);
+   group.userData.support=modifiable&&(['Rock','Elevator_Platform','Lily','Rover'].includes(e.type)||e.type==='Inanimate'&&selectable);
+   group.position.fromArray(e.position);group.quaternion.fromArray(e.rotation??[0,0,0,1]);group.scale.fromArray(e.scale??[1,1,1]);
+   const water=waters.get(e.id);
+   const signature=JSON.stringify([e.mesh,e.materials,e.tint,e.type==='Promesst_Light'?beamEntityColor(e):undefined,e.nativeFlags,e.accessoryMask,e.nativeProperties?.find(p=>p.field.name==='inventory_flags')?.value,e.type==='Wall_Set'?terrainBoxes.get(e.id):null,water&&[water.id,water.x,water.y,water.z,water.width,water.height]]);
+   if(group.userData.resource!==signature){
+    group.userData.resource=signature;s.releaseGroup(group);
+    const g=group;
+    if(e.mesh&&!['Wall_Set','Ocean_Map'].includes(e.type)){
+     void s.assets.entity(e).then((mesh:T.Mesh)=>{
+      if(s.groups.get(e.id)!==g||g.userData.resource!==signature)return;
+      const current=objectSync.current?.entities.get(e.id)??e;
+      mesh.userData.native=true;g.add(mesh);g.userData.category=categoryOf(current);
+      g.visible=visibility(current,latest.current.display,latest.current.layer)!=='hidden'&&!(g.userData.category==='terrainArt'&&latest.current.design);
+      s.invalidatePickBox(g);s.fade(g);s.models.refresh();s.draw();
+     }).catch((error:unknown)=>{
+      setWarning('原生模型预览失败：'+String(error));
+      if(s.groups.get(e.id)===g){g.add(new T.Mesh(new T.BoxGeometry(.8,.8,.8),new T.MeshBasicMaterial({color:0xe4ab85,wireframe:true})));s.draw();}
+     });
+    }else if(['Wall_Set','Ocean_Map'].includes(e.type)){
+     const box=terrainBoxes.get(e.id)?.clone();
+     if(water){
+      const lower=new T.Vector3(water.x-.5,water.y-.5,water.z-.05),upper=new T.Vector3(water.x+water.width-.5,water.y+water.height-.5,water.z+.05);
+      const bounds=new T.Box3(lower,upper),mesh=new T.Mesh(new T.BoxGeometry(...bounds.getSize(new T.Vector3()).toArray()),new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));
+      const inverse=g.quaternion.clone().invert();
+      mesh.position.copy(bounds.getCenter(new T.Vector3())).sub(g.position).applyQuaternion(inverse);mesh.quaternion.copy(inverse);g.add(mesh);
+     }else if(box&&!box.isEmpty()){
+      box.min.add(new T.Vector3(-.5,-.5,-1));box.max.add(new T.Vector3(.5,.5,0));
+      const mesh=new T.Mesh(new T.BoxGeometry(...box.getSize(new T.Vector3()).toArray()),new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));
+      mesh.position.copy(box.getCenter(new T.Vector3())).sub(g.position);g.add(mesh);
+     }
+    }else{
+     const proxy=new T.Mesh(new T.OctahedronGeometry(.35),new T.MeshStandardMaterial({color:0xd5b778,transparent:true,opacity:.65}));
+     proxy.position.z=.3;g.add(proxy);
+    }
+   }
+   s.fade(group);
+  }
+  for(const[id,g]of s.groups)if(!keep.has(id)&&!g.userData.entry){s.releaseGroup(g);s.root.remove(g);s.groups.delete(id);changed=true;}
+  objectSync.current={engine:s,viewKey:props.viewKey,design,nativeWorld,worldId:world?.id,display,layer,terrain:level?.terrain,terrainBoxes,waters:level?.waters,camera:level?.camera,spawn:level?.managedSpawnId,entities};
+  if(changed)s.models.refresh();
+  perf.end(sync,'frame.sceneSync');s.draw();
+  const timer=setTimeout(()=>{if(state.current===s)void s.assets.prune(s.scene).catch(()=>{});},1500);
+  return()=>clearTimeout(timer);
+ },[props.viewKey,props.level,props.design,props.world?.id,props.nativeWorld,props.display,props.layer]);
  useEffect(()=>{const s=state.current;if(!s)return;for(const o of [...s.arrayRoot.children]){const m=o as T.InstancedMesh;m.dispose();for(const mat of Array.isArray(m.material)?m.material:[m.material])mat.dispose();s.arrayRoot.remove(m);}if(props.arrayPreview.length){for(const id of props.selection){const source=s.groups.get(id)as T.Group|undefined;if(!source)continue;source.updateMatrixWorld(true);source.traverse(o=>{const mesh=o as T.Mesh;if(!mesh.isMesh)return;const materials=(Array.isArray(mesh.material)?mesh.material:[mesh.material]).map(m=>{return previewMaterial(m,.5);});const preview=new T.InstancedMesh(mesh.geometry,materials,props.arrayPreview.length);const matrix=new T.Matrix4();props.arrayPreview.forEach((offset,i)=>preview.setMatrixAt(i,matrix.makeTranslation(...offset).multiply(mesh.matrixWorld)));preview.instanceMatrix.needsUpdate=true;preview.computeBoundingSphere();s.arrayRoot.add(preview);});}}s.draw();},[props.arrayPreview,props.selection,props.level]);
  useEffect(()=>{const s=state.current;if(!props.picking&&s){setOverlap(null);s.disposeHelper(s.pickPreview);s.draw();}},[props.picking]);
  const terrainDisplayKey=JSON.stringify([props.display.mode,props.display.min,props.display.max,props.display.follow,props.display.upper,props.display.categories.terrain,props.display.categories.water,props.display.categories.background.visible,props.display.categories.terrainArt]);

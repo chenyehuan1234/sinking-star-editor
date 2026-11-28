@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {crc32,deflateRawSync} from 'node:zlib';
-import {aiBeamColors,aiHeroPresets,aiGateDirections,aiLayeredLevelVersion,aiLevelBatchFormat,aiLevelLimits,aiLevelVersion,parseAiLevel,parseAiLevelDocument,type AiLevel} from '../src/ai-level';
+import {aiArtifacts,aiBeamColors,aiHeroPresets,aiGateDirections,aiLayeredLevelVersion,aiLevelBatchFormat,aiLevelLimits,aiLevelVersion,aiWardrobeEquipment,aiWardrobeRoles,parseAiLevel,parseAiLevelDocument,type AiLevel} from '../src/ai-level';
 import {aiPromptExamples,aiPromptIds,aiPromptMaterial} from '../src/ai-level-prompts';
 import {AiLevelConversionError,buildAiLevel} from '../src/core/ai-level';
 import {buildObjectCatalog} from '../src/core/object-catalog';
@@ -117,6 +117,21 @@ test('AI 导入接受超过 512 个物件和 256 KiB 的有效 JSON',()=>{
   const batch=parseAiLevelDocument(JSON.stringify([JSON.parse(text)],null,2));
   assert.ok('levels' in batch);
   assert.equal(batch.levels[0].level.objects.length,objects.length);
+});
+
+test('AI 地图不限于 4–64 格，并继续校验超出旧上限的行和物件高度',()=>{
+  const legacy={...examples(),grid:['.'.repeat(140)],objects:[{type:'hero',role:'warrior',at:[139,0]}]};
+  assert.deepEqual(valid(legacy).objects[0].at,[139,0]);
+  const tall=Array<string>(70).fill('..');
+  invalid({...legacy,grid:[...tall,'...']},'$.grid[70]');
+  invalid({...legacy,version:2,grid:tall,lowerGrid:[...tall.slice(1),'...']},'$.lowerGrid[69]');
+  const level={format:'sstar-ai-level',version:3,name:'宽地图',size:[140,1],layers:[{z:0,solid:['#'.repeat(140)]}],objects:[{type:'hero',role:'warrior',at:[139,0,0.5]}]};
+  assert.deepEqual(valid(level).objects[0].at,[139,0,0.5]);
+  invalid({...level,size:[140,0]},'$.size');
+  const result=parseAiLevel(JSON.stringify({...level,objects:[{...level.objects[0],height:1}]}));
+  assert.ok('issues' in result);
+  assert.equal(result.issues[0].path,'$.objects[0].height');
+  assert.match(result.issues[0].message,/at:\[列,行,Z\]/);
 });
 
 test('AI 单关允许多个出口；无出口可作为草稿导入',()=>{
@@ -284,6 +299,25 @@ test('AI 方块与晶体使用可选十六进制外观颜色',()=>{
   invalid({...doc,objects:[...spatialFixture.objects,{...paint[1],color:'#abcd'}]},'$.objects[15].color');
 });
 
+test('AI 校验衣柜、推车和神器的原版预设，允许宝石和插槽同格',()=>{
+  const at=[0,0,2.5], base={...spatialFixture,objects:[spatialFixture.objects[0]]};
+  const extra=(...objects:Record<string,unknown>[])=>({...base,objects:[...base.objects,...objects.map(object=>({at,...object}))]});
+  const validObjects=[{type:'wardrobe',role:'sailor'},{type:'wardrobe',equipment:'torc',facing:'S'},
+    {type:'cart',mirrorable:true},{type:'artifact',kind:'prism'},{type:'gem_slot'},{type:'gem'}];
+  assert.deepEqual(valid(extra(...validObjects)).objects.slice(1),validObjects.map(object=>({at,...object})));
+  invalid(extra({type:'wardrobe'}),'$.objects[1]');
+  invalid(extra({type:'wardrobe',role:'thief',equipment:'wand'}),'$.objects[1]');
+  invalid(extra({type:'wardrobe',role:'moonman'}),'$.objects[1].role');
+  invalid(extra({type:'wardrobe',equipment:'prism'}),'$.objects[1].equipment');
+  invalid(extra({type:'cart',facing:'NE'}),'$.objects[1].facing');
+  invalid(extra({type:'cart',mirrorable:'true'}),'$.objects[1].mirrorable');
+  invalid(extra({type:'artifact',kind:'speed'}),'$.objects[1].kind');
+  for(const language of ['en','zh-CN'] as const){
+    const sample=valid(aiPromptMaterial(language,'reference','example'));
+    for(const type of ['wardrobe','cart','gem_slot','artifact'])assert.ok(sample.objects.some(object=>object.type===type));
+  }
+});
+
 function aiZip(entries:[string,unknown][]){
   const body:Buffer[]=[],directory:Buffer[]=[];
   let offset=0;
@@ -328,6 +362,64 @@ test('读取 AI ZIP 按数字顺序保留目录，整包校验并定位坏条目
 
 const root=process.env.SINKING_STAR_GAME??'';
 const nativeAvailable=fs.existsSync(root+'/sinking_star.exe')&&fs.existsSync(root+'/data/levels.package');
+
+test('AI 衣柜、推车、宝石插槽和神器使用原版模型与玩法字段', {skip:!nativeAvailable},()=>{
+  const pkg=new GamePackage(fs.readFileSync(root+'/data/levels.package'));
+  const codec=new PropertyCodec(new ExeReflection(fs.readFileSync(root+'/sinking_star.exe')));
+  const catalog=buildObjectCatalog(pkg,codec,'native-test',[]);
+  const at=[0,0,3],level=valid({...spatialFixture,objects:[spatialFixture.objects[0],
+    ...Object.keys(aiWardrobeRoles).map(role=>({type:'wardrobe',role,at,facing:'W'})),
+    ...Object.keys(aiWardrobeEquipment).map(equipment=>({type:'wardrobe',equipment,at})),
+    {type:'cart',at},{type:'cart',at,facing:'S',mirrorable:true},
+    ...Object.keys(aiArtifacts).map(kind=>({type:'artifact',kind,at})),{type:'gem_slot',at},{type:'gem',at},
+  ]});
+  const design=buildAiLevel(level,'native_ai_props',catalog,pkg,codec);
+  const records=parseEntities(writeEntities(applyProject(pkg,design,codec))).records;
+  const wardrobe=records.filter(r=>r.type==='Wardrobe');
+  assert.deepEqual(wardrobe.map(r=>[codec.get(r,'skill_flags'),codec.get(r,'inventory_flags')]),[
+    ...Object.values(aiWardrobeRoles).map(skill=>[skill,0]),...Object.values(aiWardrobeEquipment).map(gear=>[0,gear]),
+  ]);
+  assert.ok(wardrobe.every(r=>String(codec.get(r,'mesh')).startsWith('GAME_OVER_Wardrobe_')&&!codec.get(r,'group_id')));
+  assert.equal(Math.round(Number(codec.get(wardrobe[0],'theta_target'))),180);
+  const carts=records.filter(r=>r.type==='Rover');
+  assert.deepEqual(carts.map(r=>[codec.get(r,'mesh'),Boolean(codec.get(r,'mirrorable')),Math.round(Number(codec.get(r,'theta_target')))]),[
+    ['GAME_PROM_Pusher_A',false,0],['GAME_PROM_Pusher_Mirrorable_A',true,270],
+  ]);
+  const artifacts=records.filter(r=>r.type==='Artifact');
+  assert.deepEqual(artifacts.map(r=>[codec.get(r,'mesh'),codec.get(r,'kind'),codec.get(r,'p3_wand_flags'),Boolean(codec.get(r,'major'))]),[
+    ['GAME_PROM_Wand_A',0,0,false],['GAME_PROM_Torc_A',1,0,false],['GAME_PROM_Prism_A',2,15,false],
+  ]);
+  const [socket,gem]=records.filter(r=>r.type==='Gem_Slot'||r.type==='Gem');
+  assert.equal(codec.get(socket,'mesh'),'GAME_PROM_Gem_Holder_A');
+  assert.equal(gem.type,'Gem');
+  for(const r of [socket,gem,...wardrobe,...carts,...artifacts])
+    assert.deepEqual([... 'xyz'].map(axis=>codec.get(r,'position.'+axis)),[1,4,3]);
+});
+
+test('扩大尺寸的 AI 地图可以转换、重新打开并保留连贯水域', {skip:!nativeAvailable},()=>{
+  const pkg=new GamePackage(fs.readFileSync(root+'/data/levels.package'));
+  const codec=new PropertyCodec(new ExeReflection(fs.readFileSync(root+'/sinking_star.exe')));
+  const catalog=buildObjectCatalog(pkg,codec,'native-test',[]);
+  const legacy=buildAiLevel(valid({...examples(),grid:['.'.repeat(140)],objects:[{type:'hero',role:'warrior',at:[139,0]}]}),'legacy_wide',catalog,pkg,codec);
+  const legacyView=levelView(pkg,legacy.template,applyProject(pkg,legacy,codec),codec);
+  assert.equal(legacyView.terrain?.filter(t=>t.z===0).length,142*3);
+  assert.ok(legacyView.terrain?.some(t=>t.x===141&&t.y===1&&t.z===1));
+
+  const width=520,height=9;
+  const wide=buildAiLevel(valid({format:'sstar-ai-level',version:3,name:'宽水域',size:[width,height],
+    layers:[{z:0,water:[...Array<string>(height-1).fill('E'.repeat(width)),'.'+'E'.repeat(width-1)]}],
+    objects:[{type:'hero',role:'warrior',at:[0,0,0]},{type:'exit',at:[width-1,height-1,0]}],
+  }),'wide_water',catalog,pkg,codec);
+  const reopened=parseShare(encodeShare(wide,'level','native-test').bytes).design;
+  assert.equal(reopened.format,'sinking-star-project');
+  const view=levelView(pkg,wide.template,applyProject(pkg,reopened,codec),codec);
+  assert.deepEqual(view.camera?.screenSize,[width+6,height+6]);
+  assert.equal(view.waters?.length,1);
+  const water=view.waters![0];
+  assert.deepEqual([water.width,water.height],[width,height]);
+  assert.equal(water.cells[waterIndex(water,1,1)],0);
+  assert.equal(water.cells.filter(cell=>waterWet(cell)&&waterDirection(cell)===1).length,width*height-1);
+});
 
 test('AI 导入可构建原生关卡、独立分享并批量入库',{skip:!nativeAvailable},async t=>{
   const pkg=new GamePackage(fs.readFileSync(root+'/data/levels.package'));

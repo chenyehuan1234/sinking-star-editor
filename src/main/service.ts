@@ -24,7 +24,7 @@ import {compatiblePreview} from '../core/compatible-preview';
 import{inspectTestCopy,freshTestState,writeCopyMarker,promoteTestCopy,recoverCopyReplacement,discardPreparingCopy,markPreparingCopy,cleanupAbandonedPreparingCopies,managedPath,type CopySource,type TestState}from'./playtest-copy';
 export type{TestState}from'./playtest-copy';
 import {PreviewWorker} from './preview-client';
-import type {PreviewRequest,PreviewDelta} from '../preview-delta';
+import {missingPreviewProject,type PreviewRequest,type PreviewDelta} from '../preview-delta';
 import {diffPreview} from '../preview-delta';
 import{directoriesOverlap}from'./game-installation';
 import{estimatePreparation}from'./disk-space';import{materializeExample}from'../core/examples';
@@ -241,7 +241,20 @@ export class EditorService {
   async verifySourceHash(){await this.unchanged();if(sha256(await fs.readFile(path.join(this.gamePath,'data/levels.package')))!==this.sourceHash)throw new Error('游戏源包哈希发生变化，操作已停止');}
   async openLevel(name:string){await this.unchanged();return levelView(this.pkg,name,undefined,this.codec);}
   async preview(input:EditorProject){const p=await this.adaptProject(input),worker=await this.previewWorker();return worker?worker.request<import('../shared').LevelView>('preview',p):levelView(this.pkg,p.template,compatiblePreview(p,candidate=>applyProject(this.pkg,candidate,this.codec)),this.codec);}
-  async previewUpdate(r:PreviewRequest,previewOwner?:string):Promise<PreviewDelta>{if(typeof r.scene!=='string'||r.scene.length>200||!Number.isSafeInteger(r.revision)||r.revision<0||Boolean(r.project)===Boolean(r.world))throw Error('预览请求无效');if(r.project)await this.checkProject(r.project);else await this.checkWorld(r.world!);const worker=await this.previewWorker();if(worker)return worker.request('update',{...r,previewOwner});return diffPreview(null,r.project?await this.preview(r.project):await this.worldPreview(r.world!),r);}
+  async previewUpdate(r:PreviewRequest,previewOwner?:string):Promise<PreviewDelta>{
+    if(typeof r.scene!=='string'||r.scene.length>200||!Number.isSafeInteger(r.revision)||r.revision<0)throw Error('预览请求无效');
+    if(r.append!==undefined){
+      if(r.project||r.world||!Array.isArray(r.append)||!r.append.length||r.append.length>10000||r.baseRevision===undefined||!Number.isSafeInteger(r.baseRevision)||r.baseRevision<0||r.baseRevision>=r.revision)throw Error('预览请求无效');
+      await this.unchanged();
+      const worker=await this.previewWorker();
+      return worker?worker.request('update',{...r,previewOwner}):missingPreviewProject(r);
+    }
+    if(Boolean(r.project)===Boolean(r.world))throw Error('预览请求无效');
+    if(r.project)await this.checkProject(r.project);else await this.checkWorld(r.world!);
+    const worker=await this.previewWorker();
+    if(worker)return worker.request('update',{...r,previewOwner});
+    return diffPreview(null,r.project?await this.preview(r.project):await this.worldPreview(r.world!),r);
+  }
   private async cameraScene(input:EditorProject|WorldProject){
     if(input.format==='sinking-star-world'){
       if(input.native)throw Error('原版大地图镜头编辑需要原版场景请求');

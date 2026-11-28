@@ -30,11 +30,33 @@ export function blankFile(pkg:GamePackage,c:PropertyCodec,width:number,height:nu
   for(let y=0;y<height;y++)for(let x=0;x<width;x++)add(c.patch({id:0,type:'Inanimate',typeIndex:source.types.indexOf('Inanimate'),diff:Buffer.from([0xfd])},{entity_name:`editor_voxel_${x},${y},-1`,mesh:'Shape_Plane_Square_1',materials:['GameFloor_Cobblestone_B_Blend_A-child~3d_intro_heroes'],'position.x':x,'position.y':y,'position.z':0}));
   return{prefix:Buffer.from(source.prefix),types:[...source.types],records};
 }
+const boundsCategories=new Set(['character','monster','block','mechanism','terrain','world']);
+const boundsCache=new WeakMap<PropertyCodec,WeakMap<EntityRecord,number[]>>();
+
 export function updateBlankBounds(c:PropertyCodec,file:EntityFile){
-  const categories=new Set(['character','monster','block','mechanism','terrain','world']);
-  const points=file.records.filter(r=>categories.has(OBJECT_BY_TYPE.get(r.type)?.category??'')).map(r=>{const p=['x','y','z'].map(a=>Number(c.get(r,'position.'+a)));if(r.type==='Wall_Set')return[p[0]+Number(c.get(r,'wall_data.corner.x')),p[1]+Number(c.get(r,'wall_data.corner.y')),p[2]+Number(c.get(r,'wall_data.corner.z')),Number(c.get(r,'wall_data.dimensions.x',1)),Number(c.get(r,'wall_data.dimensions.y',1)),Number(c.get(r,'wall_data.dimensions.z',1))];if(r.type==='Ocean_Map'){const w=waterLayout(c,r);return[w.x,w.y,w.gridZ,w.worldWidth,w.worldHeight,1];}return[...p,1,1,1];});
-  if(!points.length)return;
-  const min=[0,1,2].map(a=>Math.floor(Math.min(...points.map(p=>p[a])))-2),max=[0,1,2].map(a=>Math.ceil(Math.max(...points.map(p=>p[a]+p[a+3])))+2),size=max.map((n,i)=>n-min[i]);
+  let cache=boundsCache.get(c);
+  if(!cache){cache=new WeakMap();boundsCache.set(c,cache);}
+  const axes=['x','y','z'],lower=[Infinity,Infinity,Infinity],upper=[-Infinity,-Infinity,-Infinity];
+  let found=false;
+  for(const record of file.records){
+    if(!boundsCategories.has(OBJECT_BY_TYPE.get(record.type)?.category??''))continue;
+    let box=cache.get(record);
+    if(!box){
+      if(record.type==='Ocean_Map'){
+        const w=waterLayout(c,record);
+        box=[w.x,w.y,w.gridZ,w.worldWidth,w.worldHeight,1];
+      }else{
+        const point=axes.map(a=>Number(c.get(record,'position.'+a)));
+        box=record.type==='Wall_Set'?[...point.map((n,i)=>n+Number(c.get(record,'wall_data.corner.'+axes[i]))),
+          ...axes.map(a=>Number(c.get(record,'wall_data.dimensions.'+a,1)))]:[...point,1,1,1];
+      }
+      cache.set(record,box);
+    }
+    found=true;
+    for(let i=0;i<3;i++){lower[i]=Math.min(lower[i],box[i]);upper[i]=Math.max(upper[i],box[i]+box[i+3]);}
+  }
+  if(!found)return;
+  const min=lower.map(n=>Math.floor(n)-2),size=upper.map((n,i)=>Math.ceil(n)+2-min[i]);
   if(size[0]*size[1]*size[2]>1_000_000)throw new Error('关卡逻辑范围过大，请收拢物件或缩小地形');
   file.records=file.records.map(r=>r.type==='Settings'?c.patch(r,{'grid.corner.x':min[0],'grid.corner.y':min[1],'grid.corner.z':min[2],'grid.squares_x':size[0],'grid.squares_y':size[1],'grid.num_squares':size[0]*size[1],squares_z:size[2]}):r);
 }

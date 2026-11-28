@@ -18,7 +18,9 @@ export function validateCamera(config:CameraConfig|undefined){
   if(!config)return;validateCameraEdits(config.edits);
   if(!['template','single','screens'].includes(config.mode))throw new Error('相机模式无效');
   if(config.screenCameraId!==undefined&&(!Number.isInteger(config.screenCameraId)||config.screenCameraId<1||config.screenCameraId>0xffffffff))throw Error('分屏取景镜头标识无效');
-  for(const [key,min,max,integer]of [['screenSize',1,512,true],['origin',-10000,10000,true],['margins',0,100,true]]as const){const pair=config[key];if(pair&&(!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isFinite(n)&&n>=min&&n<=max&&(!integer||Number.isInteger(n)))))throw new Error('相机分区参数无效：'+key);}
+  // In single-camera mode screenSize can cover the entire logic grid for power and room effects.
+  const screenLimit=config.mode==='single'?1_000_000:512;
+  for(const [key,min,max,integer]of [['screenSize',1,screenLimit,true],['origin',-10000,10000,true],['margins',0,100,true]]as const){const pair=config[key];if(pair&&(!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isFinite(n)&&n>=min&&n<=max&&(!integer||Number.isInteger(n)))))throw new Error('相机分区参数无效：'+key);}
   if(config.controls&&(!Array.isArray(config.controls)||config.controls.length>100))throw new Error('相机数量无效');
   const seen=new Set<number>();
   for(const control of config.controls??[]){if(!Number.isInteger(control.id)||control.id<1||seen.has(control.id))throw new Error('相机标识无效或重复');seen.add(control.id);if(control.nativePose)validatePose(control.nativePose);if(control.pose){validatePose(control.pose);if(control.position||control.target||control.yaw!==undefined)throw Error('完整镜头姿态不能同时包含旧位置或朝向覆盖');}if(control.yaw!==undefined&&(!Number.isFinite(control.yaw)||Math.abs(control.yaw)>360||!control.target||config.mode==='screens'&&control.yaw!==0))throw Error('镜头水平旋转需要单场景模式和构图目标');if(control.target&&(!Array.isArray(control.target)||control.target.length!==3||!control.target.every(n=>Number.isFinite(n)&&Math.abs(n)<100000)))throw new Error('相机构图目标无效');if(control.position&&control.target)throw new Error('相机不能同时指定原始位置和构图目标');if(control.position&&(!Array.isArray(control.position)||control.position.length!==3||!control.position.every(n=>Number.isFinite(n)&&Math.abs(n)<100000)))throw new Error('相机位置无效');for(const [key,min,max]of [['upDistance',.1,2000],['southDistance',0,2000],['lookAtSouthDistance',-2000,2000],['fov',5,120],['panRate',.01,100],['screenFov',5,120],['screenPanRate',.01,100]]as const){const n=control[key];if(n!==undefined&&(!Number.isFinite(n)||n<min||n>max))throw new Error('镜头参数无效：'+key);}}
@@ -144,12 +146,37 @@ function readCamera(c:PropertyCodec,r:EntityRecord,byId?:Map<number,EntityRecord
  };
 }
 
+type CameraReference=NonNullable<CameraView['references']>[number];
+const cameraReferenceCache=new WeakMap<PropertyCodec,WeakMap<EntityRecord,CameraReference[]>>();
+
+function cameraReferences(c:PropertyCodec,records:EntityRecord[],ids:Set<number>):CameraReference[]{
+ let cache=cameraReferenceCache.get(c);
+ if(!cache){cache=new WeakMap();cameraReferenceCache.set(c,cache);}
+ const references:CameraReference[]=[];
+ for(const record of records){
+  let candidates=cache.get(record);
+  if(!candidates){
+   candidates=[];
+   for(const {schema,value} of c.parse(record).fields){
+    if(!schema.pid)continue;
+    const targetId=Number(value);
+    if(targetId)candidates.push({sourceId:record.id,field:schema.name,targetId});
+   }
+   cache.set(record,candidates);
+  }
+  if(!candidates.length)continue;
+  const managed=cameraManaged(c,record);
+  for(const reference of candidates)if(managed||ids.has(reference.targetId))references.push(reference);
+ }
+ return references;
+}
+
 export function cameraView(c:PropertyCodec,file:EntityFile):CameraView{
  const byId=new Map(file.records.map(r=>[r.id,r])),settings=file.records.find(r=>r.type==='Settings'),get=(name:string,fallback:number|boolean)=>settings?c.get(settings,name,fallback):fallback;
  const point=(r:EntityRecord)=>['x','y','z'].map(a=>Number(c.get(r,'position.'+a)))as Vec3;
  const controls=file.records.filter(r=>r.type==='Camera_Control'&&c.parse(r).complete).map(r=>readCamera(c,r,byId));
  const regions=file.records.filter(r=>(r.type==='Camera_Marker'||r.type==='Marker'&&c.get(r,'script_name','')==='camera_z_lock')&&c.parse(r).complete).map(r=>({id:r.id,name:String(c.get(r,'entity_name',''))||cameraObjectLabel(c,r)+' #'+r.id,position:point(r),extents:['x','y','z'].map(a=>Number(c.get(r,'props.box_extents.'+a,1)))as Vec3,kind:r.type==='Marker'?-1:Number(c.get(r,'overhead_map_type')),cameraId:Number(c.get(r,'overhead_map_id')),category:cameraCategory(c,r)??undefined,sourceType:r.type as 'Camera_Marker'|'Marker',priority:r.type==='Camera_Marker'?Number(c.get(r,'priority')):undefined,targetId:r.type==='Marker'?Number(c.get(r,'script_target_entity_id')):undefined,nativeParameter:r.type==='Marker'?Number(c.get(r,'float_parameter')):undefined}));
- const ids=new Set([...controls,...regions].map(r=>r.id)),references=file.records.flatMap(r=>c.parse(r).fields.filter(f=>f.schema.pid&&Number(f.value)&&(cameraManaged(c,r)||ids.has(Number(f.value)))).map(f=>({sourceId:r.id,field:f.schema.name,targetId:Number(f.value)})));
+ const ids=new Set([...controls,...regions].map(r=>r.id)),references=cameraReferences(c,file.records,ids);
  const layered=hasCameraLayers(c,settings);
  const primary=controls.filter(camera=>camera.primary&&!camera.overview);
  const nativeZ=(field:string)=>{const value=settings&&c.get(settings,field,NaN);return typeof value==='number'&&Number.isFinite(value)?value:undefined;};

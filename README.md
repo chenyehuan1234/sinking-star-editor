@@ -6,9 +6,9 @@ A fan-made 3D level editor for the Windows version of Order of the Sinking Star.
 
 面向 Windows 的《沉星之序》（Order of the Sinking Star）非官方 3D 关卡编辑器。你可以从空白场景设计一道谜题，也可以导入原版模板，或制作串联多个小关的大地图。
 
-**Current version v0.14.2** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes / 更新记录](docs/RELEASE-NOTES.md#v0142--首页菜单与关卡库分组) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**Current version v0.14.3** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes / 更新记录](docs/RELEASE-NOTES.md#v0143--多物件编辑性能与-ai-素材扩展) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
-**当前版本 v0.14.2** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0142--首页菜单与关卡库分组) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**当前版本 v0.14.3** · [下载 Windows 版](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [更新记录](docs/RELEASE-NOTES.md#v0143--多物件编辑性能与-ai-素材扩展) · [问题反馈](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## Download and first launch / 下载与首次启动
 
@@ -76,9 +76,9 @@ The camera workspace in v0.9 alpha.8.
 
 ## AI level import / AI 关卡导入
 
-In v0.13, use **Import → AI Import** in My Projects or the Level Library. Copy a prompt or JSON example from **AI Level Design** in the built-in guide. Paste the output or choose its JSON file, check the top-down preview, and import it to **Level Library → My Levels**. The editor adds the floor, perimeter walls, and camera.
+Use **Import → AI Import** in My Projects or the Level Library. Copy a prompt or JSON example from **AI Level Design** in the built-in guide. Paste the output or choose its JSON file, check the top-down preview, and import it to **Level Library → My Levels**. The editor builds the terrain and water described in the JSON and frames the level with a camera. The prompts include wardrobes, carts, gem sockets, and artifacts.
 
-v0.13 在「我的工程」和「关卡库」提供「导入 → AI 导入」。可以从内置指南的「AI 设计关卡」复制提示词或 JSON 示例。粘贴结果或选择文件，检查俯视预览后导入「关卡库 → 我的关卡」。地板、外圈墙和镜头由编辑器生成。
+在「我的工程」或「关卡库」选择「导入 → AI 导入」。可以从内置指南的「AI 设计关卡」复制提示词或 JSON 示例。粘贴结果或选择文件，检查俯视预览后导入「关卡库 → 我的关卡」。编辑器按 JSON 生成地形、水域与镜头。提示词包含衣柜、推车、宝石插槽和神器的写法。
 
 Choose a level count in the prompt library to generate up to 20 levels in a single JSON document. You can preview each level and import them together as separate library entries.
 

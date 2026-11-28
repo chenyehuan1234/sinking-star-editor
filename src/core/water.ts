@@ -1,4 +1,4 @@
-import type{EntityFile,EntityRecord}from'./entities';import{parseEntities}from'./entities';import type{PropertyCodec}from'./properties';import type{GamePackage}from'./package';import type{WaterCreateOp,WaterPaintOp,WaterResizeOp,WaterView}from'../shared';import{waterValue,waterIndex}from'../water-edit';
+import type{EntityFile,EntityRecord}from'./entities';import{parseEntities}from'./entities';import type{PropertyCodec}from'./properties';import type{GamePackage}from'./package';import type{WaterCreateOp,WaterPaintOp,WaterResizeOp,WaterView}from'../shared';import{waterValue,waterIndex,waterGridCellLimit,waterPaintCellLimit}from'../water-edit';
 export const WATER_TEMPLATE='end1';
 const libraryWaterMaterial='Ocean_Basic_Prom-child~'+WATER_TEMPLATE;
 const libraryWaterSources=new WeakMap<GamePackage,EntityRecord>();
@@ -15,8 +15,10 @@ function libraryWaterSource(pkg:GamePackage,codec:PropertyCodec){
 export function validateWaterOp(op:WaterCreateOp|WaterPaintOp|WaterResizeOp){
  if(!Number.isInteger(op.id)||op.id<1||op.id>0xffffffff)throw Error('水域 ID 无效');
  if(op.kind==='waterCreate'&&op.appearance!==undefined&&op.appearance!=='clear')throw Error('水域外观无效');
- if(op.kind==='water'){if(!['flow','still','water','hole'].includes(op.mode)||!Number.isInteger(op.direction)||op.direction<0||op.direction>4||op.mode==='flow'&&!op.direction||!Array.isArray(op.cells)||!op.cells.length||op.cells.length>4096||op.cells.some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isInteger(n)||Math.abs(n)>10000)))throw Error('水流方向或笔画数据无效（最多 4096 格）');}
- else if(!Number.isInteger(op.width)||!Number.isInteger(op.height)||op.width<1||op.height<1||op.width>128||op.height>128||op.width*op.height>4096||!Array.isArray(op.position)||op.position.length!==3||op.position.some(n=>!Number.isInteger(n)||Math.abs(n)>10000))throw Error('水域尺寸必须为正整数，最多 4096 格；位置和高度必须为整数');
+ if(op.kind==='water'){if(!['flow','still','water','hole'].includes(op.mode)||!Number.isInteger(op.direction)||op.direction<0||op.direction>4||op.mode==='flow'&&!op.direction||!Array.isArray(op.cells)||!op.cells.length||op.cells.length>waterPaintCellLimit||op.cells.some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isInteger(n)||Math.abs(n)>10000)))throw Error('水流方向或笔画数据无效（最多 4096 格）');return;}
+ if(!Number.isInteger(op.width)||!Number.isInteger(op.height)||op.width<1||op.height<1||!Array.isArray(op.position)||op.position.length!==3||op.position.some(n=>!Number.isInteger(n)||Math.abs(n)>10000))throw Error('水域尺寸须为正整数，位置和高度须为有效整数');
+ if(op.width*op.height>waterGridCellLimit)throw Error('原生水域范围无效或过大');
+ if(op.kind==='waterResize'&&(op.width>128||op.height>128||op.width*op.height>waterPaintCellLimit))throw Error('水域尺寸必须为正整数，最多 4096 格；位置和高度必须为整数');
 }
 // Build 26249670: Ocean_Map grid coordinates are local to Entity.position/orientation.
 // The native mesh ignores grid.corner.z. Its Z is position.z - sink, with negative
@@ -27,7 +29,7 @@ export function waterLayout(c:PropertyCodec,r:EntityRecord){
  const q=['x','y','z','w'].map(a=>Number(c.get(r,'orientation.'+a,a==='w'?1:0))),scale=['x','y','z'].map(a=>Number(c.get(r,'scale.'+a,1)));
  const co=Math.round(1-2*q[2]*q[2]),si=Math.round(2*q[2]*q[3]);
  if([...position,...corner,...q,...scale].some(n=>!Number.isFinite(n))||Math.abs(q[0])+Math.abs(q[1])>1e-5||Math.abs(1-2*q[2]*q[2]-co)>1e-5||Math.abs(2*q[2]*q[3]-si)>1e-5||co*co+si*si!==1||scale.some(n=>Math.abs(n-1)>1e-5))throw Error('该水域包含非整数方向或缩放，原始数据已保留，暂不能逐格编辑');
- if(!Number.isInteger(width)||!Number.isInteger(height)||width<0||height<0||width*height>1000000)throw Error('原生水域范围无效或过大');
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<0||height<0||width*height>waterGridCellLimit)throw Error('原生水域范围无效或过大');
  const at=(i:number):[number,number]=>{const x=corner[0]+i%width,y=corner[1]+Math.floor(i/width);return[position[0]+co*x-si*y,position[1]+si*x+co*y];};
  const points=width&&height?[at(0),at(width-1),at((height-1)*width),at(width*height-1)]:[[position[0],position[1]]];
  const x=Math.min(...points.map(v=>v[0])),y=Math.min(...points.map(v=>v[1])),worldWidth=co?width:height,worldHeight=co?height:width;

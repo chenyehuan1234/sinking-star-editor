@@ -14,11 +14,11 @@ import {ExeReflection} from '../core/reflection';
 import {PropertyCodec} from '../core/properties';
 import {blankFile} from '../core/blank';
 import {parseEntities,type EntityFile} from '../core/entities';
-import {applyProject,levelView,projectSources,type ProjectReplayCheckpoint} from '../core/project';
+import {applyProject,levelView,projectSources,validateProject,type ProjectReplayCheckpoint} from '../core/project';
 import {WorldCompiler,worldIssues} from '../core/world';
 import {validateReferences} from '../core/mechanisms';
 import {mechanismIssues} from '../core/mechanism-check';
-import {diffPreview,type PreviewRequest} from '../preview-delta';
+import {diffPreview,missingPreviewProject,type PreviewRequest} from '../preview-delta';
 import {gameplayProject} from '../editor-organization';
 import type {EditorProject,LevelView,WorldProject,WorldIssue} from '../shared';
 const pkg=new GamePackage(fs.readFileSync(path.join(workerData.root,'data/levels.package')));
@@ -38,8 +38,9 @@ function rememberCheckpoint(context:string,replay:ReplaySnapshot){
   checkpoints.set(context,replay);
   if(checkpoints.size>4)checkpoints.delete(checkpoints.keys().next().value!);
 }
-function file(p:EditorProject,retainCheckpoint=false){
-  const key=JSON.stringify([gameplayProject(p),!!p.sourceEvidence?.history?.length]);
+function file(p:EditorProject,retainCheckpoint=false,operationText=JSON.stringify(p.operations)){
+  const {operations,...design}=gameplayProject(p);
+  const key=JSON.stringify([design,!!p.sourceEvidence?.history?.length])+'\n'+operationText;
   const context=contextFor(p);
   const cached=files.get(key);
   if(cached){
@@ -48,14 +49,14 @@ function file(p:EditorProject,retainCheckpoint=false){
     return cached.value;
   }
   const previous=checkpoints.get(context);
-  const from=previous&&previous.state.count<=p.operations.length&&
-    (previous.state.count===p.operations.length?JSON.stringify(p.operations):JSON.stringify(p.operations.slice(0,previous.state.count)))===previous.operations
-    ?previous.state:undefined;
+  const from=previous&&(previous.state.count===operations.length?operationText===previous.operations:
+    previous.state.count<operations.length&&(previous.state.count===0||
+      operationText[previous.operations.length-1]===','&&operationText.startsWith(previous.operations.slice(0,-1))))?previous.state:undefined;
   let replay:ReplaySnapshot|undefined;
   const value=compatiblePreview(p,candidate=>{
     if(candidate!==p)return applyProject(pkg,candidate,codec,base(candidate));
     return applyProject(pkg,p,codec,from?undefined:base(p),{from,cache:retainCheckpoint?state=>{
-      replay={operations:JSON.stringify(p.operations),state};
+      replay={operations:operationText,state};
       rememberCheckpoint(context,replay);
     }:undefined});
   });
@@ -63,11 +64,12 @@ function file(p:EditorProject,retainCheckpoint=false){
   if(files.size>16)files.delete(files.keys().next().value!);
   return value;
 }
-const sessions=new Map<string,{revision:number;view:LevelView}>();
+type PreviewProjectInput={project:EditorProject;operationText:string};
+const sessions=new Map<string,{revision:number;view:LevelView;input?:PreviewProjectInput}>();
 const recentViews=new Map<string,{file:EntityFile;view:LevelView}>();
 const compiledViews=new Map<EntityFile,LevelView>();
-function preview(p:EditorProject){
-  const compiled=file(p,true),context=contextFor(p);
+function preview(p:EditorProject,operationText?:string){
+  const compiled=file(p,true,operationText),context=contextFor(p);
   let view=compiledViews.get(compiled);
   if(!view){
     view=levelView(pkg,p.template,compiled,codec,undefined,recentViews.get(context));
@@ -80,13 +82,32 @@ function preview(p:EditorProject){
 }
 function worldPreview(w:WorldProject):LevelView{return levelView(pkg,'overworld',compiler!.previewMap(w),codec);}
 function validate(w:WorldProject){const issues:WorldIssue[]=worldIssues(w);if(w.map.objects?.length||w.map.entries.length||w.map.camera)try{const f=compiler!.previewMap(w);for(const message of [...f.replayIssues??[],...validateReferences(codec!,f)])issues.push({severity:'error',entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:'大地图：'+message});}catch(e){issues.push({severity:'error',message:'大地图：'+String(e)});}for(const l of w.levels){try{const f=file(l.project);for(const message of f.replayIssues??[])issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});if(codec)issues.push(...mechanismIssues(codec,f).map(i=>({...i,levelId:l.id,message:l.title+'：'+i.message})));if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少主角'});if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少出口'});if(codec)for(const error of validateReferences(codec,f))issues.push({severity:'error',levelId:l.id,entityId:Number(error.match(/#(\d+)/)?.[1])||undefined,message:l.title+'：'+error});}catch(e){issues.push({severity:'error',levelId:l.id,message:l.title+'：'+String(e)});}}return issues;}
-function updatePreview(view:LevelView,request:Pick<PreviewRequest,'scene'|'baseRevision'|'revision'>,started:number,key=request.scene){
+function updatePreview(view:LevelView,request:Pick<PreviewRequest,'scene'|'baseRevision'|'revision'>,started:number,key=request.scene,input?:PreviewProjectInput){
   const previous=sessions.get(key);
   const delta=diffPreview(previous?.revision===request.baseRevision?previous?.view??null:null,view,request);
   delta.milliseconds=performance.now()-started;
-  sessions.set(key,{revision:request.revision,view});
+  sessions.delete(key);
+  sessions.set(key,{revision:request.revision,view,input});
   if(sessions.size>4)sessions.delete(sessions.keys().next().value!);
   return delta;
+}
+
+function updateProjectPreview(request:PreviewRequest&{previewOwner?:string},started:number){
+  const key=(request.previewOwner??'')+':'+request.scene;
+  if(request.world)return updatePreview(worldPreview(request.world),request,started,key);
+  const {project,append}=request;
+  let input:PreviewProjectInput;
+  if(project)input={project,operationText:JSON.stringify(project.operations)};
+  else {
+    const previous=sessions.get(key);
+    if(!append?.length||previous?.revision!==request.baseRevision||!previous?.input)return missingPreviewProject(request);
+    const {project,operationText}=previous.input;
+    const next={...project,operations:[...project.operations,...append]};
+    validateProject(next);
+    // The old prefix is already serialized. Only encode the new operations.
+    input={project:next,operationText:operationText.slice(0,-1)+(project.operations.length?',':'')+JSON.stringify(append).slice(1)};
+  }
+  return updatePreview(preview(input.project,input.operationText),request,started,key,input);
 }
 
 let native:NativeWorldEngine|undefined;
@@ -101,4 +122,4 @@ parentPort!.on('message',({id,method,value})=>{try{const start=performance.now()
  if(request.scene==='world'){if(updated.native)nativeEngine(value).regionFile(nativeDocument(updated));else compiler!.previewMap(updated);}
  else file(updated.levels.find(l=>l.id===request.scene)!.project);
  progress();result=updated;
-}else if(method==='native-validate')result=nativeEngine(value).validate(value.project);else if(method==='native-impact')result=nativeEngine(value).impact(value.project,value.name);else if(method==='native-search')result=nativeEngine(value).search(value.project,value.query);else if(method==='native-index')result=nativeEngine(value).index(value.project);else if(method==='native-region')result=nativeEngine(value).region(value);else if(method==='native-preview-update')result=updatePreview(nativeEngine(value).region(value).view,value,start,(value.previewOwner??'')+':native:'+value.scene);else if(method==='native-build')result=nativeEngine(value).build(value.project);else if(method==='preview')result=preview(value);else if(method==='worldPreview')result=worldPreview(value);else if(method==='validate')result=validate(value);else{const r=value as PreviewRequest;result=updatePreview(r.project?preview(r.project):worldPreview(r.world!),r,start,(value.previewOwner??'')+':'+r.scene);}if(method==='native-build'&&(result as {changed:string[]}).changed.length){const buffer=(result as {buffer:Buffer}).buffer;parentPort!.postMessage({id,value:result},[buffer.buffer as ArrayBuffer]);}else parentPort!.postMessage({id,value:result});}catch(e){parentPort!.postMessage({id,error:String(e)});}});
+}else if(method==='native-validate')result=nativeEngine(value).validate(value.project);else if(method==='native-impact')result=nativeEngine(value).impact(value.project,value.name);else if(method==='native-search')result=nativeEngine(value).search(value.project,value.query);else if(method==='native-index')result=nativeEngine(value).index(value.project);else if(method==='native-region')result=nativeEngine(value).region(value);else if(method==='native-preview-update')result=updatePreview(nativeEngine(value).region(value).view,value,start,(value.previewOwner??'')+':native:'+value.scene);else if(method==='native-build')result=nativeEngine(value).build(value.project);else if(method==='preview')result=preview(value);else if(method==='worldPreview')result=worldPreview(value);else if(method==='validate')result=validate(value);else result=updateProjectPreview(value,start);if(method==='native-build'&&(result as {changed:string[]}).changed.length){const buffer=(result as {buffer:Buffer}).buffer;parentPort!.postMessage({id,value:result},[buffer.buffer as ArrayBuffer]);}else parentPort!.postMessage({id,value:result});}catch(e){parentPort!.postMessage({id,error:String(e)});}});

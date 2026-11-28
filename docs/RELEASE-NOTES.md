@@ -1,3 +1,21 @@
+# v0.14.3 · 多物件编辑性能与 AI 素材扩展
+
+## 中文
+
+- **重点优化密集场景的放置、删除和移动。** 连续编辑时，界面只发送新操作，预览后台从上一次的编辑结果继续。大关卡里积累了很多操作时，也能减少来回传输和重复重放。切换关卡、撤回历史或缓存失效时，会重新同步完整关卡。
+- **减少画布重复刷新。** 未变化的物件沿用已有的模型和显示状态。仅编辑物件时复用地形、配色和包围盒，并减少相机引用和地形边界的重复计算。
+- **扩充 AI 导入素材。** 支持职业与装备衣柜、普通和可镜像小推车，以及短杖、项环和三棱镜。宝石插槽可单独放置，也可和宝石共格，让宝石开场就位。衣柜、推车可设朝向。中英文提示词、JSON 示例和导入预览均已更新。
+- **放开 AI 地图原有的 4–64 格边长限制。** 大地形和水流按批写入，预览自动缩放。物件用 `at` 的第三项设置高度，误填 `height` 时会提示正确写法。
+
+## English
+
+- **Faster placement, deletion, and movement in dense scenes.** The editor sends newly committed operations and the preview worker continues from its previous state. This reduces data transfer and repeated replay on levels with long edit histories. Scene changes, rewritten history, and cache misses trigger a full sync.
+- **Less viewport work per edit.** Unchanged objects keep their loaded models and display state. Object-only edits reuse terrain, color data, and bounding boxes. Camera references and terrain bounds are recalculated less often.
+- **More AI-import objects.** Add class and gear wardrobes, standard and mirrorable carts, the Displacer Rod, the Torc, and the Prism. Gem sockets can start empty or share their position with a gem. Wardrobes and carts accept a facing direction. Both languages now include updated prompts, JSON examples, and import previews.
+- **Larger AI maps.** Removed the previous 4–64-cell side limit. Terrain and water currents are written in batches, and the preview scales to fit. If you enter `height`, the validator explains how to set object elevation with the third element of `at`.
+
+---
+
 # v0.14.2 · 首页菜单与关卡库分组
 
 ## 中文

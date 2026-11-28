@@ -4,7 +4,7 @@ A fan-made 3D level editor for the Windows version of Order of the Sinking Star.
 
 [Bilingual README / 中英双语说明](README.md) · **English**
 
-**Current version v0.13.2** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes](docs/RELEASE-NOTES.md#v0132--多物件性能与游戏内解法回放) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
+**Current version v0.14.3** · [Download for Windows](https://github.com/chenyehuan1234/sinking-star-editor/releases/latest) · [Release notes](docs/RELEASE-NOTES.md#v0143--多物件编辑性能与-ai-素材扩展) · [Report an issue](https://github.com/chenyehuan1234/sinking-star-editor/issues)
 
 ## Download and first launch
 
@@ -50,7 +50,7 @@ The camera workspace in v0.9 alpha.8.
 
 ## AI level import
 
-In v0.13, choose **Import → AI Import** in My Projects or the Level Library. The **AI Level Design** chapter in the built-in guide has prompts and JSON examples you can copy. Paste the result or choose its JSON file, check the top-down preview, and import it to **Level Library → My Levels**. The editor adds the floor, perimeter walls, and camera.
+Choose **Import → AI Import** in My Projects or the Level Library. The **AI Level Design** chapter in the built-in guide has prompts and JSON examples for wardrobes, carts, gem sockets, artifacts, and other objects. Paste the result or choose its JSON file, check the top-down preview, and import it to **Level Library → My Levels**. The editor builds the terrain and water described in the JSON and frames the level with a camera.
 
 Use the same `at` for objects that share a cell. The prompts list the supported combinations. A gate with `"inverted": true` closes when all linked ordinary pressure switches are pressed.
 

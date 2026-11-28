@@ -5,6 +5,7 @@ import type {PropertyCodec} from './properties';
 import {Quaternion,Vector3} from 'three';
 
 const paintSurfaceMaterial='Floor_Tile_A';
+const paintIdNamespace=899;
 export const paintSurfaceTemplate='a_wiz_out_of_water';
 export const generatedTerrainName=(name:string)=>name.startsWith('editor_voxel_')||name==='editor_blank_ground';
 
@@ -40,10 +41,30 @@ function forEachSolid(codec:PropertyCodec,record:EntityRecord,visit:(cell:Vec3)=
   });
 }
 
+export interface TerrainPaintReplay {
+  sources:EntityRecord[];
+  patched:Map<EntityRecord,EntityRecord>;
+  added:EntityRecord[];
+  colors:Map<string,TerrainFaceColors>;
+  transfers:TerrainFacePaint[];
+}
+
 /** Apply colours to the visual mesh after all geometry edits. Collision stays in Wall_Set. */
-export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:TerrainPalette,changes:Map<string,TerrainFacePaint>) {
-  if(!Object.keys(palette).length&&!changes.size)return;
+export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:TerrainPalette,changes:Map<string,TerrainFacePaint>,previous?:TerrainPaintReplay,retain=false):TerrainPaintReplay|undefined {
   const paintAll=Object.keys(palette).length>0;
+  if(!paintAll&&!changes.size)return;
+  const sources=retain||previous?file.records.filter(record=>record.type==='Wall_Set'||record.type==='Inanimate'||(record.id>>>20)===paintIdNamespace):undefined;
+  // Walls and the unpainted mesh determine the result. Other records using the
+  // paint namespace also matter because they can change the allocation order.
+  if(previous&&sources?.length===previous.sources.length&&sources.every((record,index)=>record===previous.sources[index])){
+    if(previous.patched.size)file.records=file.records.map(record=>previous.patched.get(record)??record);
+    for(const record of previous.added)file.records.push(record);
+    file.terrainColors=previous.colors;
+    file.terrainPaint=previous.transfers;
+    return previous;
+  }
+  const patched=retain?new Map<EntityRecord,EntityRecord>():undefined;
+  const originalCount=file.records.length;
   const chosen=new Set([...changes.values()].map(item=>item.cell.join(',')));
   const occupied=new Set<string>(),editable=new Map<string,Vec3>(),art=new Map<string,number[]>();
   file.records.forEach((record,index)=>{
@@ -63,10 +84,10 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
     }
   });
   const used=new Set(file.records.map(r=>r.id));
-  let serial=899*0x100000+1;
+  let serial=paintIdNamespace*0x100000+1;
   const next=()=>{
     while(used.has(serial))serial++;
-    if(serial>=900*0x100000)throw Error('地形材质超过原生实体编号容量');
+    if(serial>=(paintIdNamespace+1)*0x100000)throw Error('地形材质超过原生实体编号容量');
     return serial++;
   };
   const typeIndex=file.types.indexOf('Inanimate');
@@ -90,7 +111,11 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
       };
       const existing=art.get(id);
       if(existing){
-        for(const index of existing)file.records[index]=codec.patch(file.records[index],tint);
+        for(const index of existing){
+          const original=file.records[index],painted=codec.patch(original,tint);
+          file.records[index]=painted;
+          patched?.set(original,painted);
+        }
       }else{
         const rotation=new Quaternion().setFromUnitVectors(new Vector3(0,0,1),new Vector3(...normal));
         file.records.push(codec.patch({id:next(),type:'Inanimate',typeIndex,diff:Buffer.from([0xfd])},{
@@ -107,4 +132,5 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
   }
   file.terrainColors=faces;
   file.terrainPaint=transfers;
+  if(patched&&sources)return {sources,patched,added:file.records.slice(originalCount),colors:faces,transfers};
 }

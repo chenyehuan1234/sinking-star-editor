@@ -8,7 +8,7 @@ export const aiLevelVersion = 3;
 type AiLevelVersion = 1|2|3;
 const isAiLevelVersion = (value:unknown):value is AiLevelVersion=>value===1||value===2||value===3;
 const versionIssue = '支持 AI 关卡格式版本 1、2 和 3。';
-export const aiLevelLimits = {minSide:4, maxSide:64, levels:20} as const;
+export const aiLevelLimits = {levels:20} as const;
 
 // Stable names describe gameplay presets rather than native record IDs or asset paths.
 export const aiHeroPresets = {
@@ -16,6 +16,9 @@ export const aiHeroPresets = {
   bard:['bard',64], druid:['druid',32], trader:['trader',2], castaway:['castaway',2], moonman:['moonman',128],
   'queen-warrior':['queen',257], 'queen-trader':['queen',258], 'queen-thief':['queen',260],
 } as const;
+export const aiWardrobeRoles = {warrior:1,thief:4,wizard:8,cleric:16,bard:64,druid:32,sailor:1026} as const;
+export const aiWardrobeEquipment = {wand:1024,torc:2048} as const;
+export const aiArtifacts = {wand:0,torc:1,prism:2} as const;
 export const aiBeamColors = {red:0, green:1, yellow:2, orange:3, light_blue:4, purple:5, multicolor:7, white:8, blue:9} as const;
 export const aiDirections = ['N','E','S','W'] as const;
 export const aiBeamDirections = [...aiDirections,'NE','NW','SW','SE'] as const;
@@ -51,6 +54,9 @@ export type AiLevelObject = {at:Position; z?:-1|0} & (
   {type:'goblin'|'dragon'; facing:Direction} |
   {type:'fence'; edge:Direction} |
   {type:'floor_fence'; facing?:Direction} |
+  {type:'cart'; facing?:Direction; mirrorable?:boolean} |
+  {type:'wardrobe'; facing?:Direction} & ({role:keyof typeof aiWardrobeRoles;equipment?:never}|{equipment:keyof typeof aiWardrobeEquipment;role?:never}) |
+  {type:'artifact'; kind:keyof typeof aiArtifacts} |
   {type:'rock'|'crystal';color?:string} |
   {type:'exit'|'gem'|'gem_slot'}
 );
@@ -64,6 +70,7 @@ export function isAiMirror(object:AiLevelObject):object is Extract<AiLevelObject
 export const aiObjectFields = {
   hero:['role','group'], rock:['color'], crystal:['color'], exit:[], gate:['channel','inverted','facing'], switch:['channel','scale','slot'], lily:['fixed'],
   gem:[], gem_slot:[], beam:['color','facing','scale','slot'], mirror:['facing','rotate45','reflection'], magic_mirror:['facing','rotate45','reflection'], mirrorable_mirror:['facing','rotate45','reflection'], goblin:['facing'], dragon:['facing'], fence:['edge'], floor_fence:['facing'],
+  wardrobe:['role','equipment','facing'], cart:['facing','mirrorable'], artifact:['kind'],
 } as const satisfies Record<AiObjectType,readonly string[]>;
 
 interface AiLevelCommon {
@@ -166,7 +173,6 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
   if(typeof raw.name!=='string'||!raw.name.trim()||raw.name.length>100||/[\u0000-\u001f\u007f]/.test(raw.name))
     fail('$.name','关卡名称须为 1–100 字的单行文本。');
 
-  const {minSide,maxSide}=aiLevelLimits;
   const grid = Array.isArray(raw.grid)?raw.grid:[];
   const lowerGrid = Array.isArray(raw.lowerGrid)?raw.lowerGrid:[];
   const size=validCell(raw.size)?raw.size:[0,0];
@@ -175,7 +181,7 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
   const inBounds=([x,y]:Position)=>x>=0&&y>=0&&x<width&&y<height;
   const layers=new Map<number,AiLayer>();
   if(spatial){
-    if(size.some(n=>n<minSide||n>maxSide))fail('$.size','地图每边须为 4–64 格。');
+    if(size.some(n=>!Number.isSafeInteger(n)||n<1))fail('$.size','地图宽和高须为正整数。');
     if(!Array.isArray(raw.layers))fail('$.layers','地形层须为数组。');
     else for(const [i,layer] of raw.layers.entries()){
       const path='$.layers['+i+']';
@@ -197,14 +203,14 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
       layers.set(layer.z,normalized);
     }
   }
-  if(!spatial&&(grid.length<minSide||grid.length>maxSide||width<minSide||width>maxSide)) fail('$.grid','地图每边须为 4–64 格。');
-  if(!spatial)for(const [i,row] of grid.slice(0,maxSide).entries()) {
+  if(!spatial&&(!grid.length||!width))fail('$.grid','地图宽和高须为正整数。');
+  if(!spatial)for(const [i,row] of grid.entries()) {
     if(typeof row!=='string'||row.length!==width) fail(`$.grid[${i}]`,'每行须为相同长度的字符串。');
     else {const column=row.search(layered?/[^.#~]/:/[^.#]/);if(column>=0) fail(`$.grid[${i}][${column}]`,layered?'上层只允许 .、# 和 ~。':'地图只允许使用 . 和 #。');}
   }
   if(layered){
     if(lowerGrid.length!==grid.length)fail('$.lowerGrid','下层地图的行数和列数须与上层相同。');
-    for(const [i,row] of lowerGrid.slice(0,maxSide).entries()){
+    for(const [i,row] of lowerGrid.entries()){
       if(typeof row!=='string'||row.length!==width)fail('$.lowerGrid['+i+']','下层地图的行数和列数须与上层相同。');
       else if(/[^.~]/.test(row))fail('$.lowerGrid['+i+']','下层只允许 . 和 ~。');
     }
@@ -223,7 +229,7 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
         else terrainColors[surface]=colors[surface];
       }
       if(Object.hasOwn(colors,'cells')){
-        const limit=spatial?Infinity:Math.min(width,maxSide)*Math.min(grid.length,maxSide)*2;
+        const limit=spatial?Infinity:width*height*2;
         if(!Array.isArray(colors.cells)||colors.cells.length>limit)fail('$.terrainColors.cells','局部配色须为数组，每个地形表面只可指定一次。');
         else {
           const seen=new Set<string>();
@@ -279,7 +285,8 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
         field==='color'&&(type==='rock'||type==='crystal'))return spatial;
       return spatial||layered||(field!=='rotate45'&&field!=='reflection');
     });
-    checkFields(object,['type','at',...layered?['z']:[],...fields],path);
+    checkFields(object,['type','at','height',...layered?['z']:[],...fields],path);
+    if(Object.hasOwn(object,'height'))fail(path+'.height','物件不支持 height 字段。若要设置摆放高度，请在版本 3 的 at:[列,行,Z] 中填写 Z。');
     const z=object.z===-1?-1:0;
     if(layered&&Object.hasOwn(object,'z')&&object.z!==0&&object.z!==-1)fail(path+'.z','物件 Z 须为 0（上层）或 -1（下层）。');
     if(!validPosition(at,spatial)||!inBounds(at)) fail(path+'.at',spatial?'坐标须为地图内的 [列, 行, Z]，Z 可用小数。':'坐标须为地图内的 [列, 行] 整数。');
@@ -294,6 +301,15 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
       if(!member(aiHeroPresets,object.role)) fail(path+'.role','职业不在本版本的列表中。');
       if(Object.hasOwn(object,'group')&&!validId(object.group)) fail(path+'.group','代号须以小写字母开头，最多 24 个小写字母、数字、下划线或连字符。');
     }
+    if(type==='wardrobe') {
+      const hasRole=Object.hasOwn(object,'role'),hasEquipment=Object.hasOwn(object,'equipment');
+      if(hasRole===hasEquipment)fail(path,'衣柜须填写 role 或 equipment 其中一项。');
+      if(hasRole&&!member(aiWardrobeRoles,object.role))fail(path+'.role','职业不在原版衣柜预设列表中。');
+      if(hasEquipment&&!member(aiWardrobeEquipment,object.equipment))fail(path+'.equipment','装备衣柜须选择 wand 或 torc。');
+    }
+    if(type==='cart'&&Object.hasOwn(object,'mirrorable')&&typeof object.mirrorable!=='boolean')
+      fail(path+'.mirrorable','推车的 mirrorable 须为 true 或 false。');
+    if(type==='artifact'&&!member(aiArtifacts,object.kind))fail(path+'.kind','神器的 kind 须为 wand、torc 或 prism。');
     if(type==='gate'||type==='switch') {
       if(!validId(object.channel)||!channels.has(object.channel)) fail(path+'.channel','请引用 channels 中已定义的频道。');
       else {
@@ -315,7 +331,8 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
     if(type==='beam'&&!member(aiBeamColors,object.color)) fail(path+'.color','光束颜色不在本版本的列表中。');
     if(type==='gate'&&Object.hasOwn(object,'facing')&&!aiGateDirections.some(direction=>direction===object.facing))
       fail(path+'.facing','门闸方向须为 N、E、S、W、UP 或 DOWN。');
-    if(type!=='gate'&&(type!=='floor_fence'||Object.hasOwn(object,'facing'))&&fields.includes('facing')&&!(type==='beam'?aiBeamDirections:aiDirections).some(direction=>direction===object.facing))
+    const optionalFacing=type==='floor_fence'||type==='cart'||type==='wardrobe';
+    if(type!=='gate'&&(!optionalFacing||Object.hasOwn(object,'facing'))&&fields.includes('facing')&&!(type==='beam'?aiBeamDirections:aiDirections).some(direction=>direction===object.facing))
       fail(path+'.facing',type==='beam'?'光束朝向须为 N、E、S、W、NE、NW、SW 或 SE。':'朝向须为 N、E、S 或 W。');
     count.set(type,(count.get(type)??0)+1);
     objects.push(object as AiLevelObject);

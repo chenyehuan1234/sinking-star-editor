@@ -1,5 +1,7 @@
 import type{WaterView}from'./shared';
 export type WaterDirection=0|1|2|3|4;
+export const waterPaintCellLimit=4096;
+export const waterGridCellLimit=1_000_000;
 export type WaterPaintMode='flow'|'still'|'water'|'hole';
 export interface WaterBrush {id:number;mode:WaterPaintMode;direction:WaterDirection;shape:'stroke'|'rectangle';showArrows:boolean}
 export const waterDirections=[{id:0,label:'静水',arrow:'·',dx:0,dy:0},{id:1,label:'东 · X+',arrow:'→',dx:1,dy:0},{id:2,label:'北 · Y+',arrow:'↑',dx:0,dy:1},{id:3,label:'西 · X−',arrow:'←',dx:-1,dy:0},{id:4,label:'南 · Y−',arrow:'↓',dx:0,dy:-1}]as const;

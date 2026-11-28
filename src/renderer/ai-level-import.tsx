@@ -9,9 +9,10 @@ import {Icon} from './studio-ui';
 
 const objects:Record<AiObjectType,[string,string,string]>={
   hero:['R','角色','#175843'], rock:['O','石块','#404c55'], crystal:['C','晶体','#286075'], exit:['X','出口','#5e4322'],
-  gate:['G','门闸','#6a4819'], switch:['S','压力开关','#6a4819'], gem:['J','宝石','#573a8b'], gem_slot:['U','宝石槽','#6b57a2'],
+  gate:['G','门闸','#6a4819'], switch:['S','压力开关','#6a4819'], gem:['J','宝石','#573a8b'], gem_slot:['U','宝石插槽','#6b57a2'],
   beam:['B','光束发射器','#ab472c'], mirror:['M','普通镜','#245667'], magic_mirror:['M+','魔法镜','#245667'], mirrorable_mirror:['M↔','可镜像镜','#3d637b'],
   lily:['L','荷叶','#316a43'], goblin:['G!','哥布林','#a2402e'], dragon:['D','敌对龙','#a2402e'], fence:['━','栅栏','#c28643'], floor_fence:['▤','水平栅栏','#c28643'],
+  wardrobe:['W','职业与装备衣柜','#535b91'], cart:['T','推车','#66533f'], artifact:['A','神器','#805421'],
 };
 const arrows={N:'↑',E:'→',S:'↓',W:'←',NE:'↗',NW:'↖',SW:'↙',SE:'↘',UP:'⇧',DOWN:'⇩'};
 const mirrorArrows={N:'↗',E:'↘',S:'↙',W:'↖'};
@@ -27,16 +28,21 @@ function AiLevelPreview({level}:{level:AiLevel}){
   const layer=spatial?level.layers.find(layer=>layer.z===z):undefined;
   const showLower=!spatial&&lowerOnly&&!!level.lowerGrid;
   const [width,height]=spatial?level.size:[level.grid[0].length,level.grid.length];
+  const cell=32,logicalWidth=(width+2)*cell,logicalHeight=(height+2)*cell;
+  const previewScale=Math.min(1,2048/Math.max(logicalWidth,logicalHeight));
+  const previewWidth=Math.max(1,Math.round(logicalWidth*previewScale)),previewHeight=Math.max(1,Math.round(logicalHeight*previewScale));
   const visible=level.objects.filter(object=>spatial?aiObjectZ(object)===z:!showLower||object.z===-1);
   const pickedObjects=picked?visible.filter(({at})=>at[0]===picked[0]&&at[1]===picked[1]):[];
   const used=[...new Set(level.objects.map(o=>o.type))];
   const hasInvertedGate=level.objects.some(o=>o.type==='gate'&&o.inverted);
   useEffect(()=>{
     const ctx=canvas.current?.getContext('2d');if(!ctx)return;
-    const cell=32,colors=level.terrainColors;
+    ctx.setTransform(previewWidth/logicalWidth,0,0,previewHeight/logicalHeight,0,0);
+    const colors=level.terrainColors;
     const overrides=new Map(colors?.cells?.map(({surface,at:[x,y,z],color})=>[spatial?`${surface}:${x},${y},${z}`:aiTerrainColorKey(surface,x,y),color]));
-    ctx.fillStyle=!spatial&&level.lowerGrid?'#192228':'#303e42';ctx.fillRect(0,0,(width+2)*cell,(height+2)*cell);
-    for(let row=0;row<height;row++) for(let col=0;col<width;col++){
+    ctx.fillStyle=!spatial&&level.lowerGrid?'#192228':'#303e42';ctx.fillRect(0,0,logicalWidth,logicalHeight);
+    if(spatial&&!layer){ctx.fillStyle='#1d2a31';ctx.fillRect(cell,cell,width*cell,height*cell);}
+    else for(let row=0;row<height;row++) for(let col=0;col<width;col++){
       const x=(col+1)*cell,y=(row+1)*cell;
       if(spatial){
         const solid=layer?.solid?.[row]?.[col]==='#',water=layer?.water?.[row]?.[col]??'.';
@@ -139,7 +145,7 @@ function AiLevelPreview({level}:{level:AiLevel}){
       ctx.fillStyle='#14212c';ctx.fillRect(x-6,y-5,12,10);ctx.fillStyle='#fff';ctx.font='9px sans-serif';ctx.fillText(String(count),x,y);
     }
     if(picked){ctx.strokeStyle='#f0c47a';ctx.lineWidth=2;ctx.strokeRect((picked[0]+1)*cell+1,(picked[1]+1)*cell+1,cell-2,cell-2);}
-  },[level,width,height,showLower,z,picked]);
+  },[level,width,height,logicalWidth,logicalHeight,previewWidth,previewHeight,layer,showLower,z,picked]);
   return <section className="ai-board" aria-label={uiText('俯视预览')}>
     <header><strong>{level.name}</strong><small>{uiText('{0} × {1} 格 · {2} 个物件',width,height,level.objects.length)}</small></header>
     {spatial&&<label className="ai-batch-selector">{uiText('预览高度 Z')}<select value={z} onChange={event=>{setHeightChoice(Number(event.target.value));setPicked(undefined);}}>{heights.map(height=><option key={height} value={height}>Z {height}</option>)}</select></label>}
@@ -147,7 +153,7 @@ function AiLevelPreview({level}:{level:AiLevel}){
       <button type="button" aria-pressed={!showLower} onClick={()=>setLowerOnly(false)}>{uiText('两层合成')}</button>
       <button type="button" aria-pressed={showLower} onClick={()=>setLowerOnly(true)}>{uiText('仅下层')}</button>
     </div>}
-    <canvas ref={canvas} width={(width+2)*32} height={(height+2)*32} role="img" aria-label={uiText('俯视预览')} onClick={event=>{
+    <canvas ref={canvas} width={previewWidth} height={previewHeight} role="img" aria-label={uiText('俯视预览')} onClick={event=>{
       const rect=event.currentTarget.getBoundingClientRect(),x=Math.floor((event.clientX-rect.left)*(width+2)/rect.width)-1,y=Math.floor((event.clientY-rect.top)*(height+2)/rect.height)-1;
       setPicked(x>=0&&x<width&&y>=0&&y<height?[x,y]:undefined);
     }}/>
