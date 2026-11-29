@@ -299,7 +299,7 @@ export function StudioViewport(props:Props){
  }else dragFrame=undefined;
  dragInputCount=0;mergedDraws=0;
  renderer.setScissorTest(false);for(const o of hidden)o.visible=true;}});}
-  const terrainChunks=new TerrainChunks(terrainRoot);const assets=new ViewAssets(draw,m=>{if(alive)setWarning(m);});
+  const terrainChunks=new TerrainChunks(terrainRoot);const assets=new ViewAssets(m=>{if(alive)setWarning(m);});
   function releaseGroup(g:T.Group){pickBoxes.delete(g);g.traverse(o=>{const m=o as T.Mesh;if(m.geometry&&(!m.userData.native||m.userData.ownedGeometry))m.geometry.dispose();if(m.material){const original=displayMaterials.get(m);if(original&&m.userData.ownedMaterial)for(const mat of Array.isArray(original)?original:[original])mat.dispose();for(const mat of Array.isArray(m.material)?m.material:[m.material])if(mat.userData.displayOwned||m.userData.ownedMaterial)mat.dispose();}});g.clear();}
   function disposeHelper(target:T.Object3D){target.traverse(o=>{const m=o as T.Mesh;if((o as T.InstancedMesh).isInstancedMesh)(o as T.InstancedMesh).dispose();if(m.geometry)m.geometry.dispose();if(m.material)for(const material of Array.isArray(m.material)?m.material:[m.material]){material.userData.ownedTexture?.dispose();material.dispose();}});target.clear();}
   const bounds=()=>renderer.domElement.getBoundingClientRect();function inside(e:{clientX:number;clientY:number}){const overlay=document.elementFromPoint(e.clientX,e.clientY)?.closest('.s-view-cube,.s-camera-gizmo,.s-screen-selection,.s-lens-bar,.s-placement-popover,.s-object-menu07,.s-terrain-popover,.s-quick-menu');if(overlay)return false;const r=bounds();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;}
@@ -730,6 +730,7 @@ export function StudioViewport(props:Props){
    else{drag={kind:p.tool==='copyRegion'?'capture':p.tool==='deleteRect'?'deleteRect':'marquee',start:planePoint(e,p.layer)??new T.Vector3(),items:new Map(),x:e.clientX,y:e.clientY,moved:false,add:e.shiftKey,last:'',ids:[...p.selection]};if(!e.shiftKey)p.onSelect([],selectionInput);}controls.enabled=false;renderer.domElement.setPointerCapture(e.pointerId);
   }
   function onMove(e:PointerEvent){
+    prioritizeViewportInput();
     if(!perf.active||!draggingForCapture()&&!right)return movePointer(e);
     const category=dragCategory(),sample=perf.begin(),coalesced=e.getCoalescedEvents?.().length??0;
     dragInputCount+=Math.max(1,coalesced);

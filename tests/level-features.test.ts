@@ -245,7 +245,7 @@ test('游戏导出按最终地形剔除内部面，挖掉相邻格后外侧重�
   const change=(x:number,y:number,z:number,solid=true):EditOp=>({kind:'terrain',id:0,cells:[{x,y,z,solid}]});
   const project={...draft,operations:[
     change(1,1,2),change(2,1,2),change(1,1,3),
-    {kind:'terrainPaint',id:0,faces:[{cell:[1,1,2],face:1,color:'#e98150'}]} satisfies EditOp,
+    {kind:'terrainPaint',id:0,faces:[{cell:[1,1,2],face:0,color:'#e98150'},{cell:[1,1,2],face:1,color:'#e98150'}]} satisfies EditOp,
   ]};
   const raw=applyProject(pkg,project,codec);
   const runtime=(p:EditorProject)=>parseEntities(buildChanges(pkg,p,codec).get('data-common/'+p.name+'.entities')!);
@@ -259,6 +259,7 @@ test('游戏导出按最终地形剔除内部面，挖掉相邻格后外侧重�
   assert.equal(face(out,[2,1,2],[1.5,1,2.5]),undefined);
   assert.equal(face(out,[1,1,2],[1,1,3]),undefined);
   assert.ok(face(out,[1,1,3],[1,1,4]));
+  assert.equal(face(out,[2,1,2],[2.5,1,2.5]),undefined);
   const painted=face(raw,[1,1,2],[.49,1,2.5])!;
   assert.ok(painted);
   const exportedPainted=out.records.find(record=>record.id===painted.id)!;
@@ -270,6 +271,6 @@ test('游戏导出按最终地形剔除内部面，挖掉相邻格后外侧重�
   assert.deepEqual(out.records.filter(record=>record.type==='Wall_Set'),raw.records.filter(record=>record.type==='Wall_Set'));
 
   const carved=runtime({...project,operations:[...project.operations,change(2,1,2,false),change(1,1,3,false)]});
-  assert.ok(face(carved,[1,1,2],[1.5,1,2.5]));
+  assert.ok(face(carved,[1,1,2],[1.51,1,2.5]));
   assert.ok(face(carved,[1,1,2],[1,1,3]));
 });

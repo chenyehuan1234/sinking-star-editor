@@ -44,18 +44,20 @@ const neighborKey=(cell:Vec3,normal:Vec3)=>cell.map((n,i)=>n+normal[i]).join(','
 
 // Leave the native voxel seams visible around the solid-color overlay.
 export const terrainFaceInset={'scale.x':.965,'scale.y':.965};
+const paintedSurfaceFlags=524800;
 
 export function runtimeTerrainFaces(codec:PropertyCodec,records:EntityRecord[]):EntityRecord[] {
-  const faces=new Map<EntityRecord,string>();
+  const faces=new Map<EntityRecord,{neighbor:string;nativeSide:boolean}>();
   for(const record of records){
     if(record.type!=='Inanimate'||!record.diff.includes('editor_voxel_'))continue;
     const face=generatedFace(codec,record);
     if(!face||codec.get(record,'mesh','')!=='Shape_Plane_Square_1')continue;
-    faces.set(record,neighborKey(face.cell,faceNormals[face.face]));
+    const nativeSide=face.face<4&&Number(codec.get(record,'entity_flags',0))!==paintedSurfaceFlags;
+    faces.set(record,{neighbor:neighborKey(face.cell,faceNormals[face.face]),nativeSide});
   }
   if(!faces.size)return records;
 
-  const neighbors=new Set(faces.values()),covered=new Set<string>();
+  const neighbors=new Set([...faces.values()].map(face=>face.neighbor)),covered=new Set<string>();
   for(const record of records){
     if(record.type!=='Wall_Set')continue;
     forEachSolid(codec,record,cell=>{
@@ -65,9 +67,10 @@ export function runtimeTerrainFaces(codec:PropertyCodec,records:EntityRecord[]):
     if(!neighbors.size)break;
   }
   return records.flatMap(record=>{
-    const neighbor=faces.get(record);
-    if(neighbor===undefined)return [record];
-    if(covered.has(neighbor))return [];
+    const face=faces.get(record);
+    if(!face)return [record];
+    // Wall_Set already draws the unpainted sides and their native grid lines.
+    if(face.nativeSide||covered.has(face.neighbor))return [];
     return [codec.patch(record,terrainFaceInset)];
   });
 }
@@ -134,7 +137,7 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
       // visual transform also needs to be saved for Inanimate records.
       const [x,y,z]=cell.map((n,i)=>n+normal[i]*.51+(i===2?.5:0));
       const tint={
-        entity_flags:524800,materials:[plainTerrainMaterial],
+        entity_flags:paintedSurfaceFlags,materials:[plainTerrainMaterial],
         'position.x':x,'position.y':y,'position.z':z,
         'visual_position.x':x,'visual_position.y':y,'visual_position.z':z,
         'tint_color_a.x':red,'tint_color_a.y':green,'tint_color_a.z':blue,

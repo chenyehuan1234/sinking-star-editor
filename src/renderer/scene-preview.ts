@@ -58,7 +58,7 @@ async function render(level:LevelView,saved:HomeCamera|null,live:()=>boolean,lar
   renderer.setSize(large?fullImageSize.width:384,large?fullImageSize.height:216,false);
   configurePreviewRenderer(renderer);
   if(draws++%24===0){assets?.dispose();assets=undefined;}
-  assets??=new ViewAssets(()=>{},()=>{});
+  assets??=new ViewAssets(()=>{});
   const view=await buildPreviewScene(level,assets,live);
   try{
     const {camera}=previewCamera(view.root,saved,16/9);

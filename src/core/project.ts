@@ -207,12 +207,26 @@ export function renameSettings(file:EntityFile,from:string,to:string):void {
   const {start,end}=hits[0],head=Buffer.from(r.diff.subarray(start,start+19));head.writeBigUInt64LE(BigInt(Buffer.byteLength(to)),11);
   r.diff=Buffer.concat([r.diff.subarray(0,start),head,Buffer.from(to),r.diff.subarray(end)]);
 }
+export function levelManifest(pkg:GamePackage,p:EditorProject,file:EntityFile,codec?:PropertyCodec):Buffer {
+  if(p.base?.kind==='blank'&&codec){
+    // A blank scene keeps only its actual models in the initial preload list.
+    // Material textures and dynamically spawned assets are resolved by the game.
+    const meshes=new Set<string>();
+    for(const record of file.records){
+      const mesh=codec.get(record,'mesh','');
+      if(typeof mesh==='string'&&mesh)meshes.add(mesh);
+    }
+    return mergeManifests([], [...meshes]);
+  }
+  const sources=projectSources(p);
+  return sources.length===1?pkg.get(`data-common/${p.template}.level_manifest`):mergeManifests(sources.map(n=>pkg.get(`data-common/${n}.level_manifest`).toString()));
+}
+
 export function buildChanges(pkg:GamePackage,p:EditorProject,codec?:PropertyCodec):Map<string,Buffer> {
   const f=applyProject(pkg,p,codec);
   if(p.name!==p.template&&pkg.entries.some(e=>e.name===`data-common/${p.name}.entities`))throw new Error('自定义名称与官方关卡重名');
   if(!codec)renameSettings(f,p.template,p.name);
-  const sources=projectSources(p);
-  const manifest=sources.length===1?pkg.get(`data-common/${p.template}.level_manifest`):mergeManifests(sources.map(n=>pkg.get(`data-common/${n}.level_manifest`).toString()));
+  const manifest=levelManifest(pkg,p,f,codec);
   return new Map([[`data-common/${p.name}.entities`,writeRuntimeEntities(f,codec)],[`data-common/${p.name}.level_manifest`,manifest]]);
 }
 export function projectSources(p:EditorProject){return[...new Set([p.template,...p.operations.some(o=>o.kind==='terrainPaint'||o.kind==='stamp'&&!!o.bundle.terrainPaint?.length)?[paintSurfaceTemplate]:[],...(p.camera?.edits??[]).flatMap(e=>e.kind==='clone'&&e.sourceTemplate?[e.sourceTemplate]:[]),...p.operations.flatMap(o=>o.kind==='waterCreate'?['mirror_1',WATER_TEMPLATE]:o.kind==='stamp'?o.bundle.sources:o.kind==='prefab'||o.kind==='profile'?[o.template]:o.kind==='properties'&&o.sourceTemplate?[o.sourceTemplate]:[]),...p.base?.kind==='blank'||p.operations.some(o=>o.kind==='terrain'||o.kind==='stamp')?['3d_intro_heroes','heroes1_1']:[]])];}

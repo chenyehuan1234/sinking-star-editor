@@ -4,7 +4,7 @@ import {validateEditor,gameplayWorld,gameplayProject} from '../editor-organizati
 import { GamePackage,sha256 } from './package';
 import {parseEntities,type EntityFile,type EntityRecord}from './entities';
 import{PropertyCodec}from './properties';
-import{applyProject,validateProject,validName,projectSources}from './project';
+import{applyProject,validateProject,validName,projectSources,levelManifest}from './project';
 import type{EditorProject,Vec3,WorldProject,WorldIssue}from '../shared';
 import{validateReferences}from'./mechanisms';
 import {cellKey,mapOrigin,mapSpawn,spatialEntryId,worldContains,worldVoxels,worldVerticalBounds,worldXYLimit} from '../world-space';
@@ -14,7 +14,7 @@ import {writeRuntimeEntities} from './runtime-views';
 import {plainTerrainMaterial} from '../terrain-paint';
 import {terrainFaceInset} from './terrain-paint';
 export type{WorldProject,WorldIssue}from'../shared';
-export interface WorldBuild {changes:Map<string,Buffer>;resources:{source:string;target:string}[];issues:WorldIssue[];levelNames:Record<string,string>;revision:number}
+export interface WorldBuild {changes:Map<string,Buffer>;resources:{source:string;target:string}[];sceneData:Map<string,Buffer>;issues:WorldIssue[];levelNames:Record<string,string>;revision:number}
 import {mergeManifests} from './manifests';
 export {mergeManifests} from './manifests';
 const HUB_NAMESPACE=800;
@@ -191,6 +191,12 @@ export class WorldCompiler {
     const spawn:Vec3=selected?[selected.x,selected.y,selected.z??0]:mapSpawn(w.map);
     const revision=(Number.parseInt(sha256('world-compiler-6'+JSON.stringify(gameplayWorld(w))).slice(0,7),16)%0x3fffffff)+1000;
     const changes=new Map<string,Buffer>(),resources:WorldBuild['resources']=[],levelNames:Record<string,string>={};
+    const sceneData=new Map<string,Buffer>(),paint=Buffer.alloc(16),light=Buffer.alloc(8);
+    paint.write('allp');paint.writeUInt32LE(6,4);light.writeUInt32LE(3);
+    const emptySceneData=(name:string)=>{
+      sceneData.set(`data-common/${name}.all_paint_data`,paint);
+      sceneData.set(`data-common/${name}.all_lightmap_data`,light);
+    };
     for(const l of w.levels)levelNames[l.id]=`ed_${w.id}_${l.id}`;
     for(const l of w.levels){
       const name=`ed_${w.id}_${l.id}`;levelNames[l.id]=name;const f=applyProject(this.pkg,l.project,this.codec);f.records=f.records.map(r=>{if(r.type!=='Door')return r;const values:Record<string,string>={};for(const field of ['target_level','switch_to_level_set']){const target=String(this.codec.get(r,field,'')),level=w.levels.find(l=>l.id===target||l.project.name===target);if(level)values[field]=levelNames[level.id];}return Object.keys(values).length?this.codec.patch(r,values):r;});
@@ -199,15 +205,17 @@ export class WorldCompiler {
       if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))throw new Error(`「${l.title}」缺少出口`);
       const localRevision=Number.parseInt(sha256('world-compiler-5'+JSON.stringify(gameplayProject(l.project))).slice(0,7),16)+1000;
       f.records=f.records.map(r=>r.type==='Settings'?this.codec.patch(r,{level_data_version:localRevision}):r);
-      changes.set(`data-common/${name}.entities`,writeRuntimeEntities(f,this.codec));changes.set(`data-common/${name}.level_manifest`,mergeManifests(projectSources(l.project).map(t=>this.pkg.get(`data-common/${t}.level_manifest`).toString())));
+      changes.set(`data-common/${name}.entities`,writeRuntimeEntities(f,this.codec));changes.set(`data-common/${name}.level_manifest`,levelManifest(this.pkg,l.project,f,this.codec));
       changes.set(`data/level_sets/${name}.level_set`,Buffer.from(`[1]\n${name}\n`));
-      for(const ext of['all_paint_data','all_lightmap_data'])resources.push({source:`data-common/${l.project.template}.${ext}`,target:`data-common/${name}.${ext}`});
+      if(l.project.base?.kind==='blank')emptySceneData(name);
+      else for(const ext of['all_paint_data','all_lightmap_data'])resources.push({source:`data-common/${l.project.template}.${ext}`,target:`data-common/${name}.${ext}`});
     }
     for(const name of['overworld','intro']){
+      emptySceneData(name);
       const hub=this.mapFile(w,name,revision,spawn),refs=validateReferences(this.codec,hub);if(refs.length)throw new Error('大地图：'+refs.join('；'));
       changes.set(`data-common/${name}.entities`,writeRuntimeEntities(hub,this.codec));
       changes.set(`data-common/${name}.level_manifest`,mergeManifests(['mirror_1','3d_intro_heroes',...(w.map.entries.some(e=>e.appearance)?['overworld']:[]),...w.map.entries.flatMap(e=>e.prototype?[e.prototype.template]:[]),...projectSources(mapProject(w))].map(t=>this.pkg.get(`data-common/${t}.level_manifest`).toString()),['Shape_Plane_Square_1','GAME_OVER_Entry_Locked_A','queen']));
     }
-    return{changes,resources,issues,levelNames,revision};
+    return{changes,resources,sceneData,issues,levelNames,revision};
   }
 }

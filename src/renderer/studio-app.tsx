@@ -37,7 +37,7 @@ import {beamMount,configureBeam,decodeBeamKey,isBeamColor,nextBeamRotation,resol
 import {configureGate,decodeGateKey,gateDraft} from '../gate-config';
 import {colorGate,customPressureSwitchStylePreference,matchingPressureSwitch,placementChannel,placementPreset,toggleGatePair,type GatePair} from '../mechanism-placement';
 import {configureColorSwitch,entityMechanismColor,nextFreeChannel,switchSource} from '../mechanism-color';
-import {cachedRegionView} from './thumbnails';
+import {cachedRegionView,prioritizeViewportInput} from './thumbnails';
 import './alpha3.css';
 import {ExportDialog} from './export-dialog';
 import {LevelImportDialog} from './level-import-dialog';
@@ -182,6 +182,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   function edit(fn:(w:WorldProject)=>void,metadataOnly=false,inputGroup=currentInputGroup()){if(!current.current)return;const w=clone(current.current);fn(w);update(w,true,current.current,metadataOnly,inputGroup);}
   function append(ops:EditOp[]){
     if(!ops.length||!current.current)return false;
+    prioritizeViewportInput();
     if(ops.some(op=>op.kind==='terrain'&&terrainTouchesLocked(level,display,op.cells))){setError('地形操作涉及锁定对象，请先解锁');return false;}
     if(ops.some(op=>['transform','properties','delete','profile'].includes(op.kind)&&protectedCameraIds.has(op.id))){setError('原生相机对象请在镜头面板的高级管理中编辑');return false;}
     if(ops.some(op=>operationTargets(op).some(id=>{
@@ -500,7 +501,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   },[nativeAssociationRows,targetIndex,knownEntities]);
   const referenceControls:ReferenceControls={targets:associationTargets,levels:levelTargets,change:changeReference,pick:startAssociation,locate:target=>focusAssociation(target),
     hover:target=>viewport.current?.highlightCandidate(target?.key)};
-  function select(ids:number[],input?:Ticket){if(picking){if(ids.length)chooseAssociation('entity:'+ids[0]);return;}const entries=ids.flatMap(id=>{const key=entryKeysByEntity.get(id);return key?[key]:[];});const entities=ids.filter(id=>!entryKeysByEntity.has(id));setSelectedEntries(old=>old.length===entries.length&&old.every((key,i)=>key===entries[i])?old:entries);if(selection.length!==entities.length||selection.some((id,i)=>id!==entities[i]))perf.select(entities,input);setSelection(old=>old.length===entities.length&&old.every((id,i)=>id===entities[i])?old:entities);setEntryId(entries[0]??null);setDraft(old=>old.length?[]:old);}
+  function select(ids:number[],input?:Ticket){prioritizeViewportInput();if(picking){if(ids.length)chooseAssociation('entity:'+ids[0]);return;}const entries=ids.flatMap(id=>{const key=entryKeysByEntity.get(id);return key?[key]:[];});const entities=ids.filter(id=>!entryKeysByEntity.has(id));setSelectedEntries(old=>old.length===entries.length&&old.every((key,i)=>key===entries[i])?old:entries);if(selection.length!==entities.length||selection.some((id,i)=>id!==entities[i]))perf.select(entities,input);setSelection(old=>old.length===entities.length&&old.every((id,i)=>id===entities[i])?old:entities);setEntryId(entries[0]??null);setDraft(old=>old.length?[]:old);}
   function quickLink(){if(!selected.length||selected.some(e=>!ordinaryChannelObject(e)||!canModify(e,display,layer))){setError('先选中可编辑的普通开关或普通门闸');return;}startAssociation('__channel',selected.map(e=>e.id));setStatus('点选目标普通开关或门闸，所选物件将加入目标频道；Esc 取消');}
   function organizationSelection():ObjectKey[]{return[...selection.map(entityKey),...new Set([...selectedEntries,...entryId?[entryId]:[]])].map(k=>typeof k==='string'&&k.startsWith('entity:')?k:entryKey(String(k)))as ObjectKey[];}
   function organizationAllowed(key:ObjectKey){if(keyLocked(key,display)||!keyVisible(key,display))return false;if(key.startsWith('entry:'))return Boolean(world?.map.entries.some(e=>entryKey(e.id)===key));const e=level?.entities.find(e=>entityKey(e.id)===key);return Boolean(e&&e.cloneable&&canModify(e,display,layer)&&!protectedCameraIds.has(e.id)&&!['Wall_Set','Ocean_Map'].includes(e.type)&&(view!=='world'||native||(e.id>>>20)===900));}
@@ -581,7 +582,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
     if(updated)gatePlacementStatus(updated);else setStatus(fallback);
     setPlacing(current=>current&&(updated||placementPrefs.continuous)?{...current,drag:false,gatePair:updated}:null);
   }
-  function choose(p:ObjectPreset,drag=false){window.dispatchEvent(new Event('sstar:cancel-gesture'));sampleEpoch.current++;setSampling(false);setCameraEdit(false);const profile=p.type==='Wall_Set'?'terrain':['Inanimate','Decal'].includes(p.type)?'decoration':'mechanism';setPlacementPrefs({...preference('placementProfile:'+profile,placementProfile(profile)),continuous:true});if(p.type==='Level_Entry'){if(view!=='world'){setError('小关卡入口请在大地图中放置');return;}setEntryPrototype(p);setDialog('entry');setPlacing(null);return;}if(p.type==='Wall_Set'){terrainPreset.current=p.key;setSelection([]);setPlacing(null);setTool('wall');setStatus('体素地形 · 可使用笔刷或矩形铺设');return;}const companion=objects&&matchingPressureSwitch(objects,p,readPref(customPressureSwitchStylePreference,'A'));let pair:GatePair|undefined;
+  function choose(p:ObjectPreset,drag=false){prioritizeViewportInput();window.dispatchEvent(new Event('sstar:cancel-gesture'));sampleEpoch.current++;setSampling(false);setCameraEdit(false);const profile=p.type==='Wall_Set'?'terrain':['Inanimate','Decal'].includes(p.type)?'decoration':'mechanism';setPlacementPrefs({...preference('placementProfile:'+profile,placementProfile(profile)),continuous:true});if(p.type==='Level_Entry'){if(view!=='world'){setError('小关卡入口请在大地图中放置');return;}setEntryPrototype(p);setDialog('entry');setPlacing(null);return;}if(p.type==='Wall_Set'){terrainPreset.current=p.key;setSelection([]);setPlacing(null);setTool('wall');setStatus('体素地形 · 可使用笔刷或矩形铺设');return;}const companion=objects&&matchingPressureSwitch(objects,p,readPref(customPressureSwitchStylePreference,'A'));let pair:GatePair|undefined;
     if(companion){
       const draft=gateDraft(p),auto=draft.autoChannel===true;
       if(auto&&(loadedView!==view||nativeWorld&&associationIndex?.world.id!==current.current?.id)){setError('请等待场景和频道索引加载完成后再放置门闸');return;}

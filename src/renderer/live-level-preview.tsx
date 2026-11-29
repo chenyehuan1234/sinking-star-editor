@@ -27,7 +27,7 @@ export function LiveLevelPreview({load,loadReplay,close,title,fallback}:{load?:(
       const level=replay?.level??await withDeadline(loader.current?.()??Promise.resolve(null),22000,'读取场景超时');
       if(!alive)return;
       if(!level)throw Error('连接 Steam 游戏后可查看实时 3D');
-      const assets=new ViewAssets(()=>{},()=>{});
+      const assets=new ViewAssets(()=>{});
       release=()=>assets.dispose();
       const view=await buildPreviewScene(level,assets,()=>alive,replay?solutionActors(replay.solution):undefined);
       if(!alive){view.dispose();return;}

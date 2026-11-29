@@ -1,5 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {createBlank,blankHeroId} from '../src/core/blank';
+import {scopedWorld} from '../src/core/runs';
 import type {ProjectReplayCheckpoint} from '../src/core/project';
 import {GamePackage,sha256} from '../src/core/package';import {ExeReflection} from '../src/core/reflection';import {PropertyCodec} from '../src/core/properties';import {applyProject,levelView} from '../src/core/project';import {WorldCompiler} from '../src/core/world';import {exampleFixture} from './native-fixture';import {parseEntities,writeEntities} from '../src/core/entities';import {arrayOperations} from '../src/batch-edit';import {entityKey} from '../src/editor-organization';import {PreviewWorker} from '../src/main/preview-client';import {mergePreview,type PreviewDelta} from '../src/preview-delta';
 const game=process.env.SINKING_STAR_GAME??'',available=fs.existsSync(path.join(game,'sinking_star.exe'));const pkg=available?new GamePackage(fs.readFileSync(path.join(game,'data/levels.package'))):null,c=available?new PropertyCodec(new ExeReflection(fs.readFileSync(path.join(game,'sinking_star.exe')))):null;
@@ -28,6 +29,18 @@ test('native: 按标签和修订隔离增量请求，放置及删除与完整预
     const removed=await request({scene,revision:3,baseRevision:2,append:[{kind:'delete',id}]});
     assert.deepEqual(removed.removed,[id]);
     assert.deepEqual(mergePreview(withObject,removed,2),first.full);
+  }finally{await worker.dispose();}
+});
+
+test('native: 试玩范围外的出口在后台校验中仍会报告',{skip:!available||!fs.existsSync('dist/main/preview-worker.cjs')},async()=>{
+  const worker=new PreviewWorker(game,path.resolve('dist/main/preview-worker.cjs'));
+  try{
+    const world=exampleFixture('studio-v05',pkg,c),level=world.levels[0];
+    const door=applyProject(pkg!,level.project,c!).records.find(record=>record.type==='Door')!;
+    level.project.operations.push({kind:'properties',id:door.id,values:{target_level:'outside_test_scope'}});
+    const scoped=scopedWorld(world,{mode:'single',levelIds:[level.id]});
+    const issues=await worker.request<import('../src/shared').WorldIssue[]>('validate-run-scope',scoped);
+    assert.ok(issues.some(issue=>issue.entityId===door.id&&issue.message.includes('出口依赖范围外关卡 outside_test_scope')));
   }finally{await worker.dispose();}
 });
 

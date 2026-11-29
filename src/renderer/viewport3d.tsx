@@ -26,7 +26,7 @@ export function Viewport3D(props:Props){
     let queued=false,disposed=false;
     const draw=()=>{if(queued||disposed)return;queued=true;requestAnimationFrame(()=>{queued=false;if(!disposed)renderer.render(scene,camera);});};
     const groups=new Map<number,T.Group>();
-    const assets=new ViewAssets(draw,m=>{if(!disposed)setFailed(a=>a.includes(m)?a:[...a.slice(-19),m]);});
+    const assets=new ViewAssets(m=>{if(!disposed)setFailed(a=>a.includes(m)?a:[...a.slice(-19),m]);});
     const fit=()=>{const b=new T.Box3();for(const e of latest.current.level?.entities??[])if(e.position&&!['Inanimate','Decal','Animating','Procedurally_Animating','Group','Marker','Wall_Set','Ocean_Map'].includes(e.type)&&e.editable)b.expandByPoint(new T.Vector3(...e.position));if(latest.current.world){b.makeEmpty();const m=latest.current.world.map;m.tiles.forEach((t,i)=>{if(t)b.expandByPoint(new T.Vector3(i%m.width,Math.floor(i/m.width),0));});}if(b.isEmpty())b.setFromPoints([new T.Vector3(0,0,0),new T.Vector3(10,10,0)]);const center=b.getCenter(new T.Vector3()),size=b.getSize(new T.Vector3()),d=Math.max(10,Math.min(500,Math.max(size.x,size.y,size.z)*.82));controls.target.copy(center);camera.position.copy(center).add(new T.Vector3(d*.7,-d,d));controls.update();draw();};
     state.current={scene,root,camera,controls,transform,assets,groups,draw,fit,outline,grid,plane,renderer};
     controls.addEventListener('change',draw);transform.addEventListener('change',()=>{if(transform.object)outline.setFromObject(transform.object);draw();});

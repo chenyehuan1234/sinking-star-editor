@@ -21,10 +21,20 @@ async function waitForThumbnailIdle(key:string){
   throw Error('缩略图已离开可见区域');
 }
 import {entryModelSize} from '../association';
+function encodeThumbnail(canvas:HTMLCanvasElement){
+  return new Promise<string>((resolve,reject)=>canvas.toBlob(blob=>{
+    if(!blob){reject(Error('无法生成素材缩略图'));return;}
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result as string);
+    reader.onerror=()=>reject(reader.error);
+    reader.readAsDataURL(blob);
+  },'image/png'));
+}
 async function renderThumb(p:ObjectPreset){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode((p.type==='Promesst_Light'?'thumbnail-beam-color-1:':p.type==='Gate'?'thumbnail-gate-colors-2:':p.type==='Switch'&&colorSwitchSourceKey(p.key)?'thumbnail-switch-texture-2:':p.type==='View_Giver'?'thumbnail-view-giver-1:':p.type==='Freezer'||p.type==='Level_Entry'?'thumbnail-association-1:':'thumbnail-alpha3-native-4:')+p.key));const key=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
   const cached=await window.editor.thumbnailRead(key);if(cached)return cached;
-  if(rendered++%32===0&&assets){assets.dispose();assets=undefined;}assets??=new ViewAssets(()=>{},()=>{});const level=await presetView(p.key),scene=new T.Scene(),root=new T.Group();scene.add(root);scene.background=new T.Color('#242a30');
+  await waitForThumbnailIdle(p.key);
+  if(rendered++%32===0&&assets){assets.dispose();assets=undefined;}assets??=new ViewAssets(()=>{});const level=await presetView(p.key),scene=new T.Scene(),root=new T.Group();scene.add(root);scene.background=new T.Color('#242a30');
   const light=new T.DirectionalLight(0xfff0db,3);light.position.set(-3,-5,8);scene.add(light,new T.HemisphereLight(0xe4f0ff,0x69736a,2));
   for(const e of level.entities){if(!e.position)continue;const g=new T.Group();g.position.fromArray(e.position);if(e.rotation)g.quaternion.fromArray(e.rotation);if(e.scale)g.scale.fromArray(e.scale);if(e.type==='Level_Entry')g.scale.multiplyScalar(entryModelSize(e));if(e.mesh)g.add(await assets.entity(e));root.add(g);}
   const temporary:T.BufferGeometry[]=[];const mats:T.Material[]=[];
@@ -45,7 +55,7 @@ async function renderThumb(p:ObjectPreset){
       if(performance.now()<inputUntil)await waitForThumbnailIdle(p.key);
     }
     renderer.render(scene,camera);
-    const png=renderer.domElement.toDataURL('image/png');
+    const png=await encodeThumbnail(renderer.domElement);
     await window.editor.thumbnailWrite(key,png).catch(()=>{});
     return png;
   }finally{

@@ -32,7 +32,7 @@ import {cameraExposureSource,cameraView,configureCameraLayers} from '../core/cam
 import{sourceCamera,newCameraClone,cameraEditConfig}from'../core/camera-objects';
 import {auxiliaryCameraOverride} from '../screen-camera';import type{CameraObjectRequest,Vec3}from'../shared';
 import{mechanismIssues}from'../core/mechanism-check';
-import{freshWorldRun,scopedWorld}from'../core/runs';import{captureRegion,rotateSampledObject,validateBundle}from'../core/regions';import{projectSources}from'../core/project';import type{RegionSelection,RegionBundle,RunRequest}from'../shared';
+import{freshWorldRun,scopedWorld,outOfScopeExits,runExitDependencies}from'../core/runs';import{captureRegion,rotateSampledObject,validateBundle}from'../core/regions';import{projectSources}from'../core/project';import type{RegionSelection,RegionBundle,RunRequest}from'../shared';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile,spawn } from 'node:child_process';
@@ -155,12 +155,12 @@ export class EditorService {
       const file=await exportFilePath(parent,target);
       await atomicWrite(file,JSON.stringify(document,null,2));return{path:file,files:1};
     }
-    await this.verifySourceHash();let output:Buffer,resources:{source:string;target:string}[]=[];
-    if(scoped.format==='sinking-star-world'){const result=this.compiler!.build(scoped);output=this.pkg.rebuild(result.changes);resources=[...result.resources];const pc=await fs.readdir(path.join(this.gamePath,'data-pc'));for(const l of scoped.levels){const source=l.project.template,target=result.levelNames[l.id];for(const name of pc)if(name.startsWith(source+'_')&&name.endsWith('.texture'))resources.push({source:`data-pc/${name}`,target:`data-pc/${target}${name.slice(source.length)}`});}}
+    await this.verifySourceHash();let output:Buffer,resources:{source:string;target:string}[]=[],sceneData:Map<string,Buffer>|undefined;
+    if(scoped.format==='sinking-star-world'){const result=this.compiler!.build(scoped);output=this.pkg.rebuild(result.changes);resources=[...result.resources];sceneData=result.sceneData;const pc=await fs.readdir(path.join(this.gamePath,'data-pc'));for(const l of scoped.levels){if(l.project.base?.kind==='blank')continue;const source=l.project.template,target=result.levelNames[l.id];for(const name of pc)if(name.startsWith(source+'_')&&name.endsWith('.texture'))resources.push({source:`data-pc/${name}`,target:`data-pc/${target}${name.slice(source.length)}`});}}
     else{const worker=await this.previewWorker();if(!worker)throw Error('请先构建后台');const result=await worker.request<{buffer:Uint8Array;resources?:{source:string;target:string}[]}>('native-build',{project:scoped,build:this.build});output=Buffer.from(result.buffer);resources=await this.nativeAliases(scoped,result.resources??[]);}
     const name=(source.name||'export').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,50)+'-'+Date.now(),out=path.join(parent,name),stage=out+'.tmp';await fs.mkdir(stage);
     try{const entries:{path:string;sha256:string}[]=[];const put=async(relative:string,data:Buffer|string)=>{if(relative.includes('..')||path.isAbsolute(relative))throw Error('导出资源路径无效');await atomicWrite(path.join(stage,relative),data);entries.push({path:relative,sha256:sha256(data)});};
-      await put('data/levels.package',output);if(scoped.format==='sinking-star-world'){const paint=Buffer.alloc(16);paint.write('allp');paint.writeUInt32LE(6,4);const light=Buffer.alloc(8);light.writeUInt32LE(3);for(const name of['overworld','intro']){await put(`data-common/${name}.all_paint_data`,paint);await put(`data-common/${name}.all_lightmap_data`,light);}}for(const r of resources){const from=path.resolve(this.gamePath,r.source);if(!from.startsWith(this.gamePath+path.sep))throw Error('资源来源越界');try{await put(r.target,await fs.readFile(from));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
+      await put('data/levels.package',output);for(const [target,data] of sceneData??[])await put(target,data);for(const r of resources){const from=path.resolve(this.gamePath,r.source);if(!from.startsWith(this.gamePath+path.sep))throw Error('资源来源越界');try{await put(r.target,await fs.readFile(from));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
       await put(document.format==='sinking-star-project'?'design.sstar.json':document.format==='sinking-star-world'?'design.sstar-world.json':'design.sstar-native-world.json',JSON.stringify(document,null,2));
       await put('README.txt','沉星之序编辑器原生运行数据\r\n需要匹配版本的原游戏资源。此文件夹不包含游戏程序或存档。请通过编辑器导入 design 工程并独立试玩，不要覆盖 Steam 原安装。\r\n单关表示本次自定义内容范围；levels.package 仍包含原生基础内容。\r\n');
       await atomicWrite(path.join(stage,'manifest.json'),JSON.stringify({format:'sstar-runtime-export',version:1,sourceHash:this.sourceHash,sourceBuild:this.build,scope:request.scope,files:entries},null,2));await fs.rename(stage,out);return{path:out,files:entries.length+1,hash:sha256(output)};
@@ -391,9 +391,8 @@ export class EditorService {
   }
 
   private async checkDeploymentSource(){
-    await this.assertStopped();
-    await this.verifySourceHash();
-    if(await fileHash(path.join(this.gamePath,'sinking_star.exe'))!==this.exeHash)throw Error('Steam 游戏程序已更新，请重启编辑器连接新版后再试玩');
+    const [,,gameExeHash]=await Promise.all([this.assertStopped(),this.verifySourceHash(),fileHash(path.join(this.gamePath,'sinking_star.exe'))]);
+    if(gameExeHash!==this.exeHash)throw Error('Steam 游戏程序已更新，请重启编辑器连接新版后再试玩');
   }
 
   private async prepareDeployment(key:string|undefined,validate:(()=>Promise<void>)|undefined,timing?:PlaytestTiming){
@@ -530,10 +529,10 @@ export class EditorService {
   async worldStudioExample(){return this.exampleFile('studio-v07');}
   async worldRecreations(){return this.exampleFile('native-replicas');}
   async worldPrefabs(){await this.unchanged();if(!this.codec)throw new Error('机关库需要反射信息');return prefabs(this.pkg,this.codec);}
-  async worldValidate(w:WorldProject):Promise<WorldIssue[]>{if(w.native)return this.nativeValidate(nativeDocument(w));
-    await this.checkWorld(w);const worker=await this.previewWorker();if(worker)return worker.request<WorldIssue[]>('validate',w);const issues=worldIssues(w);
+  async worldValidate(w:WorldProject,checkExits=false):Promise<WorldIssue[]>{if(w.native)return this.nativeValidate(nativeDocument(w));
+    await this.checkWorld(w);const worker=await this.previewWorker();if(worker)return worker.request<WorldIssue[]>(checkExits?'validate-run-scope':'validate',w);const issues=worldIssues(w),allowed=checkExits?runExitDependencies(w):undefined;
     if(w.map.objects?.length||w.map.entries.length||w.map.camera)try{const f=this.compiler!.previewMap(w);for(const message of [...f.replayIssues??[],...validateReferences(this.codec!,f)])issues.push({severity:'error',entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:'大地图：'+message});}catch(e){issues.push({severity:'error',message:'大地图：'+String(e)});}
-    for(const l of w.levels){try{const f=compatiblePreview(l.project,p=>applyProject(this.pkg,p,this.codec));for(const message of f.replayIssues??[])issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});issues.push(...mechanismIssues(this.codec!,f).map(i=>({...i,levelId:l.id,message:l.title+'：'+i.message})));if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少主角`});if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少出口`});for(const error of validateReferences(this.codec!,f))issues.push({severity:'error',levelId:l.id,entityId:Number(error.match(/#(\d+)/)?.[1])||undefined,message:`${l.title}：${error}`});}catch(e){issues.push({severity:'error',levelId:l.id,message:`${l.title}：${String(e)}`});}}
+    for(const l of w.levels){try{const f=compatiblePreview(l.project,p=>applyProject(this.pkg,p,this.codec));if(allowed)issues.push(...outOfScopeExits(this.codec!,f,l,allowed));for(const message of f.replayIssues??[])issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});issues.push(...mechanismIssues(this.codec!,f).map(i=>({...i,levelId:l.id,message:l.title+'：'+i.message})));if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少主角`});if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少出口`});for(const error of validateReferences(this.codec!,f))issues.push({severity:'error',levelId:l.id,entityId:Number(error.match(/#(\d+)/)?.[1])||undefined,message:`${l.title}：${error}`});}catch(e){issues.push({severity:'error',levelId:l.id,message:`${l.title}：${String(e)}`});}}
     return issues;
   }
   async worldBuild(w:WorldProject){await this.checkWorld(w);await this.verifySourceHash();const b=this.compiler!.build(w),output=this.pkg.rebuild(b.changes),name=`world-${w.id}-${Date.now()}`,out=path.join(this.workspace,'exports',name+'.package');await atomicWrite(out,output);await atomicWrite(path.join(this.workspace,'exports',name+'.sstar-world.json'),JSON.stringify(w,null,2));return{path:out,hash:sha256(output)};}
@@ -546,21 +545,16 @@ export class EditorService {
     const build=async()=>{
       this.onPlaytestProgress?.('构建所选范围…');
       const built=this.compiler!.build(w,quickEntry),output=this.pkg.rebuild(built.changes);
-      const generated=new Map<string,Buffer>(),emptyPaint=Buffer.alloc(16),emptyLight=Buffer.alloc(8);
-      emptyPaint.write('allp');emptyPaint.writeUInt32LE(6,4);emptyLight.writeUInt32LE(3);
-      for(const name of ['overworld','intro']){
-        generated.set(`data-common/${name}.all_paint_data`,emptyPaint);
-        generated.set(`data-common/${name}.all_lightmap_data`,emptyLight);
-      }
       const resources=[...built.resources];
       const pc=await fs.readdir(path.join(this.gamePath,'data-pc'));
       for(const l of w.levels){
+        if(l.project.base?.kind==='blank')continue;
         const target=built.levelNames[l.id],source=l.project.template;
         for(const name of pc)if(name.startsWith(source+'_')&&name.endsWith('.texture')){
           resources.push({source:`data-pc/${name}`,target:`data-pc/${target}${name.slice(source.length)}`});
         }
       }
-      await this.writeDeployment(state,output,key,resources,generated,{id:w.id,revision:built.revision,quickEntry});
+      await this.writeDeployment(state,output,key,resources,built.sceneData,{id:w.id,revision:built.revision,quickEntry});
       if(remember)await atomicWrite(path.join(this.workspace,'projects',`${w.id}.last-deployed.sstar-world.json`),JSON.stringify(w,null,2));
     };
     await (timing?timing.measure('buildAndDeploy',build):build());
@@ -611,7 +605,7 @@ export class EditorService {
     return rotateSampledObject(this.codec,bundle,yaw,reverse,step);
   }
   async regionPreview(bundle:RegionBundle){validateBundle(bundle);if(bundle.sourceHash!==this.sourceHash||bundle.sourceBuild!==this.build)throw Error('组合与当前游戏版本不一致');const source=parseEntities(this.pkg.get('data-common/mirror_1.entities')),file={...source,records:[]};const p:EditorProject={format:'sinking-star-project',version:3,sourceHash:this.sourceHash,sourceBuild:this.build,template:'mirror_1',name:'region_preview',operations:[{kind:'stamp',id:900*0x100000+1,bundle:bundle.version===2?{...bundle,transfer:undefined,records:bundle.records.slice(0,200),terrain:bundle.terrain.slice(0,1024)}:bundle,position:[0,0,0],yaw:0}]};return levelView(this.pkg,'mirror_1',applyProject(this.pkg,p,this.codec,file),this.codec);}
-  async runValidate(w:WorldProject,r:RunRequest){const scoped=scopedWorld(w,r);await this.checkWorld(scoped);const issues=await this.worldValidate(scoped);if(r.mode!=='world')for(const l of scoped.levels){const f=applyProject(this.pkg,l.project,this.codec);for(const e of f.records.filter(e=>e.type==='Door'))for(const field of ['target_level','switch_to_level_set']){const name=String(this.codec!.get(e,field,''));if(name&&!['intro','overworld'].includes(name)&&!scoped.levels.some(t=>[t.id,t.project.name,t.project.template,'ed_'+scoped.id+'_'+t.id].includes(name)))issues.push({severity:'error',levelId:l.id,entityId:e.id,message:l.title+'：出口依赖范围外关卡 '+name+'，请加入测试组或修改出口'});}}return issues;}
+  async runValidate(w:WorldProject,r:RunRequest){return this.worldValidate(scopedWorld(w,r),r.mode!=='world');}
   async runPlan(w:WorldProject,r:RunRequest):Promise<PlaytestPlan>{
     await this.checkWorld(w);scopedWorld(w,r);
     const context:TestContext={projectId:w.id,sourceHash:w.sourceHash,scope:{mode:r.mode,levelIds:r.mode==='world'?[]:[...r.levelIds]},revision:testRevision(gameplayWorld(w))};
