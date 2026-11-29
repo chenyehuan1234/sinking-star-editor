@@ -12,11 +12,11 @@ import {promisify} from 'node:util';
 import{Updates}from'./updates';
 import {assertPlaytestCommand} from '../playtest-policy';
 import{QuickSlotStore}from'./quick-slot-store';
-import{discoverInstallations,inspectInstallation,directoriesOverlap}from'./game-installation';
+import{discoverInstallations,inspectInstallation}from'./game-installation';
 import{DesignStore}from'./design-store';import{validateBundle}from'../core/regions';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {ProjectWindows,type ProjectTab} from './project-windows';
-import { app, ipcMain, dialog, shell, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { EditorService, atomicWrite } from './service';
@@ -26,7 +26,9 @@ import {upgradeProject,upgradeWorld} from '../core/migrate';
 import {HomeLibrary,titleFromFilename} from './home-library';
 import {registerHome} from './home-bridge';
 import {digest,singleWorld} from '../core/share';
-import {defaultEditorLanguage,isEditorLanguage} from '../language';
+import {defaultEditorLanguage,isEditorLanguage,translate} from '../language';
+import {clearWorkspaceMoveMarker,defaultWorkspace,moveWorkspace,planWorkspaceMove,workspacePaths,type WorkspaceMove} from './workspace-migration';
+import {savedGamesDirectory} from './save-isolation';
 
 app.setName('沉星之序关卡编辑器');
 // Separate local QA profile keeps running user sessions and preferences untouched.
@@ -35,17 +37,65 @@ const lock=app.requestSingleInstanceLock();if(!lock)app.quit();
 let projectWindows:ProjectWindows;
 if(lock)app.whenReady().then(async()=>{
   Menu.setApplicationMenu(null);
-  const root=app.isPackaged?path.join(app.getPath('documents'),'SinkingStarEditor'):path.resolve(__dirname,'../..');
+  const installRoot=app.isPackaged?path.dirname(app.getPath('exe')):path.resolve(__dirname,'../..');
+  const legacyWorkspace=app.isPackaged?path.join(app.getPath('documents'),'SinkingStarEditor','workspace'):undefined;
   const config=path.join(app.getPath('userData'),'game-path.json');
-  let preferences:{gamePath?:string;workspace?:string}={};try{preferences=JSON.parse(await fs.readFile(config,'utf8'));}catch{}
+  type Preferences={gamePath?:string;workspace?:string;workspaceMove?:WorkspaceMove;workspaceOrigins?:string[]};
+  let preferences:Preferences={};try{preferences=JSON.parse(await fs.readFile(config,'utf8'));}catch{}
   const languageFile=path.join(app.getPath('userData'),'editor-language.json');
   const storedLanguage:unknown=await fs.readFile(languageFile,'utf8').then(s=>JSON.parse(s)).catch(()=>undefined);
-  let service=new EditorService(process.env.SINKING_STAR_WORKSPACE??preferences.workspace??path.join(root,'workspace'),path.join(__dirname,'asset-worker.cjs'));
-  let store=new DesignStore(service.workspace);const quickSlots=new QuickSlotStore(path.join(app.getPath('userData'),'quick-slots'));
+  const language=isEditorLanguage(storedLanguage)?storedLanguage:defaultEditorLanguage;
+  const workspaceOverride=process.env.SINKING_STAR_WORKSPACE;
   const persistPreferences=()=>atomicWrite(config,JSON.stringify(preferences));
+  const protectedRoots=async(game?:string)=>{
+    const saves=process.platform==='win32'?await savedGamesDirectory():path.join(app.getPath('home'),'Saved Games');
+    const roots=[app.getPath('exe'),app.getPath('userData'),saves,path.join(installRoot,'resources'),path.join(installRoot,'locales'),...(app.isPackaged?[]:[path.join(installRoot,'.git'),path.join(installRoot,'src')]),...(game?[game]:[])];
+    return Promise.all(roots.map(root=>fs.realpath(root).catch(()=>path.resolve(root))));
+  };
+  const safeSelection=(chosen:string)=>{
+    const common=['home','documents','desktop','downloads','appData'] as const;
+    if(common.some(name=>!path.relative(app.getPath(name),chosen)))throw Error('请选择专用的工作区文件夹。');
+  };
+  if(!workspaceOverride&&preferences.workspaceMove){
+    const move=preferences.workspaceMove;
+    const title=translate(language,'正在迁移工作区');
+    const progress=new BrowserWindow({width:460,height:180,center:true,resizable:false,closable:false,title,autoHideMenuBar:true,backgroundColor:'#182226',webPreferences:{sandbox:true}});
+    const escaped=title.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]!));
+    void progress.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(`<body style="background:#182226;color:#edf2f1;font:16px system-ui;padding:22px"><h3>${escaped}</h3><progress style="width:100%;accent-color:#9bceb8"></progress></body>`)).catch(()=>{});
+    progress.setProgressBar(2);
+    let reported=0;
+    try{
+      safeSelection(move.from);safeSelection(move.to);
+      await new EditorService(move.from).assertStopped();
+      await moveWorkspace(move,{protectedRoots:await protectedRoots(preferences.gamePath),commit:async()=>{
+        const next={...preferences,workspace:move.to,workspaceOrigins:[...new Set([...(preferences.workspaceOrigins??[]),move.from])]};
+        await atomicWrite(config,JSON.stringify(next));preferences=next;
+      },progress:(phase,bytes,total)=>{
+        if(!total||bytes!==total&&Date.now()-reported<200)return;
+        reported=Date.now();const ratio=bytes/total;
+        progress.setTitle(translate(language,phase==='copy'?'正在复制工作区 · {0}%':'正在校验工作区 · {0}%',Math.round(ratio*100)));
+        progress.setProgressBar(ratio);
+        void progress.webContents.executeJavaScript(`document.querySelector('progress').value=${ratio}`).catch(()=>{});
+      }});
+      const next={...preferences,workspaceMove:undefined};
+      await atomicWrite(config,JSON.stringify(next));preferences=next;
+      await clearWorkspaceMoveMarker(move).catch(()=>{});
+    }catch(error){
+      progress.destroy();
+      dialog.showErrorBox(translate(language,'工作区迁移未完成'),translate(language,error instanceof Error?error.message:String(error)));
+      // A rename may already have completed when writing the settings failed.
+      // Never open a fresh workspace over a half-completed migration.
+      if(preferences.workspace!==move.to&&!await fs.access(move.from).then(()=>true,()=>false)){app.quit();return;}
+    }finally{if(!progress.isDestroyed())progress.destroy();}
+  }
+  const directory=workspaceOverride??preferences.workspace??await defaultWorkspace(installRoot,legacyWorkspace);
+  const origins=workspaceOverride?[]:(preferences.workspaceOrigins??[]).filter(p=>typeof p==='string'&&path.isAbsolute(p));
+  const service=new EditorService(directory,path.join(__dirname,'asset-worker.cjs'),origins);
+  const locations=workspacePaths(service.workspace,origins);
+  const store=new DesignStore(service.workspace,locations.identity);const quickSlots=new QuickSlotStore(path.join(app.getPath('userData'),'quick-slots'));
   const projectPaths=new Map<string,string>(),lastProject=path.join(app.getPath('userData'),'last-project.json');
   const nativePaths=new Map<string,string>();
-  const library=new HomeLibrary(path.join(app.getPath('userData'),'home'),()=>service.workspace);
+  const library=new HomeLibrary(path.join(app.getPath('userData'),'home'),()=>service.workspace,locations);
   const caller=new AsyncLocalStorage<ProjectTab>();
   const tab=()=>caller.getStore()!;
   const parent=()=>tab().owner.window;
@@ -54,7 +104,7 @@ if(lock)app.whenReady().then(async()=>{
     ()=>path.join(service.workspace,'projects'),closed=>{
       for(const entries of [projectPaths,nativePaths])
         for(const key of entries.keys())if(key.startsWith(closed.id+':'))entries.delete(key);
-    },isEditorLanguage(storedLanguage)?storedLanguage:defaultEditorLanguage,value=>atomicWrite(languageFile,JSON.stringify(value)));
+    },language,value=>atomicWrite(languageFile,JSON.stringify(value)));
   const rememberProject=async(w:WorldProject,file:string)=>{
     projectPaths.set(pathKey(w.id),file);
     projectWindows.recordFile(tab(),file);
@@ -75,7 +125,7 @@ if(lock)app.whenReady().then(async()=>{
     const original=await library.readFile(file);
     if(original.format==='sinking-star-project'){
       const p=await service.adaptProject(original);
-      const id=/^level_([a-f0-9]{12})$/.exec(p.name)?.[1]??digest(file).slice(0,12);
+      const id=/^level_([a-f0-9]{12})$/.exec(p.name)?.[1]??digest(locations.identity(file)).slice(0,12);
       const w=standaloneWorld(p,id);
       await rememberProject(w,file);
       return w;
@@ -132,12 +182,17 @@ if(lock)app.whenReady().then(async()=>{
   };
   const handle=(method:string,fn:(...args:any[])=>Promise<unknown>,exclusive=false)=>ipcMain.handle(`editor:${method}`,async(event,...args)=>{
     const source=projectWindows.editor(event.sender);
+    if(method==='discoverGames'||method==='chooseWorkspace'){
+      if(event.senderFrame!==event.sender.mainFrame)throw Error('无效的编辑器来源');
+      const window=(source?.owner??projectWindows.homeOwner(event)).window;
+      return exclusive?service.exclusive(()=>fn(window)):fn(window);
+    }
     if(!source&&['meshAsset','textureAsset','materialAsset','previewMesh'].includes(method)){projectWindows.homeOwner(event);return fn(...args);}
     if(!source||event.senderFrame!==event.sender.mainFrame)throw new Error('无效的编辑器来源');
     assertPlaytestCommand(method);
     return caller.run(source,()=>exclusive?service.exclusive(()=>fn(...args)):fn(...args));
   });
-  const storage=()=>new StorageManager(service.workspace,app.isPackaged?(path.basename(path.dirname(app.getPath('exe')))==='win-unpacked'?path.dirname(path.dirname(path.dirname(app.getPath('exe')))):undefined):root,async()=>{if(process.platform!=='win32')return[process.execPath];const r=await promisify(execFile)('powershell.exe',['-NoProfile','-Command',"[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); @(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq '沉星之序关卡编辑器.exe' -or $_.Name -eq 'electron.exe' -or $_.Name -eq 'sinking_star.exe' -or $_.Name -eq 'SinkingStarPlaytest.exe') } | ForEach-Object { $_.ExecutablePath; if ($_.CommandLine -match '--app-path=\"([^\"]+)\"') { $Matches[1] } }) | ConvertTo-Json -Compress"],{windowsHide:true});const parsed=JSON.parse(r.stdout.trim()||'[]');return [...(Array.isArray(parsed)?parsed:[parsed]),process.execPath].filter((p):p is string=>typeof p==='string');},()=>[...projectPaths.values(),...nativePaths.values()]);
+  const storage=()=>new StorageManager(service.workspace,app.isPackaged?(path.basename(installRoot)==='win-unpacked'?path.dirname(path.dirname(installRoot)):undefined):installRoot,async()=>{if(process.platform!=='win32')return[process.execPath];const r=await promisify(execFile)('powershell.exe',['-NoProfile','-Command',"[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); @(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq '沉星之序关卡编辑器.exe' -or $_.Name -eq 'electron.exe' -or $_.Name -eq 'sinking_star.exe' -or $_.Name -eq 'SinkingStarPlaytest.exe') } | ForEach-Object { $_.ExecutablePath; if ($_.CommandLine -match '--app-path=\"([^\"]+)\"') { $Matches[1] } }) | ConvertTo-Json -Compress"],{windowsHide:true});const parsed=JSON.parse(r.stdout.trim()||'[]');return [...(Array.isArray(parsed)?parsed:[parsed]),process.execPath].filter((p):p is string=>typeof p==='string');},()=>[...projectPaths.values(),...nativePaths.values()]);
   let storageManager=storage();const profiles=()=>new TestProfiles(service.workspace);
   handle('exportDesign',async(r:ExportRequest)=>{if(!r||!['project','runtime','study'].includes(r.format))throw Error('导出类型无效');
     if(r.format==='study'){
@@ -205,10 +260,10 @@ if(lock)app.whenReady().then(async()=>{
   const updates=new Updates();handle('updateCheck',()=>updates.check());handle('updateDownload',()=>updates.fetch());handle('updateInstall',async()=>{if(projectWindows.hasDirtyProjects)throw Error('请先保存所有打开的工程');return updates.install(parent());});
   let connection:Promise<Catalog>|undefined,connectionKey='';
   const connectGame=async(selected?:string):Promise<Catalog>=>{const location=selected??preferences.gamePath;if(!location)throw Error('请先选择原游戏目录');const key=path.resolve(location).toLowerCase();if(connection&&connectionKey===key)return connection;if(connection&&projectWindows.size>1)throw Error('请先关闭其他工程标签，再切换游戏目录');
-   const pending=service.exclusive(async()=>{const inspected=await inspectInstallation(location);if(!inspected.directoryValid)throw Error(inspected.reason);service.onPlaytestProgress=(text,progress)=>{const target=caller.getStore();if(target&&!target.view.webContents.isDestroyed())target.view.webContents.send('editor:playtest-progress',text,progress);else projectWindows.broadcast('editor:playtest-progress',text,progress);};const catalog=await service.connect(inspected.path);service.onRegionProgress=(job,phase)=>projectWindows.broadcast('editor:region-progress',job,phase);if(!service.codec)throw Error('无法读取原游戏类型信息，请选择完整的 Steam 版安装目录');preferences.gamePath=inspected.path;await persistPreferences();return catalog;});connection=pending;connectionKey=key;
+   const pending=service.exclusive(async()=>{const inspected=await inspectInstallation(location);if(!inspected.directoryValid)throw Error(inspected.reason);service.onPlaytestProgress=(text,progress)=>{const target=caller.getStore();if(target&&!target.view.webContents.isDestroyed())target.view.webContents.send('editor:playtest-progress',text,progress);else projectWindows.broadcast('editor:playtest-progress',text,progress);};const catalog=await service.connect(inspected.path);service.onRegionProgress=(job,phase)=>projectWindows.broadcast('editor:region-progress',job,phase);if(!service.codec)throw Error('无法读取原游戏类型信息，请选择完整的 Steam 版安装目录');preferences.gamePath=inspected.path;if(!workspaceOverride)preferences.workspace??=service.workspace;await persistPreferences();return catalog;});connection=pending;connectionKey=key;
    try{return await pending;}catch(e){if(connection===pending){connection=undefined;connectionKey='';}throw e;}
   };
-  handle('discoverGames',()=>discoverInstallations(preferences.gamePath,service.workspace,Boolean(process.env.SINKING_STAR_WORKSPACE)).then(v=>({...v,pendingWorkspace:preferences.workspace&&preferences.workspace!==service.workspace?preferences.workspace:undefined})));
+  handle('discoverGames',()=>discoverInstallations(preferences.gamePath,service.workspace,Boolean(workspaceOverride)).then(v=>({...v,pendingWorkspace:preferences.workspaceMove?.to})));
   handle('connect',connectGame);
   let backgroundConnection:Promise<boolean>|undefined;
   const backgroundGame=()=>{
@@ -221,7 +276,24 @@ if(lock)app.whenReady().then(async()=>{
   };
   registerHome(projectWindows,library,()=>service,backgroundGame,lastProject);
   handle('chooseGame',async()=>{if(projectWindows.size>1)throw Error('请先关闭其他工程标签，再切换游戏目录');const r=await dialog.showOpenDialog(parent(),{title:projectWindows.text('选择包含 sinking_star.exe 的原游戏文件夹'),properties:['openDirectory']});if(r.canceled)return null;const catalog=await connectGame(r.filePaths[0]);projectWindows.recordFile(tab());return catalog;});
-  handle('chooseWorkspace',async()=>{if(process.env.SINKING_STAR_WORKSPACE)throw Error('启动参数已指定工作区，请修改启动参数后重启');const r=await dialog.showOpenDialog(parent(),{title:projectWindows.text('选择编辑器工作区（不会搬迁原有工程）'),defaultPath:service.workspace,properties:['openDirectory','createDirectory']});if(r.canceled)return null;const chosen=await fs.realpath(r.filePaths[0]);if(directoriesOverlap(chosen,await fs.realpath(service.campaigns.saves).catch(()=>service.campaigns.saves)))throw Error('工作区不能包含正式存档目录，也不能位于正式存档目录内');if(service.gamePath){if(directoriesOverlap(service.gamePath,chosen))throw Error('工作区不能放在游戏目录内，也不能包含游戏目录');}await fs.access(chosen,fs.constants.W_OK);preferences.workspace=chosen;await persistPreferences();const pendingRestart=Boolean(service.gamePath);if(!pendingRestart){service=new EditorService(chosen,path.join(__dirname,'asset-worker.cjs'));store=new DesignStore(chosen);}return{path:chosen,pendingRestart};},true);
+  handle('chooseWorkspace',async(window:BrowserWindow)=>{
+    if(workspaceOverride)throw Error('启动参数已指定工作区，请修改启动参数后重启');
+    const r=await dialog.showOpenDialog(window,{title:projectWindows.text('选择新的编辑器工作区'),defaultPath:preferences.workspaceMove?.to??service.workspace,properties:['openDirectory','createDirectory']});
+    if(r.canceled)return null;
+    const chosen=await fs.realpath(r.filePaths[0]);
+    const pending=preferences.workspaceMove;
+    if(pending?.from===service.workspace&&pending.to===chosen)return{path:chosen,pendingRestart:true};
+    if(pending?.to===service.workspace)throw Error('请先重启编辑器，完成上次工作区清理。');
+    safeSelection(chosen);safeSelection(service.workspace);
+    await fs.access(chosen,fs.constants.W_OK);
+    const roots=await protectedRoots(service.gamePath||preferences.gamePath);
+    const discovery=await discoverInstallations(preferences.gamePath,service.workspace,false);
+    for(const game of discovery.installations)if(game.directoryValid)roots.push(game.path);
+    const move=await planWorkspaceMove(service.workspace,chosen,roots);
+    const next={...preferences,workspace:service.workspace,workspaceMove:move??undefined};
+    await atomicWrite(config,JSON.stringify(next));preferences=next;
+    return{path:chosen,pendingRestart:!!move};
+  },true);
   handle('quickSlotsRead',async()=>{if(!service.codec)throw Error('请先连接原游戏');return quickSlots.read(service.sourceHash,service.build,service.codec);});
   handle('quickSlotsWrite',async value=>{if(!service.codec)throw Error('请先连接原游戏');return quickSlots.write(value,service.sourceHash,service.build,service.codec);});
   handle('preparationEstimate',()=>service.preparationEstimate());
@@ -315,7 +387,7 @@ if(lock)app.whenReady().then(async()=>{
     if(current.start==='studio')return service.worldStudioExample();
     if(current.start==='showcase')return service.worldExample();
     if(current.start==='recreations')return service.worldRecreations();
-    let file=process.env.SINKING_STAR_OPEN_PROJECT;try{if(!file)file=JSON.parse(await fs.readFile(lastProject,'utf8')).file;}catch{}if(!file)return null;try{return await readWorldFile(file);}catch(e){throw Error('上次工程未能打开：'+String(e)+'。原文件保持不变。');}});
+    let file=process.env.SINKING_STAR_OPEN_PROJECT;try{if(!file)file=JSON.parse(await fs.readFile(lastProject,'utf8')).file;}catch{}if(!file)return null;try{return await readWorldFile(locations.resolve(file));}catch(e){throw Error('上次工程未能打开：'+String(e)+'。原文件保持不变。');}});
   handle('inspectCompatibility',async()=>{const r=await dialog.showOpenDialog(parent(),{title:projectWindows.text('只读查看工程兼容报告'),filters:[{name:projectWindows.text('编辑工程'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const file=r.filePaths[0];if((await fs.stat(file)).size>20_000_000)throw Error('工程超过 20MB');const w=JSON.parse(await fs.readFile(file,'utf8'));const issues:string[]=[];try{if(w.format==='sinking-star-native-world')await service.adaptNativeWorld(w);else if(w.format==='sinking-star-world')await service.adaptWorld(w);else await service.adaptProject(w);}catch(e){issues.push(String(e));}return{name:String(w.name??'未知工程'),build:String(w.sourceBuild??'未知'),hash:String(w.sourceHash??''),levels:(w.format==='sinking-star-world'&&Array.isArray(w.levels)?w.levels:w.format==='sinking-star-native-world'&&Array.isArray(w.scenes)?w.scenes:[{title:w.name,project:w}]).map((l:any)=>({name:String(l.title??''),template:String(l.project?.template??''),operations:Array.isArray(l.project?.operations)?l.project.operations.length:0})),issues};});
   handle('worldLoad',async()=>{const r=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'projects'),filters:[{name:projectWindows.text('大地图工程'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;return readWorldFile(r.filePaths[0]);},true);
   handle('worldImport',async()=>{const r=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'levels'),filters:[{name:projectWindows.text('旧版单关工程'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>20_000_000)throw new Error('单关工程超过20MB');const p=await service.adaptProject(JSON.parse(await fs.readFile(r.filePaths[0],'utf8')));await service.checkProject(p);await service.preview(p);return upgradeProject(p);},true);
@@ -333,4 +405,4 @@ if(lock)app.whenReady().then(async()=>{
   );
 });
 app.on('second-instance',()=>projectWindows?.focusRecent());
-app.on('window-all-closed',()=>app.quit());
+app.on('window-all-closed',()=>{if(projectWindows)app.quit();});

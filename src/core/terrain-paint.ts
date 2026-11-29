@@ -1,10 +1,9 @@
-import {faceKey,faceNormals,paletteColor,terrainTint,type TerrainFaceColors,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
+import {faceKey,faceNormals,paletteColor,plainTerrainMaterial,terrainTint,type TerrainFaceColors,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import type {Vec3} from '../shared';
 import {position,type EntityFile,type EntityRecord} from './entities';
 import type {PropertyCodec} from './properties';
 import {Quaternion,Vector3} from 'three';
 
-const paintSurfaceMaterial='Floor_Tile_A';
 const paintIdNamespace=899;
 export const paintSurfaceTemplate='a_wiz_out_of_water';
 export const generatedTerrainName=(name:string)=>name.startsWith('editor_voxel_')||name==='editor_blank_ground';
@@ -38,6 +37,38 @@ function forEachSolid(codec:PropertyCodec,record:EntityRecord,visit:(cell:Vec3)=
       if(bit>=volume)break;
       if(bits&(1n<<BigInt(b)))visit([corner[0]+bit%sx,corner[1]+Math.floor(bit/sx)%sy,corner[2]+Math.floor(bit/(sx*sy))]);
     }
+  });
+}
+
+const neighborKey=(cell:Vec3,normal:Vec3)=>cell.map((n,i)=>n+normal[i]).join(',');
+
+// Leave the native voxel seams visible around the solid-color overlay.
+export const terrainFaceInset={'scale.x':.965,'scale.y':.965};
+
+export function runtimeTerrainFaces(codec:PropertyCodec,records:EntityRecord[]):EntityRecord[] {
+  const faces=new Map<EntityRecord,string>();
+  for(const record of records){
+    if(record.type!=='Inanimate'||!record.diff.includes('editor_voxel_'))continue;
+    const face=generatedFace(codec,record);
+    if(!face||codec.get(record,'mesh','')!=='Shape_Plane_Square_1')continue;
+    faces.set(record,neighborKey(face.cell,faceNormals[face.face]));
+  }
+  if(!faces.size)return records;
+
+  const neighbors=new Set(faces.values()),covered=new Set<string>();
+  for(const record of records){
+    if(record.type!=='Wall_Set')continue;
+    forEachSolid(codec,record,cell=>{
+      const key=cell.join(',');
+      if(neighbors.delete(key))covered.add(key);
+    });
+    if(!neighbors.size)break;
+  }
+  return records.flatMap(record=>{
+    const neighbor=faces.get(record);
+    if(neighbor===undefined)return [record];
+    if(covered.has(neighbor))return [];
+    return [codec.patch(record,terrainFaceInset)];
   });
 }
 
@@ -97,13 +128,13 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
     faceNormals.forEach((normal,face)=>{
       const id=faceKey(cell,face);
       const color=changes.get(id)?.color??paletteColor(palette,face);
-      if(!color||occupied.has(cell.map((n,i)=>n+normal[i]).join(',')))return;
+      if(!color||occupied.has(neighborKey(cell,normal)))return;
       const [red,green,blue]=terrainTint(color);
       // Place the static visual surface above the voxel's own surface. The
       // visual transform also needs to be saved for Inanimate records.
       const [x,y,z]=cell.map((n,i)=>n+normal[i]*.51+(i===2?.5:0));
       const tint={
-        entity_flags:524800,materials:[paintSurfaceMaterial],
+        entity_flags:524800,materials:[plainTerrainMaterial],
         'position.x':x,'position.y':y,'position.z':z,
         'visual_position.x':x,'visual_position.y':y,'visual_position.z':z,
         'tint_color_a.x':red,'tint_color_a.y':green,'tint_color_a.z':blue,

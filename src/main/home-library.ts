@@ -25,11 +25,14 @@ export class HomeLibrary {
   private index = new Map<string,{signature:string; row:HomeProject; document:ShareDesign}>();
   private summaries = new Map<string,{signature:string;row:HomeProject;directory:HomeDirectory}>();
   private writes = Promise.resolve();
-  constructor(private readonly folder:string,private readonly workspace:()=>string){}
+  constructor(private readonly folder:string,private readonly workspace:()=>string,
+    private readonly locations={resolve:(file:string)=>file,identity:(file:string)=>file}){}
+  movedPath(file:string){return this.locations.resolve(file);}
   settings():Promise<Metadata>{
     return this.metadata??=fs.readFile(path.join(this.folder,'library.json'),'utf8').then(text=>{
       const value=JSON.parse(text) as Metadata;
-      return {roots:(value.roots??[]).filter(n=>typeof n==='string'),recent:(value.recent??[]).filter(n=>typeof n==='string')};
+      const locations=(files:string[])=>[...new Set(files.filter(n=>typeof n==='string').map(file=>this.movedPath(file)))];
+      return {roots:locations(value.roots??[]),recent:locations(value.recent??[])};
     }).catch(():Metadata=>({roots:[],recent:[]}));
   }
   private save(value:Metadata){
@@ -46,7 +49,7 @@ export class HomeLibrary {
     const key=this.register(resolved);
     return key;
   }
-  private register(file:string){const key=digest(process.platform==='win32'?file.toLowerCase():file);this.files.set(key,file);return key;}
+  private register(file:string){const identity=this.locations.identity(file),key=digest(process.platform==='win32'?identity.toLowerCase():identity);this.files.set(key,file);return key;}
   file(key:string){const file=this.files.get(key);if(!file)throw Error('工程不在当前资料库');return file;}
   async rename(key:string,title:string){
     const name=homeTitle(title),file=this.file(key);
@@ -88,7 +91,7 @@ export class HomeLibrary {
   }
   async list(last?:string){
     const settings=await this.settings(),rows=new Map<string,HomeProject>();
-    const recent=[...settings.recent,...(last?[last]:[])],discovered=new Set(recent);
+    const recent=[...settings.recent,...(last?[this.movedPath(last)]:[])],discovered=new Set(recent);
     for(const root of [path.join(this.workspace(),'projects'),path.join(this.workspace(),'levels'),...settings.roots]){
       for(const entry of await fs.readdir(root,{withFileTypes:true}).catch(()=>[]))if(entry.isFile()&&supported.test(entry.name))discovered.add(path.join(root,entry.name));
     }

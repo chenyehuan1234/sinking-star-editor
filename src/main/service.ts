@@ -28,7 +28,7 @@ import {missingPreviewProject,type PreviewRequest,type PreviewDelta} from '../pr
 import {diffPreview} from '../preview-delta';
 import{directoriesOverlap}from'./game-installation';
 import{estimatePreparation}from'./disk-space';import{materializeExample}from'../core/examples';
-import {cameraExposureSource,cameraView} from '../core/camera';
+import {cameraExposureSource,cameraView,configureCameraLayers} from '../core/camera';
 import{sourceCamera,newCameraClone,cameraEditConfig}from'../core/camera-objects';
 import {auxiliaryCameraOverride} from '../screen-camera';import type{CameraObjectRequest,Vec3}from'../shared';
 import{mechanismIssues}from'../core/mechanism-check';
@@ -172,13 +172,13 @@ export class EditorService {
   private previews?:PreviewWorker;
   private async previewWorker(){const filename=path.join(path.dirname(this.workerFile),'preview-worker.cjs');try{await fs.access(filename);}catch{return undefined;}return this.previews??=new PreviewWorker(this.gamePath,filename);}
   assets?:NativeAssets;private objects?:Promise<ObjectCatalog>;private assetFiles:string[]=[];
-  constructor(readonly workspace:string,readonly workerFile=path.resolve('dist/main/asset-worker.cjs')){this.workspace=path.resolve(workspace);this.testRoot=path.join(this.workspace,'playtest-game');this.campaigns=new CampaignManager(this.workspace);}
+  constructor(readonly workspace:string,readonly workerFile=path.resolve('dist/main/asset-worker.cjs'),private readonly workspaceOrigins:readonly string[]=[]){this.workspace=path.resolve(workspace);this.testRoot=path.join(this.workspace,'playtest-game');this.campaigns=new CampaignManager(this.workspace);}
   async exclusive<T>(fn:()=>Promise<T>):Promise<T>{if(this.busy)throw new Error('另一项文件操作正在进行，请稍候');this.busy=true;try{return await fn();}finally{this.busy=false;}}
   async connect(gamePath:string):Promise<Catalog>{
     const root=await fs.realpath(gamePath);
     if((await new TestProfiles(this.workspace,true).list()).length){
       const idle=await this.assertStopped().then(()=>true,()=>false);
-      if(idle)await cleanupTemporarySaves(this.workspace).catch(()=>{});
+      if(idle)await cleanupTemporarySaves(this.workspace,undefined,this.workspaceOrigins).catch(()=>{});
     }
     await fs.access(path.join(root,'sinking_star.exe'));
     const source=path.join(root,'data/levels.package'),buffer=await fs.readFile(source),pkg=new GamePackage(buffer),st=await fs.stat(source);
@@ -266,6 +266,12 @@ export class EditorService {
   }
   async viewGiverLink(input:EditorProject|WorldProject,r:import('../shared').ViewGiverLinkRequest){const {project,preview}=await this.cameraScene(input);if(!this.codec)throw Error('卷轴关联需要原生类型信息');const worker=input.format==='sinking-star-project'?await this.previewWorker():undefined;return worker?worker.request<import('../shared').ViewGiverLinkResult>('view-giver-link',{project,request:r}):linkViewGiver(this.pkg,this.codec,project,r,preview);}
   async cameraObject(input:EditorProject|WorldProject,request:CameraObjectRequest){const {project:p,preview}=await this.cameraScene(input);const c=this.codec;if(!c)throw Error('相机编辑需要原生类型信息');const file=preview(p),reserved=reservedEntityIds(p.operations,file.records.map(r=>r.id),p.camera);let edit;
+   if(request.action==='configure-layers'){
+    if(input.format!=='sinking-star-project'||p.template==='overworld')throw Error('楼层切镜头适用于小关卡');
+    const camera=configureCameraLayers(c,this.pkg,file,p.camera,request.settings,reserved);
+    preview({...p,camera});
+    return camera;
+   }
    const exposureSource=(height?:number)=>cameraExposureSource(cameraView(c,file),p.camera,height);
    if(request.action==='match-exposure'){
      const target=file.records.find(record=>record.id===request.id);
@@ -277,6 +283,15 @@ export class EditorService {
    else if(request.action==='clone')edit=newCameraClone(c,file,file,request.id,request.offset,undefined,reserved);
    else if(request.action==='create'){if(!['play','overview','height-lock','limiter','overview-region'].includes(request.kind))throw Error('原生区域类别无效');const selected=request.role==='aux'?(request.sourceId?file.records.find(r=>r.id===request.sourceId&&r.type==='Camera_Control'&&!c.get(r,'is_for_map_overview',false)):file.records.find(r=>r.type==='Camera_Control'&&!c.get(r,'is_for_map_overview',false)&&Number(c.get(r,'minus_one_if_not_primary',0))!==-1)):undefined;if(request.sourceId&&!selected)throw Error('额外视角的来源镜头不存在或不是玩法镜头');if(selected)edit=newCameraClone(c,file,file,selected.id,[0,0,0],undefined,reserved);else{const source=sourceCamera(c,this.pkg,request.kind),origin=['x','y','z'].map(a=>Number(c.get(source.root,'position.'+a))),offset=request.position.map((n,i)=>n-origin[i])as Vec3;edit=newCameraClone(c,file,source.file,source.root.id,offset,source.template,reserved);}}
    else throw Error('未知相机操作');let config=cameraEditConfig(p.camera,edit);
+   if(request.action==='create'&&request.overviewBounds){
+    const {cameraId,extents}=request.overviewBounds;
+    const target=file.records.find(record=>record.id===cameraId&&record.type==='Camera_Control'&&c.get(record,'is_for_map_overview',false));
+    if(request.kind!=='overview-region'||edit.kind!=='clone'||!target||!Array.isArray(extents)||extents.length!==3)throw Error('无效的总览覆盖范围');
+    const [x,y,z]=extents;
+    config=cameraEditConfig(config,{kind:'patch',id:edit.ids[edit.sourceId],values:{
+     overhead_map_id:cameraId,use_for_overhead:true,'props.box_extents.x':x,'props.box_extents.y':y,'props.box_extents.z':z,
+    }});
+   }
    if(request.action==='create'&&request.kind==='overview'&&edit.kind==='clone'){
      const sourceId=exposureSource(request.position[2]);
      if(sourceId)config=cameraEditConfig(config,{kind:'match-exposure',id:edit.ids[edit.sourceId],sourceId});
@@ -621,13 +636,13 @@ export class EditorService {
     this.onPlaytestProgress?.('准备独立试玩存档…');
     await this.assertStopped();
     await this.recordingCompletion;
-    await cleanupTemporarySaves(this.workspace);
+    await cleanupTemporarySaves(this.workspace,undefined,this.workspaceOrigins);
     const source=await fs.readFile(path.join(this.testRoot,SOURCE_EXE));
     if(sha256(source)!==this.exeHash)throw Error('试玩程序已变化，请重新准备试玩副本');
     const file=path.join(this.testRoot,RUNTIME_EXE);
     await managedPath(this.workspace,file);
     const prepareSave=async()=>{
-      const save=await preparePlaytestSaves(this.workspace,this.sourceHash,initialLevel,{mode,temporary,verify:async bound=>{
+      const save=await preparePlaytestSaves(this.workspace,this.sourceHash,initialLevel,{mode,temporary,workspaceOrigins:this.workspaceOrigins,verify:async bound=>{
         const program=patchSaveDirectory(source,bound.id,!playback,Boolean(record));
         const buffer=playback?patchNativePlayback(source,program.buffer):program.buffer;
         const hash=playback?sha256(buffer):program.hash;
@@ -649,7 +664,7 @@ export class EditorService {
     const cleanup=async()=>{
       if(!temporary)return;
       await this.assertStopped();
-      await cleanupTemporarySaves(this.workspace);
+      await cleanupTemporarySaves(this.workspace,undefined,this.workspaceOrigins);
     };
     const save=await (timing?timing.measure('savePreparation',prepareSave):prepareSave()).catch(async error=>{await cleanup().catch(()=>{});throw error;});
     await this.assertStopped();
@@ -688,7 +703,7 @@ export class EditorService {
       if(this.recordingCompletion===afterExit)this.recordingCompletion=undefined;
       return this.exclusive(async()=>{
         await this.assertStopped();
-        if(temporary)await cleanupTemporarySaves(this.workspace);
+        if(temporary)await cleanupTemporarySaves(this.workspace,undefined,this.workspaceOrigins);
         else await save.profiles.captureIndependentSettings();
       });
     }).catch(()=>{});

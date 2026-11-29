@@ -1,4 +1,6 @@
-import type {EntityView,Vec3,LevelView,NativeCameraView,EditOp} from './shared';
+import type {CameraConfig,EntityView,Vec3,LevelView,NativeCameraView,EditOp} from './shared';
+import {cameraFloorAnchor,cameraFloorAt} from './camera-layers';
+import {cameraViewGivers} from './camera-switching';
 export type EditorTool='tint'|'water'|'select'|'translate'|'rotate'|'scale'|'marquee'|'deleteRect'|'stampRect'|'floor'|'wall'|'erase'|'spawn'|'entry'|'copyRegion'|'extrude';
 export const cameraDragThreshold=(x:number,y:number,atX:number,atY:number)=>Math.hypot(atX-x,atY-y)>5;
 export const isScenery=(e:EntityView)=>['Inanimate','Decal','Animating','Procedurally_Animating','Outline_Override'].includes(e.type);
@@ -34,11 +36,41 @@ export function quarterTurn(entities:RotationObject[],direction:1|-1=1,snap=true
 }
 
 // Native overview controls are region anchors, not ordinary oriented cameras.
+export function overviewCameraForPreview(level:LevelView,camera:NativeCameraView,config?:CameraConfig):NativeCameraView {
+ const view=level.camera;
+ if(!view?.layered)return camera;
+ const explicit=config?.controls?.find(control=>control.id===camera.id)?.overviewFloor;
+ if(explicit){
+  const z=cameraFloorAnchor(view,explicit);
+  if(z!==undefined)return {...camera,position:[camera.position[0],camera.position[1],z]};
+ }
+ const scrolls=cameraViewGivers(level).filter(giver=>giver.position&&giver.ids.includes(camera.id));
+ const naturalFloor=cameraFloorAt(view,camera.position[2]);
+ if(!scrolls.length||scrolls.some(giver=>cameraFloorAt(view,giver.position![2])===naturalFloor))return camera;
+ return {...camera,position:[camera.position[0],camera.position[1],scrolls[0].position![2]]};
+}
+
+export function overviewCoverage(level:LevelView,camera:NativeCameraView){
+ const view=level.camera;
+ return view?.regions.filter(r=>([2,4].includes(r.kind)||r.kind===1&&r.cameraId===camera.id)&&(!r.cameraId||r.cameraId===camera.id)&&(!view.layered||cameraFloorAt(view,r.position[2])===cameraFloorAt(view,camera.position[2]))).sort((a,b)=>Number(b.cameraId===camera.id)-Number(a.cameraId===camera.id)||Math.abs(a.position[2]-camera.position[2])-Math.abs(b.position[2]-camera.position[2]))[0];
+}
 export function overviewRegion(level:LevelView,camera:NativeCameraView){
- const regions=level.camera?.regions??[],region=regions.filter(r=>([2,4].includes(r.kind)||r.kind===1&&r.cameraId===camera.id)&&(!r.cameraId||r.cameraId===camera.id)).sort((a,b)=>Number(b.cameraId===camera.id)-Number(a.cameraId===camera.id)||Math.abs(a.position[2]-camera.position[2])-Math.abs(b.position[2]-camera.position[2]))[0];
+ const region=overviewCoverage(level,camera);
  if(region)return{center:[...region.position]as Vec3,extents:region.extents.map(n=>Math.max(.5,Math.abs(n)))as Vec3};
- const heights=[...new Set((level.terrain??[]).map(p=>p.z))].sort((a,b)=>Math.abs(a-camera.position[2])-Math.abs(b-camera.position[2])),z=heights[0]??camera.position[2],cells=(level.terrain??[]).filter(p=>Math.abs(p.z-z)<.51);
- if(!cells.length)return{center:[camera.position[0],camera.position[1],z]as Vec3,extents:[8,8,2]as Vec3};
- const minX=Math.min(...cells.map(p=>p.x))-.5,maxX=Math.max(...cells.map(p=>p.x))+.5,minY=Math.min(...cells.map(p=>p.y))-.5,maxY=Math.max(...cells.map(p=>p.y))+.5;
+ const view=level.camera,floor=view?.layered?cameraFloorAt(view,camera.position[2]):undefined;
+ const terrain=level.terrain??[],cameraZ=camera.position[2];
+ let z=cameraZ,nearest=Infinity;
+ for(const p of terrain){
+  const distance=Math.abs(p.z-cameraZ);
+  if(distance>=nearest||floor&&cameraFloorAt(view!,p.z)!==floor)continue;
+  z=p.z;nearest=distance;
+ }
+ let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+ for(const p of terrain){
+  if(Math.abs(p.z-z)>=.51)continue;
+  minX=Math.min(minX,p.x-.5);maxX=Math.max(maxX,p.x+.5);
+  minY=Math.min(minY,p.y-.5);maxY=Math.max(maxY,p.y+.5);
+ }
+ if(minX===Infinity)return{center:[camera.position[0],camera.position[1],z]as Vec3,extents:[8,8,2]as Vec3};
  return{center:[(minX+maxX)/2,(minY+maxY)/2,z]as Vec3,extents:[(maxX-minX)/2,(maxY-minY)/2,2]as Vec3};
 }

@@ -11,6 +11,8 @@ import {cellKey,mapOrigin,mapSpawn,spatialEntryId,worldContains,worldVoxels,worl
 import {waterLayout} from './water';
 import {appendVoxelTerrain} from './terrain';
 import {writeRuntimeEntities} from './runtime-views';
+import {plainTerrainMaterial} from '../terrain-paint';
+import {terrainFaceInset} from './terrain-paint';
 export type{WorldProject,WorldIssue}from'../shared';
 export interface WorldBuild {changes:Map<string,Buffer>;resources:{source:string;target:string}[];issues:WorldIssue[];levelNames:Record<string,string>;revision:number}
 import {mergeManifests} from './manifests';
@@ -124,10 +126,9 @@ export class WorldCompiler {
       const wall=c.patch(this.move(this.stripGroup(wallProto),[0,0,z]),{'wall_data.corner.x':0,'wall_data.corner.y':0,'wall_data.corner.z':0,'wall_data.dimensions.x':m.width,'wall_data.dimensions.y':m.height,'wall_data.dimensions.z':1,'wall_data.bits.slots':slots.map(String),'wall_data.bits.count':m.width*m.height});
       records.push({...wall,id:id()});
     }
-    const mat='GameFloor_Cobblestone_B_Blend_A-child~3d_intro_heroes';
     for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++)if(m.tiles[y*m.width+x]){
       const z=m.tiles[y*m.width+x]===2?1:0;
-      const tile=c.patch(this.move(this.bare('Inanimate',id()),[x,y,z]),{mesh:'Shape_Plane_Square_1',materials:[mat],'tint_color_a.x':z?.28:.62,'tint_color_a.y':z?.35:.67,'tint_color_a.z':z?.39:.58,'orientation.x':0,'orientation.w':1});
+      const tile=c.patch(this.move(this.bare('Inanimate',id()),[x,y,z]),{mesh:'Shape_Plane_Square_1',materials:[plainTerrainMaterial],...!preview&&terrainFaceInset,'tint_color_a.x':z?.28:.62,'tint_color_a.y':z?.35:.67,'tint_color_a.z':z?.39:.58,'orientation.x':0,'orientation.w':1});
       records.push(tile);
       if(z===1){
         for(const[dx,dy,qx,qy]of[[1,0,0,Math.SQRT1_2],[-1,0,0,-Math.SQRT1_2],[0,1,-Math.SQRT1_2,0],[0,-1,Math.SQRT1_2,0]]){

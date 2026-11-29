@@ -25,8 +25,8 @@ You need **Windows x64** and a Steam installation of Order of the Sinking Star. 
 3. On launch, the editor checks saved paths and Steam libraries across your drives. If detection fails, select **Choose Game Folder** (「选择游戏文件夹」) and pick the directory containing `sinking_star.exe`.<br>
    启动后，编辑器会检查已连接的目录和 Steam 各磁盘的库。自动检测失败时，点击「选择游戏文件夹」，选中包含 `sinking_star.exe` 的游戏安装目录。
 
-4. The default workspace is `SinkingStarEditor/workspace` in your Windows Documents folder. You can choose another directory during setup or from the project menu. The editor uses the new location after restarting. Existing projects stay in their original directory.<br>
-   默认工作区位于系统「文档」下的 `SinkingStarEditor/workspace`。可在首次设置或工程菜单更换目录。重启后使用新位置，原有工程留在原目录。
+4. A new installation uses the `workspace` folder beside the editor executable by default. Click the gear at the bottom left of the home screen, then **Change Location**. Choose an empty folder and restart the editor. The editor verifies the migration before removing the old workspace.<br>
+   新安装默认使用编辑器 EXE 同目录下的 `workspace`。点首页左下角的小齿轮，再点「更换位置」，选择空文件夹并重启编辑器。工作区迁移校验成功后会清理旧目录。
 
 ## Build your first level / 做一个小关
 

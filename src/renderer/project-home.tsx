@@ -11,6 +11,7 @@ import {LibraryGroupDialog,LibraryGroupSection,useLibraryGroups,type LibraryGrou
 import {HubSidebar} from './hub-sidebar';
 import {HubActionMenu,HubGridCard,HubViewControl,useHubColumns} from './hub-view';
 import {HubModal} from './hub-modal';
+import {WorkspaceSettings} from './setup';
 import {AiLevelImport} from './ai-level-import';
 import {PreparationProgress} from './preparation-progress';
 import {ProjectCover} from './project-cover';
@@ -65,6 +66,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [picking,setPicking]=useState<{key:string;ids:string[]}|null>(null);
   const [collected,setCollected]=useState<{key:string;result:LibraryAddResult}|null>(null);
   const [menu,setMenu]=useState(false),[draft,setDraft]=useState<ShareDraft|null>(null);
+  const [workspaceSettings,setWorkspaceSettings]=useState(false);
   const [aiImport,setAiImport]=useState(false);
   const [zipBusy,setZipBusy]=useState(false),zipWorking=useRef(false),[zipIssues,setZipIssues]=useState<AiLevelIssue[]>([]);
   const [bulk,setBulk]=useState<Map<string,NamedLibraryItem>|null>(null);
@@ -319,11 +321,12 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       </article>;
   }
   return <div className="hub-shell hub-desktop" hidden={!active} ref={scroller}>
-    <HubSidebar label={uiText("工作台导航")} feedback={kind=>void action(()=>api.feedback(kind))}>
+    <HubSidebar label={uiText("工作台导航")} feedback={kind=>void action(()=>api.feedback(kind))} onWorkspaceSettings={()=>setWorkspaceSettings(true)}>
       {pages.map(([id,icon,label])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{setError('');setPage(id);}}><Icon name={icon}/>{uiText(label)}</button>)}
       {submittingShare&&!communityPageOpen&&<small className="hub-nav-note" role="status">{uiText("社区正在处理发布草稿…")}</small>}
       {communityOnline===false&&!communityPageOpen&&<small className="hub-community-offline" role="status">{uiText("社区连接失败，可以连接 VPN 后刷新。")}</small>}
     </HubSidebar>
+    {active&&workspaceSettings&&<HubModal title={uiText('工作区设置')} onClose={()=>setWorkspaceSettings(false)}><WorkspaceSettings/></HubModal>}
     {active&&!communityPageOpen&&preview&&<LiveLevelPreview title={preview.title}
       load={async()=>(await api.preview(preview.key,preview.level,preview.source))?.level??null}
       close={()=>setPreview(null)}

@@ -82,14 +82,29 @@ export function savedGamesDirectory(){
  if(process.platform!=='win32')throw Error('独立试玩目前仅支持 Windows');
  return knownFolder??=promisify(execFile)('powershell.exe',['-NoProfile','-Command',`[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class SStarFolders { [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path); }'; $id=[Guid]'4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4'; $ptr=[IntPtr]::Zero; $hr=[SStarFolders]::SHGetKnownFolderPath([ref]$id,0,[IntPtr]::Zero,[ref]$ptr); if($hr -ne 0){throw 'Cannot resolve SavedGames'}; try{[Console]::Write([Runtime.InteropServices.Marshal]::PtrToStringUni($ptr))}finally{[Runtime.InteropServices.Marshal]::FreeCoTaskMem($ptr)}`],{windowsHide:true}).then(r=>{const p=r.stdout.trim();if(!path.isAbsolute(p))throw Error('Windows 存档根路径无效');return p;}).catch(e=>{knownFolder=undefined;throw e;});
 }
-export async function bindIsolatedSaves(workspace:string,id:string,folderRoot?:string,temporary=false){
- const root=await fs.realpath(workspace),profiles=path.join(root,temporary?'temp-playtests':'test-profiles'),profile=path.join(profiles,id);isolatedFolder(id);
+async function aliasTarget(alias:string){
+ const link=await fs.readlink(alias);
+ return path.normalize(path.toNamespacedPath(path.resolve(path.dirname(alias),link))).toLowerCase();
+}
+const normalizedAliasTarget=(target:string)=>path.normalize(path.toNamespacedPath(target)).toLowerCase();
+
+export async function bindIsolatedSaves(workspace:string,id:string,folderRoot?:string,temporary=false,workspaceOrigins:readonly string[]=[]){
+ const root=await fs.realpath(workspace),profileRoot=temporary?'temp-playtests':'test-profiles',profiles=path.join(root,profileRoot),profile=path.join(profiles,id);isolatedFolder(id);
  const stat=await fs.lstat(profile);if(stat.isSymbolicLink()||!stat.isDirectory()||(await fs.realpath(profile))!==profile)throw Error('测试存档目录归属无效');
  await validateSaveTree(profile);
  const metadata=JSON.parse(await fs.readFile(path.join(profile,'profile.json'),'utf8'));if(metadata.format!=='sstar-isolated-test-profile'||metadata.profile.id!==id)throw Error('不接管未登记测试存档');
  const saves=path.join(profile,'saves');await fs.mkdir(saves,{recursive:true});if((await fs.lstat(saves)).isSymbolicLink())throw Error('测试存档目标不能是链接');
  const alias=path.join(folderRoot??await savedGamesDirectory(),isolatedFolder(id));
- try{const s=await fs.lstat(alias);if(!s.isSymbolicLink()||path.normalize(await fs.realpath(alias)).toLowerCase()!==path.normalize(await fs.realpath(saves)).toLowerCase())throw Error('独立存档名称已被其他目录使用，未覆盖');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;await fs.symlink(saves,alias,'junction');}
+ const current=await fs.lstat(alias).catch(error=>{if(error.code==='ENOENT')return undefined;throw error;});
+ if(current){
+  if(!current.isSymbolicLink())throw Error('独立存档名称已被其他目录使用，未覆盖');
+  const target=await aliasTarget(alias);
+  if(target!==normalizedAliasTarget(saves)){
+   if(!workspaceOrigins.some(origin=>target===normalizedAliasTarget(path.join(origin,profileRoot,id,'saves'))))throw Error('独立存档名称已被其他目录使用，未覆盖');
+   await fs.unlink(alias);
+   await fs.symlink(saves,alias,'junction');
+  }
+ }else await fs.symlink(saves,alias,'junction');
  await fs.writeFile(path.join(saves,'_editor-isolation.json'),JSON.stringify({format:'sstar-save-isolation',version:1,id,workspace:root,alias},null,2));
  return{saves,alias,profile};
 }
@@ -102,16 +117,16 @@ async function validateSaveTree(file:string){
 }
 
 type BoundPlaytest = Awaited<ReturnType<typeof bindIsolatedSaves>> & {id:string};
-export async function preparePlaytestSaves(workspace:string,sourceHash:string,current:string,options:{mode?:PlaytestCampaign;temporary?:boolean;verify?:(save:BoundPlaytest)=>Promise<void>},folderRoot?:string){
+export async function preparePlaytestSaves(workspace:string,sourceHash:string,current:string,options:{mode?:PlaytestCampaign;temporary?:boolean;workspaceOrigins?:readonly string[];verify?:(save:BoundPlaytest)=>Promise<void>},folderRoot?:string){
  const root=await fs.realpath(workspace),savedGames=folderRoot??await savedGamesDirectory();
  const original=path.join(savedGames,formalFolder),formal=await fs.realpath(original).catch(error=>{if(error.code==='ENOENT')return original;throw error;});
  if(directoriesOverlap(root,formal))throw Error('工作区与正式存档目录重叠，试玩已停止');
  const profiles=new TestProfiles(root,options.temporary===true);
  await fs.mkdir(profiles.root,{recursive:true});
  if(await fs.realpath(profiles.root)!==profiles.root)throw Error('测试存档根目录不能是链接');
- const context:TestContext={projectId:sha256(root.toLowerCase()).slice(0,12),sourceHash,revision:'workspace-playtest',scope:{mode:'world',levelIds:[]}};
+ const context:TestContext={projectId:sha256((options.workspaceOrigins?.[0]??root).toLowerCase()).slice(0,12),sourceHash,revision:'workspace-playtest',scope:{mode:'world',levelIds:[]}};
  const profile=options.temporary?await profiles.create(context,'临时试玩'):(await profiles.select(context)).compatible[0]??await profiles.create(context,'编辑器试玩');
- const bound=await bindIsolatedSaves(root,profile.id,savedGames,options.temporary);
+ const bound=await bindIsolatedSaves(root,profile.id,savedGames,options.temporary,options.workspaceOrigins);
 
  await options.verify?.({id:profile.id,...bound});
  await profiles.prepareSettings(profile.id,original);
@@ -122,14 +137,14 @@ export async function preparePlaytestSaves(workspace:string,sourceHash:string,cu
 }
 
 /** Caller must first verify that no game process is running. Never follow a save alias for deletion. */
-export async function cleanupTemporarySaves(workspace:string,folderRoot?:string){
+export async function cleanupTemporarySaves(workspace:string,folderRoot?:string,workspaceOrigins:readonly string[]=[]){
  const manager=new TestProfiles(workspace,true),rows=await manager.list();if(!rows.length)return 0;
  const root=path.join(await fs.realpath(workspace),'temp-playtests');if((await fs.lstat(root)).isSymbolicLink())throw Error('临时目录不能是链接');
  await manager.captureIndependentSettings();let count=0;
  for(const p of rows){
   const dir=path.join(root,p.id),real=await fs.realpath(dir);if(real!==dir||(await fs.lstat(dir)).isSymbolicLink())throw Error('临时试玩目录归属无效');
   const alias=path.join(folderRoot??await savedGamesDirectory(),isolatedFolder(p.id));
-  try{const stat=await fs.lstat(alias);if(!stat.isSymbolicLink())throw Error('临时存档入口被其他目录占用');const target=await fs.realpath(alias);if(path.normalize(target).toLowerCase()!==path.normalize(path.join(dir,'saves')).toLowerCase())throw Error('临时存档链接目标已变化');await fs.unlink(alias);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+  try{const stat=await fs.lstat(alias);if(!stat.isSymbolicLink())throw Error('临时存档入口被其他目录占用');const target=await aliasTarget(alias);if(![path.join(dir,'saves'),...workspaceOrigins.map(origin=>path.join(origin,'temp-playtests',p.id,'saves'))].some(folder=>normalizedAliasTarget(folder)===target))throw Error('临时存档链接目标已变化');await fs.unlink(alias);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
   // Reject nested links before removing the owned session directory.
   const check=async(d:string):Promise<void>=>{for(const e of await fs.readdir(d,{withFileTypes:true})){const child=path.join(d,e.name),st=await fs.lstat(child);if(st.isSymbolicLink())throw Error('临时存档内存在链接，已保留');if(st.isDirectory())await check(child);}};await check(dir);await fs.rm(dir,{recursive:true});count++;
  }

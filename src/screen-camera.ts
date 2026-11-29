@@ -1,9 +1,14 @@
 import type {CameraConfig,CameraOverride,CameraView,NativeCameraView} from './shared';
 
 /** A selected ordinary/scroll camera is not the regular screen camera binding. */
-export function selectedScreenCamera(view:Pick<CameraView,'controls'|'layered'>|undefined,config?:CameraConfig,selectedId?:number):NativeCameraView|undefined {
+export function selectedScreenCamera(view:Pick<CameraView,'controls'|'layered'|'layers'>|undefined,config?:CameraConfig,selectedId?:number):NativeCameraView|undefined {
  const cameras=view?.controls.filter(c=>c.primary&&!c.overview)??[];
- if(view?.layered){const layerCamera=cameras.find(c=>c.id===selectedId);if(layerCamera)return layerCamera;}
+ if(view?.layered){
+  const layerCamera=cameras.find(c=>c.id===selectedId);
+  if(layerCamera)return layerCamera;
+  const ground=cameras.find(c=>c.id===(config?.layerSettings?.ground.cameraId??view.layers?.find(layer=>layer.kind==='ground')?.cameraId));
+  if(ground)return ground;
+ }
  const bound=cameras.find(c=>c.id===config?.screenCameraId);
  if(bound)return bound;
  const edited=[...(config?.controls??[])].reverse().find(o=>o.pose&&cameras.some(c=>c.id===o.id));

@@ -6,6 +6,7 @@ const referenceFields=new Set(['position_id','look_at_id','overhead_map_id','scr
 /** Retired IDs still belong to replayable history and must not be allocated again. */
 export function cameraHistoryIds(config:CameraConfig|undefined):Set<number>{
  const ids=new Set(config?.controls?.map(c=>c.id));
+ for(const layer of Object.values(config?.layerSettings??{}))if(layer.cameraId)ids.add(layer.cameraId);
  for(const edit of config?.edits??[]){
   if(edit.kind==='clone'){
    for(const id of Object.values(edit.ids))ids.add(id);

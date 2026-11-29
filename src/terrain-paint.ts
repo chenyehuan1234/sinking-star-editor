@@ -1,5 +1,7 @@
 import type {Vec3} from './shared';
 
+export const plainTerrainMaterial='White';
+
 // Faces are indexed in the same order as Three.js BoxGeometry.
 export const faceNormals:readonly Vec3[] = [
   [1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1],

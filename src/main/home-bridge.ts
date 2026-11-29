@@ -248,7 +248,10 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     }
     return summary;
   }
-  const recent=()=>fs.readFile(lastProject,'utf8').then(text=>JSON.parse(text).file as string).catch(()=>undefined);
+  const recent=()=>fs.readFile(lastProject,'utf8').then(text=>{
+    const file=JSON.parse(text).file;
+    return typeof file==='string'?library.movedPath(file):undefined;
+  }).catch(()=>undefined);
   handle('list',async()=>library.list(await recent()));
   handle('catalog',async()=>library.directories(await recent()));
   handle('levels',async(_host,key)=>{

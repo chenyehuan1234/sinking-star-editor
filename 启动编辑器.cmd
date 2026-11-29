@@ -1,6 +1,5 @@
 @echo off
 cd /d "%~dp0"
-set "SINKING_STAR_WORKSPACE=%~dp0workspace"
 set "SINKING_STAR_USER_DATA="
 set "SINKING_STAR_OPEN_PROJECT="
 if exist "%~dp0release-v09-alpha9-local\SHA256SUMS.txt" (

@@ -5,6 +5,7 @@ import {PropertyCodec} from './properties';
 import type {EditorProject} from '../shared';
 import {OBJECT_BY_TYPE} from './object-definitions';
 import {aimCamera} from './camera';
+import {plainTerrainMaterial} from '../terrain-paint';
 
 export const blankHeroId=898*0x100000+1;
 
@@ -27,7 +28,7 @@ export function blankFile(pkg:GamePackage,c:PropertyCodec,width:number,height:nu
   const proto=parseEntities(pkg.get('data-common/3d_intro_heroes.entities')).records.find(r=>r.type==='Wall_Set'&&Number(c.get(r,'wall_data.bits.count'))===1)!;
   const count=width*height,slots=Array.from({length:Math.ceil(count/64)},(_,i)=>((1n<<BigInt(Math.min(64,count-i*64)))-1n).toString());
   add(c.patch(proto,{group_id:0,entity_name:'editor_blank_ground','position.x':0,'position.y':0,'position.z':-1,'visual_position.x':0,'visual_position.y':0,'visual_position.z':-1,'wall_data.corner.x':0,'wall_data.corner.y':0,'wall_data.corner.z':0,'wall_data.dimensions.x':width,'wall_data.dimensions.y':height,'wall_data.dimensions.z':1,'wall_data.bits.slots':slots,'wall_data.bits.count':count}));
-  for(let y=0;y<height;y++)for(let x=0;x<width;x++)add(c.patch({id:0,type:'Inanimate',typeIndex:source.types.indexOf('Inanimate'),diff:Buffer.from([0xfd])},{entity_name:`editor_voxel_${x},${y},-1`,mesh:'Shape_Plane_Square_1',materials:['GameFloor_Cobblestone_B_Blend_A-child~3d_intro_heroes'],'position.x':x,'position.y':y,'position.z':0}));
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)add(c.patch({id:0,type:'Inanimate',typeIndex:source.types.indexOf('Inanimate'),diff:Buffer.from([0xfd])},{entity_name:`editor_voxel_${x},${y},-1`,mesh:'Shape_Plane_Square_1',materials:[plainTerrainMaterial],'position.x':x,'position.y':y,'position.z':0}));
   return{prefix:Buffer.from(source.prefix),types:[...source.types],records};
 }
 const boundsCategories=new Set(['character','monster','block','mechanism','terrain','world']);

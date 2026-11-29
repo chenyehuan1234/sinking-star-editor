@@ -1,6 +1,6 @@
 {
   "name": "sinking-star-editor",
-  "version": "0.14.3",
+  "version": "0.14.4",
   "private": true,
   "description": "沉星之序 · 本地关卡工作台",
   "type": "module",
@@ -72,6 +72,7 @@
     },
     "artifactName": "SinkingStarEditor-${version}-${arch}.${ext}",
     "nsis": {
+      "include": "build/installer.nsh",
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,

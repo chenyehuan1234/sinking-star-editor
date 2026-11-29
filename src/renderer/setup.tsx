@@ -11,7 +11,15 @@ export function WorkspaceSettings(){
  const[data,setData]=useState<GameDiscovery|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{void api.discoverGames().then(setData).catch(e=>setError(readable(e)));},[]);
  async function choose(){setBusy(true);setError('');try{const result=await api.chooseWorkspace();if(result)setData(await api.discoverGames());}catch(e){setError(readable(e));}finally{setBusy(false);}}
- return <section className="setup-workspace"><h3>{uiText("编辑器工作区")}</h3><p className="setup-path">{data?.workspace??uiText("正在读取…")}</p><p>{uiText("工程、缓存和独立试玩副本保存在这里。更换位置不会搬迁或删除原有工程。")}</p>{data?.pendingWorkspace&&<p role="status">{uiText("下次启动使用：")}<span className="setup-path">{data.pendingWorkspace}</span></p>}<button disabled={!data||data.workspaceLocked||busy} onClick={()=>void choose()}><Icon name="folder" size={16}/>{uiText("更换位置")}</button>{data?.workspaceLocked&&<p>{uiText("工作区由当前启动参数指定。")}</p>}{error&&<p className="setup-error" role="alert">{uiMessage(error)}</p>}</section>;
+ return <section className="setup-workspace">
+   <h3>{uiText('编辑器工作区')}</h3>
+   <p className="setup-path">{data?.workspace??uiText('正在读取…')}</p>
+   <p>{uiText('选择空文件夹。重启编辑器后会迁移工程、备份和试玩副本，校验成功后清理旧工作区。')}</p>
+   {data?.pendingWorkspace&&<p role="status">{uiText('保存工程并重启编辑器，迁移到下方目录。')}<br/><span className="setup-path">{data.pendingWorkspace}</span></p>}
+   <button disabled={!data||data.workspaceLocked||busy} onClick={()=>void choose()}><Icon name="folder" size={16}/>{uiText('更换位置')}</button>
+   {data?.workspaceLocked&&<p>{uiText('工作区由当前启动参数指定。')}</p>}
+   {error&&<p className="setup-error" role="alert">{uiMessage(error)}</p>}
+ </section>;
 }
 export function SetupScreen({onConnected,onHelp}:{onConnected:(catalog:Catalog)=>Promise<void>;onHelp:()=>void}){
  useEditorLanguage();

@@ -39,11 +39,18 @@ test('新增额外视角原子写入辅助用途，复制依赖与原相机保�
  await assert.rejects(()=>service.cameraObject(p,{action:'create',kind:'overview',role:'aux',position:[0,0,0]}),/用途无效/);
 });
 
-test('只读导航与镜头编辑共用取景，普通、辅助、总览均保留原始世界姿态',()=>{
+test('普通和辅助镜头保留原始姿态，规则分屏的总览导航使用俯视构图',()=>{
  const l={name:'camera-views',entities:[],typeCount:0,manifest:'',camera:{perScreen:true,screenSize:[8,9],origin:[-8,0],margins:[0,0],regions:[],controls:[1,2,3].map(id=>({id,name:'camera'+id,primary:id===1,overview:id===3,position:[id*10,7,18],rotation:[0,0,0,1],upDistance:18,southDistance:12,fov:35,panRate:.35}))}}as import('../src/shared').LevelView;
  const config={mode:'screens' as const,controls:[{id:2,nativePose:{position:[2,3,4]as import('../src/shared').Vec3,target:[8,-2,1]as import('../src/shared').Vec3,up:[0,1,0]as import('../src/shared').Vec3}}]},before=JSON.stringify({l,config});
- for(const aspect of[16/9,4/3,21/9,0.8])for(const id of[1,2,3])assert.deepEqual(cameraViewFrame(l,config,{kind:'camera',id},aspect),cameraObjectFrame(l,config,id,aspect));
- assert.deepEqual(cameraViewFrame(l,config,{kind:'camera',id:3})!.position,[30,7,18]);assert.equal(cameraViewFrame(l,config,{kind:'camera',id:999}),null);
+ for(const aspect of[16/9,4/3,21/9,0.8]){
+  for(const id of[1,2])assert.deepEqual(cameraViewFrame(l,config,{kind:'camera',id},aspect),cameraObjectFrame(l,config,id,aspect));
+  const overview=cameraViewFrame(l,config,{kind:'camera',id:3},aspect)!;
+  assert.deepEqual(overview.position.slice(0,2),overview.target.slice(0,2));assert.deepEqual(overview.up,[0,1,0]);
+  assert.equal(overview.orthographicSpan,Math.max(16,16/aspect));
+  const single={...config,mode:'single' as const};
+  assert.deepEqual(cameraViewFrame(l,single,{kind:'camera',id:3},aspect),cameraObjectFrame(l,single,3,aspect));
+ }
+ assert.equal(cameraViewFrame(l,config,{kind:'camera',id:999}),null);
  for(const room of[[-2,-1],[0,0],[3,4]]as[number,number][])assert.deepEqual(cameraViewFrame(l,config,{kind:'screen',id:1,room}),cameraFrame(l,config,1,room));
  assert.notDeepEqual(cameraViewFrame(l,config,{kind:'camera',id:1}),cameraViewFrame(l,config,{kind:'screen',id:1,room:[0,0]}));assert.equal(JSON.stringify({l,config}),before);
 });

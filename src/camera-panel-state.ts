@@ -1,7 +1,7 @@
 import {defaultEditorLanguage,translate,type EditorLanguage} from './language';
 import type {CameraView,NativeCameraView} from './shared';
 export type CameraPanelSelection={kind:'camera'|'region';id:number}|null;
-export const cameraPanelSections={rules:true,list:true,parameters:false,links:false,regions:false,screen:false,help:false};
+export const cameraPanelSections={rules:true,list:true,parameters:false,links:false,regions:false,screen:false,power:false,help:false};
 export type CameraPanelSection=keyof typeof cameraPanelSections;
 export interface CameraPanelState {open:typeof cameraPanelSections;selection:CameraPanelSelection;query:string;search:boolean;scroll:number}
 export function cameraPanelState(value?:unknown):CameraPanelState{

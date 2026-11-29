@@ -13,7 +13,7 @@ You need **Windows x64** and a Steam installation of Order of the Sinking Star. 
 1. Under **Assets** on the release page, download the `*-Setup.exe` installer or the `*-x64.zip` portable build. Extract the entire ZIP before opening the editor. Select **Source code** if you need the project sources.
 2. Use `Get-FileHash -Algorithm SHA256` in PowerShell to compare your download with `SHA256SUMS.txt` on the release page. The application is unsigned, so Windows may display an unknown publisher prompt.
 3. On launch, the editor checks saved paths and Steam libraries across your drives. If detection fails, select **Choose Game Folder** (「选择游戏文件夹」) and pick the directory containing `sinking_star.exe`.
-4. The default workspace is `SinkingStarEditor/workspace` in your Windows Documents folder. You can choose another directory during setup or from the project menu. The editor uses the new location after restarting. Existing projects stay in their original directory.
+4. A new installation uses the `workspace` folder beside the editor executable by default. Click the gear at the bottom left of the home screen, then **Change Location**. Choose an empty folder and restart the editor. The editor verifies the migration before removing the old workspace.
 
 ## Build your first level
 

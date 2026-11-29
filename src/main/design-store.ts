@@ -15,9 +15,9 @@ export class DesignStore{
    return stored;
   }catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}
  }
- private queue=Promise.resolve();private lastTime=0;constructor(readonly root:string){}
+ private queue=Promise.resolve();private lastTime=0;constructor(readonly root:string,private readonly identity=(file:string)=>file){}
  private serial<T>(fn:()=>Promise<T>){const next=this.queue.then(fn);this.queue=next.then(()=>{},()=>{});return next;}
- private key(w:WorldProject,file?:string){return createHash('sha256').update(w.id+':'+(file?path.resolve(file).toLowerCase():'unsaved')).digest('hex').slice(0,24);}
+ private key(w:WorldProject,file?:string){return createHash('sha256').update(w.id+':'+(file?this.identity(path.resolve(file)).toLowerCase():'unsaved')).digest('hex').slice(0,24);}
  private directory(w:WorldProject,file?:string){return path.join(this.root,'recovery',this.key(w,file));}
  commitProject(w:WorldProject,file:string,save:()=>Promise<void>){return this.serial(async()=>{
    await save();

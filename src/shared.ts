@@ -37,13 +37,16 @@ export type EditOp=TerrainPaintOp|LevelSettingsOp|WaterCreateOp|WaterResizeOp|Wa
 export type ProjectBase={kind:'template';template:string}|{kind:'blank';width:number;height:number};
 /** In screen mode XY are offsets from each screen centre; otherwise world coordinates. */
 export interface CameraPose {position:Vec3;target:Vec3;up:Vec3}
-export interface CameraOverride {id:number;position?:Vec3;target?:Vec3;pose?:CameraPose;nativePose?:CameraPose;upDistance?:number;southDistance?:number;lookAtSouthDistance?:number;fov?:number;panRate?:number;screenFov?:number;screenPanRate?:number;yaw?:number}
+export interface CameraOverride {id:number;position?:Vec3;target?:Vec3;pose?:CameraPose;nativePose?:CameraPose;upDistance?:number;southDistance?:number;lookAtSouthDistance?:number;fov?:number;panRate?:number;screenFov?:number;screenPanRate?:number;yaw?:number;overviewFloor?:import('./camera-layers').CameraLayerKind}
 export type CameraObjectKind='play'|'overview'|'height-lock'|'limiter'|'overview-region';
 export type CameraObjectEdit={kind:'clone';sourceId:number;sourceTemplate?:string;ids:Record<string,number>;offset:Vec3}|{kind:'patch';id:number;values:Record<string,number|string|boolean>}|{kind:'delete';ids:number[]}|{kind:'match-exposure';id:number;sourceId:number};
-export type CameraObjectRequest={action:'create';kind:CameraObjectKind;position:Vec3;role?:'main'|'aux';sourceId?:number}|{action:'clone';id:number;offset:Vec3}|{action:'delete';id:number}|{action:'match-exposure';id:number};
+export type CameraObjectRequest={action:'create';kind:CameraObjectKind;position:Vec3;role?:'main'|'aux';sourceId?:number;overviewBounds?:{cameraId:number;extents:Vec3}}|{action:'clone';id:number;offset:Vec3}|{action:'delete';id:number}|{action:'match-exposure';id:number}|{action:'configure-layers';settings:CameraLayerSettings};
 export interface ViewGiverLinkRequest {ids:number[];slot:'view'|'overview'|'overview2';cameraId:number}
 export interface ViewGiverLinkResult {project:EditorProject;cameraId:number;copied:boolean}
-export interface CameraConfig {mode:'template'|'single'|'screens';screenCameraId?:number;screenSize?:[number,number];origin?:[number,number];margins?:[number,number];controls?:CameraOverride[];edits?:CameraObjectEdit[]}
+export interface CameraLayerBinding {cameraId?:number;baseZ?:number}
+export interface ExtraCameraLayer extends CameraLayerBinding {enabled:boolean;boundaryZ:number}
+export interface CameraLayerSettings {ground:CameraLayerBinding;underground?:ExtraCameraLayer;sky?:ExtraCameraLayer}
+export interface CameraConfig {mode:'template'|'single'|'screens';screenCameraId?:number;screenSize?:[number,number];origin?:[number,number];margins?:[number,number];controls?:CameraOverride[];edits?:CameraObjectEdit[];layerSettings?:CameraLayerSettings}
 export interface NativeCameraView {id:number;name:string;position:Vec3;rotation:[number,number,number,number];overview:boolean;primary:boolean;upDistance:number;southDistance:number;lookAtSouthDistance?:number;fov:number;panRate:number;positionId?:number;lookAtId?:number;resolvedPosition?:Vec3;resolvedTarget?:Vec3}
 export interface CameraRegion {id:number;position:Vec3;extents:Vec3;kind:number;cameraId:number;category?:CameraObjectKind;name?:string;priority?:number;sourceType?:'Camera_Marker'|'Marker';targetId?:number;nativeParameter?:number}
 export interface CameraView {layered?:boolean;layers?:{kind:'ground'|'underground'|'sky';baseZ?:number;boundaryZ?:number;cameraId?:number}[];perScreen:boolean;screenSize:[number,number];origin:[number,number];margins:[number,number];controls:NativeCameraView[];regions:CameraRegion[];references?:{sourceId:number;field:string;targetId:number}[]}

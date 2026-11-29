@@ -1,6 +1,5 @@
 @echo off
 cd /d "%~dp0"
-set "SINKING_STAR_WORKSPACE=%~dp0workspace"
 set "SINKING_STAR_USER_DATA="
 set "SINKING_STAR_OPEN_PROJECT="
 if not exist "%~dp0node_modules\electron\dist\electron.exe" (

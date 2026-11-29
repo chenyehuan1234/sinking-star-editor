@@ -38,6 +38,8 @@ export function screenNavigation(level:LevelView,config?:CameraConfig,plan?:Came
 }
 export function cameraLayer(level:LevelView,id:number){
  const c=level.camera?.controls.find(c=>c.id===id);if(!c)return{z:0,known:false,label:'观察高度未确认'};
+ const layer=level.camera?.layered?level.camera.layers?.find(entry=>entry.cameraId===id):undefined;
+ if(layer?.baseZ!==undefined)return{z:layer.baseZ,known:true,label:'楼层基准 Z'};
  if(c.resolvedTarget)return{z:c.resolvedTarget[2],known:true,label:'原生观察目标'};
  // camera_z_lock targets a height anchor, not a Camera_Control; its float is priority.
  const heights=[...new Set(level.entities.filter(e=>e.type==='Guy'&&e.position).map(e=>e.position![2]))];

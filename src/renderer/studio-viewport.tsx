@@ -2,7 +2,7 @@ import {uiText, uiMessage, useEditorLanguage} from './language';
 import {performanceCapture as perf,type Ticket} from './performance-capture';
 import {ScreenGridOverlay} from './screen-grid-overlay';
 import {ScreenDisplayControl} from './screen-display-control';
-import {screenLayout,screenNavigation} from '../camera-layout';
+import {plannedScreens,screenLayout,screenNavigation} from '../camera-layout';
 import {selectedScreenCamera} from '../screen-camera';
 import {RectanglePickerSurface,useRectanglePicker} from './rectangle-picker';
 import {ScreenLayoutEditor} from './screen-layout-editor';
@@ -78,7 +78,30 @@ export function StudioViewport(props:Props){
  useEffect(()=>{if(props.cameraEditing&&props.cameraEditSource==='screen'&&screenEntry?.id!==props.cameraId&&props.level?.camera?.controls.some(c=>c.id===props.cameraId&&c.primary&&!c.overview))setScreenEntry({id:props.cameraId,room:[...(props.cameraRoom??[0,0])]});},[props.cameraEditing,props.cameraEditSource,props.cameraId]);
  const rectanglePicker=useRectanglePicker(),pointPicker=usePointPicker(),coordinatePicking=!!pointPicker?.active||!!rectanglePicker?.active,interactionOwned=coordinatePicking||layoutEditing;
  useEffect(()=>{const start=()=>{if(!latest.current.level?.camera||latest.current.keyboardBlocked)return;if(latest.current.world){setMessage('规则分屏用于小关和完整原版世界；二维大地图沿用原有导航');return;}window.dispatchEvent(new Event('sstar:cancel-gesture'));latest.current.onTool('select');setLayoutEditing(true);};window.addEventListener('sstar:camera-layout',start);return()=>window.removeEventListener('sstar:camera-layout',start);},[]);
+ useEffect(()=>{
+  const open=(event:Event)=>{
+   const id=(event as CustomEvent<number>).detail,p=latest.current,level=p.level;
+   if(!level||p.keyboardBlocked||p.world||!screenLayout(level,p.cameraConfig).enabled||!level.camera?.controls.some(c=>c.id===id&&c.primary&&!c.overview))return;
+   const plan=plannedScreens(level,p.cameraConfig,p.cameraPlan);
+   const remembered=preference<[number,number]>('cameraRoom:'+p.viewKey+':'+id,plan.start);
+   const room=remembered.map((value,axis)=>Math.max(plan.start[axis],Math.min(value,plan.start[axis]+(axis?plan.rows:plan.columns)-1))) as [number,number];
+   window.dispatchEvent(new Event('sstar:cancel-gesture'));
+   editScreen(id,room);
+  };
+  window.addEventListener('sstar:edit-screen-camera',open);
+  return()=>window.removeEventListener('sstar:edit-screen-camera',open);
+ },[props.viewKey]);
  useEffect(()=>{setLayoutEditing(false);setScreenEntry(undefined);},[props.viewKey]);
+ useEffect(()=>{
+  const preview=(event:Event)=>{
+   const id=(event as CustomEvent<number>).detail,p=latest.current;
+   if(!p.level||!screenLayout(p.level,p.cameraConfig).enabled||!p.level.camera?.controls.some(c=>c.id===id&&c.overview))return;
+   setLayoutEditing(false);
+   state.current?.nativeCamera(id);
+  };
+  window.addEventListener('sstar:preview-map-overview',preview);
+  return()=>window.removeEventListener('sstar:preview-map-overview',preview);
+ },[]);
  useEffect(()=>{if(props.cameraEditing&&props.cameraEditSource!=='screen')setScreenEntry(undefined);},[props.cameraEditing,props.cameraEditSource]);
  const selection=useMemo(()=>{
    const entries=[...(props.selectedEntries??[]),...(props.selectedEntry?[props.selectedEntry]:[])].flatMap(key=>{
@@ -232,13 +255,28 @@ export function StudioViewport(props:Props){
       draw();
     });
   }
+  const overviewCeiling=new T.Plane(new T.Vector3(0,0,-1)),overviewClipping=[overviewCeiling];
   function draw(){
     if(!alive)return;
     if(queued){
       if(perf.active&&(dragInputCount>0&&draggingForCapture()))mergedDraws++;
       return;
     }
-    queued=true;requestAnimationFrame(()=>{queued=false;if(alive){outlines.update();const hidden:T.Object3D[]=[],view=lensView??(nativePreview&&previewTarget&&latest.current.level?cameraViewFrame(latest.current.level,latest.current.cameraConfig,previewTarget,framingRect(element.clientWidth,element.clientHeight,ratioRef.current).aspect):null);if(view){if(lensView)controls.enabled=false;camera.position.fromArray(view.position);camera.up.fromArray(view.up);controls.target.fromArray(view.target);camera.fov=view.fov;camera.near=.05;camera.far=20000;camera.lookAt(controls.target);camera.updateProjectionMatrix();camera.updateMatrixWorld();const helpers:T.Object3D[]=[waterOverlay.root,waterPreview,waterFlowPreview,rectangleRoot,grid,transform.getHelper(),links,regions,topologyBounds,ghost,footprint,copyRoot,outlines.mesh];for(const g of root.children)if(!g.userData.framingVisible)helpers.push(g);for(const o of helpers)if(o.visible){hidden.push(o);o.visible=false;}}(scene.background as T.Color).set(document.documentElement.dataset.theme==='light'?'#f2eadc':'#20262c');gridMaterial.opacity=document.documentElement.dataset.theme==='light'?.25:.65;const w=element.clientWidth,h=element.clientHeight;const fullRatio=Math.min(devicePixelRatio,1.5);const rendering=renderer.info.render;const dense=rendering.calls>500||rendering.triangles>450_000;const pixelRatio=!view&&!coverRequested&&dense&&performance.now()<motionUntil?fullRatio*.72:fullRatio;if(renderer.getPixelRatio()!==pixelRatio)renderer.setPixelRatio(pixelRatio);renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);const frame=view?framingRect(w,h,ratioRef.current):{x:0,y:0,width:w,height:h,aspect:w/Math.max(1,h)};camera.aspect=frame.aspect;camera.updateProjectionMatrix();if(view){renderer.setClearColor(document.documentElement.dataset.theme==='light'?'#ded5c5':'#10161b');renderer.clear();renderer.setViewport(frame.x,h-frame.y-frame.height,frame.width,frame.height);renderer.setScissor(frame.x,h-frame.y-frame.height,frame.width,frame.height);renderer.setScissorTest(true);}directionControl.current?.sync(camera.quaternion);const renderSample=perf.begin(),onFrame=latest.current.onFrame,renderStart=onFrame?performance.now():0;
+    queued=true;requestAnimationFrame(()=>{queued=false;if(alive){outlines.update();const hidden:T.Object3D[]=[],view:ReturnType<typeof cameraViewFrame>=lensView??(nativePreview&&previewTarget&&latest.current.level?cameraViewFrame(latest.current.level,latest.current.cameraConfig,previewTarget,framingRect(element.clientWidth,element.clientHeight,ratioRef.current).aspect):null);if(view){
+   if(lensView)controls.enabled=false;
+   if(view.orthographicSpan!==undefined){
+    if(!camera.orthographic)camera.setProjection(true,1);
+    camera.span=view.orthographicSpan;
+    if(view.ceiling===undefined)renderer.clippingPlanes=[];
+    else{
+     overviewCeiling.constant=view.ceiling;
+     renderer.clippingPlanes=overviewClipping;
+    }
+   }else if(nativePreview&&camera.orthographic){
+    camera.setProjection(false,1);
+    renderer.clippingPlanes=[];
+   }
+   camera.position.fromArray(view.position);camera.up.fromArray(view.up);controls.target.fromArray(view.target);camera.fov=view.fov;camera.near=.05;camera.far=20000;camera.lookAt(controls.target);camera.updateProjectionMatrix();camera.updateMatrixWorld();const helpers:T.Object3D[]=[waterOverlay.root,waterPreview,waterFlowPreview,rectangleRoot,grid,transform.getHelper(),links,regions,topologyBounds,ghost,footprint,copyRoot,outlines.mesh];for(const g of root.children)if(!g.userData.framingVisible)helpers.push(g);for(const o of helpers)if(o.visible){hidden.push(o);o.visible=false;}}(scene.background as T.Color).set(document.documentElement.dataset.theme==='light'?'#f2eadc':'#20262c');gridMaterial.opacity=document.documentElement.dataset.theme==='light'?.25:.65;const w=element.clientWidth,h=element.clientHeight;const fullRatio=Math.min(devicePixelRatio,1.5);const rendering=renderer.info.render;const dense=rendering.calls>500||rendering.triangles>450_000;const pixelRatio=!view&&!coverRequested&&dense&&performance.now()<motionUntil?fullRatio*.72:fullRatio;if(renderer.getPixelRatio()!==pixelRatio)renderer.setPixelRatio(pixelRatio);renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);const frame=view?framingRect(w,h,ratioRef.current):{x:0,y:0,width:w,height:h,aspect:w/Math.max(1,h)};camera.aspect=frame.aspect;camera.updateProjectionMatrix();if(view){renderer.setClearColor(document.documentElement.dataset.theme==='light'?'#ded5c5':'#10161b');renderer.clear();renderer.setViewport(frame.x,h-frame.y-frame.height,frame.width,frame.height);renderer.setScissor(frame.x,h-frame.y-frame.height,frame.width,frame.height);renderer.setScissorTest(true);}directionControl.current?.sync(camera.quaternion);const renderSample=perf.begin(),onFrame=latest.current.onFrame,renderStart=onFrame?performance.now():0;
  models.render(()=>renderer.render(scene,camera));
  if(coverRequested&&latest.current.level){
    const done=coverRequested;coverRequested=undefined;
@@ -786,7 +824,7 @@ export function StudioViewport(props:Props){
   const resize=new ResizeObserver(()=>{if(!element.clientWidth||!element.clientHeight)return;element.parentElement?.style.setProperty('--v07-scene-top',element.offsetTop+'px');renderer.setSize(element.clientWidth,element.clientHeight);camera.aspect=element.clientWidth/Math.max(element.clientHeight,1);camera.updateProjectionMatrix();draw();});resize.observe(element);
   state.current={showRegion,regionFrame,clearRuler,viewCorner:(signs:number[])=>{if(latest.current.cameraEditing&&!latest.current.coordinatePicking||nativePreview)return;cancel();previousView=memory();const distance=camera.position.distanceTo(controls.target),direction=new T.Vector3().fromArray(signs).normalize();camera.setProjection(false,distance);camera.up.set(0,0,1);camera.position.copy(controls.target).addScaledVector(direction,distance);controls.update();remember();draw();},viewAlign,viewRotate,projection,alignFace:()=>{cancel();alignFace=true;setMessage('点击地形面进行对齐 · 右键或 Esc 取消');},previousView:()=>{if(previousView){const old=memory();loadMemory(previousView);previousView=old;remember();}},waterOverlay,waterPreview,waterFlowPreview,cancelWaterGesture,level:()=>latest.current.level,terrainPreferences:()=>latest.current.terrainPreferences,adopt,adoptReason,refitGameCamera,frameBounds:()=>{const r=bounds(),f=framingRect(r.width,r.height,ratioRef.current);return{left:r.left+f.x,top:r.top+f.y,width:f.width,height:f.height};},previewDepth,commitDepth,markAssociationCandidates,highlightCandidate,hitCandidates,sampleAt,terrainWorkplane,terrainAnchor,rectangleRoot,arrayRoot,terrainChunks,streamRange,scope:()=>latest.current.cameraEditing?'camera':latest.current.ruler?'idle':drag||gizmoStart?'moving':latest.current.placing?'placing':latest.current.selection.length||latest.current.selectedEntry||latest.current.selectedEntries?.length||latest.current.cameraRegionsEditing&&latest.current.cameraRegionId?'selected':'idle',command,element,renderer,controls,camera,assets,draw,ray,cast,inside,planePoint,coordinatePoint,copyRoot,scene,root,terrainRoot,ghost,ghostModel,entryRoot,links,regions,topologyBounds,footprint,pickPreview,grid,transform,pivot,groups,models,invalidatePickBox:(g:T.Group)=>pickBoxes.delete(g),fade,releaseGroup,fit,fitBox,outlines,disposeHelper,cancel,useTool,memory,refreshGhost:()=>{if(lastPointer)updateGhost(lastPointer);},cameraOwner:()=>cameraOwnerKey,setLensView:(value:ReturnType<typeof cameraFrame>)=>{if(value&&!lensView){lensClipping=renderer.clippingPlanes.slice();renderer.clippingPlanes=[];}if(!value&&lensView){renderer.clippingPlanes=lensClipping??[];lensClipping=null;}if(value)camera.setProjection(false,camera.position.distanceTo(controls.target));lensView=value;controls.enabled=!value;draw();},setEditingMemory:(value:CameraMemory|null)=>{workshopMemory=value;},editingMemory:()=>workshopMemory??(nativePreview&&freeCamera?freeCamera:memory()),loadMemory,restoreFree,
    loadCamera:(key:string)=>{cameraOwnerKey=key;nativePreview=false;previewTarget=null;renderer.clippingPlanes=[];freeCamera=null;const saved=cameraMemory.get(key)??readPref<CameraMemory|null>('camera:'+key,null);if(saved)loadMemory(saved);else fit(false);},
-   nativeCamera:(id:number,room?:[number,number])=>{const p=latest.current;if(!p.level)return;const target:CameraViewTarget=room?{kind:'screen',id,room:[...room]}:{kind:'camera',id},frame=cameraViewFrame(p.level,p.cameraConfig,target,framingRect(element.clientWidth,element.clientHeight,ratioRef.current).aspect);if(!frame){setMessage('没有可用镜头，请先在镜头清单选择玩法镜头');return;}if(!nativePreview)freeCamera=memory();nativePreview=true;previewTarget=target;camera.setProjection(false,camera.position.distanceTo(controls.target));renderer.clippingPlanes=[];setMessage(room?'分屏构图 · 与编辑该屏使用相同取景；拖动可返回自由视角':'镜头构图 · 与编辑取景一致；拖动可返回自由视角');draw();},
+   nativeCamera:(id:number,room?:[number,number])=>{const p=latest.current;if(!p.level)return;const target:CameraViewTarget=room?{kind:'screen',id,room:[...room]}:{kind:'camera',id},frame=cameraViewFrame(p.level,p.cameraConfig,target,framingRect(element.clientWidth,element.clientHeight,ratioRef.current).aspect);if(!frame){setMessage('没有可用镜头，请先在镜头清单选择玩法镜头');return;}if(!nativePreview)freeCamera=memory();nativePreview=true;previewTarget=target;camera.setProjection(false,camera.position.distanceTo(controls.target));renderer.clippingPlanes=[];setMessage(frame.orthographicSpan!==undefined?'总览预览 · 俯视；拖动可返回自由视角':room?'分屏构图 · 与编辑该屏使用相同取景；拖动可返回自由视角':'镜头构图 · 与编辑取景一致；拖动可返回自由视角');draw();},
    setGhost:async(key:string)=>{const request=++ghostRequest;surfaceIndex.current=0;placementOrigin=null;ghostReady=false;ghostView=null;ghost.visible=false;ghostModel.visible=true;for(const child of [...ghost.children])if(child!==ghostModel)ghost.remove(child);clearRectangle();disposeGhostResources(ghostModel);ghostModel.clear();if(!key)return;const resourceSample=perf.begin();const temp=placeholder();temp.position.z=.5;temp.userData.ownedGeometry=true;temp.userData.ownedMaterial=true;ghostModel.add(temp);
     try{const bundle=latest.current.placing?.bundle;const view=bundle?await cachedRegionView(bundle):await presetView(key);if(request!==ghostRequest||!alive)return;ghostView=view;const result=new T.Group();for(const cell of view.terrain??[]){const cube=placeholder();cube.position.set(cell.x,cell.y,cell.z-.5);cube.userData.ownedGeometry=true;cube.userData.ownedMaterial=true;result.add(cube);}for(const water of view.waters??[]){const cells=water.cells.flatMap((v,i)=>waterWet(v)?[i]:[]);if(cells.length>30000)continue;const m=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0x73c2df,transparent:true,opacity:latest.current.placementPreferences.opacity,side:T.DoubleSide,depthWrite:false}),cells.length);m.userData.ownedGeometry=true;m.userData.ownedMaterial=true;cells.forEach((n,i)=>m.setMatrixAt(i,new T.Matrix4().makeTranslation(water.x+n%water.width,water.y+Math.floor(n/water.width),water.z)));result.add(m);}for(const e of view.entities){if(!e.position||e.generatedSurface||['Wall_Set','Ocean_Map','Group'].includes(e.type))continue;const g=new T.Group();g.position.fromArray(e.position);if(e.rotation)g.quaternion.fromArray(e.rotation);if(e.scale)g.scale.fromArray(e.scale);if(e.type==='Level_Entry')g.scale.multiplyScalar(entryModelSize(e));try{if(e.mesh){const mesh=await assets.entity(e);mesh.material=(Array.isArray(mesh.material)?mesh.material:[mesh.material]).map(m=>{return previewMaterial(m,latest.current.placementPreferences.opacity);});mesh.userData.ownedMaterial=true;g.add(mesh);}else{const mesh=placeholder();mesh.userData.ownedMaterial=true;mesh.userData.ownedGeometry=true;g.add(mesh);}}catch(error){setWarning(String(error));const fallback=placeholder();fallback.userData.ownedGeometry=true;fallback.userData.ownedMaterial=true;g.add(fallback);}result.add(g);}if(request!==ghostRequest||!alive){disposeGhostResources(result);return;}
     // Only dispose owned ghost resources; native geometry is shared with the scene.

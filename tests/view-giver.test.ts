@@ -7,6 +7,8 @@ import {applyProject,buildChanges,levelView} from '../src/core/project';import {
 import {cameraEditConfig,newCameraClone,sourceCamera} from '../src/core/camera-objects';
 import {linkViewGiver} from '../src/core/view-giver';import {cameraViewGivers} from '../src/camera-switching';
 import {validateReferences} from '../src/core/mechanisms';
+import {cameraViewFrame} from '../src/camera-math';
+import {writeRuntimeEntities} from '../src/core/runtime-views';
 import type {CameraPose,EditorProject,EntityView,ViewGiverLinkRequest} from '../src/shared';
 
 test('视角卷轴与相机辅助模型按类型区分，默认可见可选，不受装饰开关误隐藏',()=>{
@@ -80,7 +82,21 @@ test('单屏构建用卷轴解锁命名总览，规则分屏保留原生 ID，�
  assert.deepEqual(writeEntities(applyProject(pkg!,authored,c!)),before);
 
  const split={...authored,camera:{...authored.camera!,mode:'screens' as const}};
- assert.deepEqual(writeEntities(built(split)),writeEntities(applyProject(pkg!,split,c!)));
+ const splitAuthored=applyProject(pkg!,split,c!),splitBuilt=built(split);
+ const originalScroll=splitAuthored.records.find(r=>r.id===id)!,runtimeScroll=splitBuilt.records.find(r=>r.id===id)!;
+ assert.equal(c!.get(originalScroll,'viewpoint_name',''),'');
+ assert.equal(c!.get(runtimeScroll,'viewpoint_name'),'overview');
+ assert.equal(c!.get(runtimeScroll,'map_overview_id',0),0);
+ assert.equal(c!.get(runtimeScroll,'map_overview_id_2'),map.id);
+ const nonTerrain=(r:typeof originalScroll)=>r.id!==id&&!(r.type==='Inanimate'&&r.diff.includes('editor_voxel_'));
+ assert.deepEqual(splitBuilt.records.filter(nonTerrain),splitAuthored.records.filter(nonTerrain));
+
+ const onlyFirst=link({...p,camera:{...p.camera!,mode:'screens'}},map.id,'overview').project;
+ const firstScroll=built(onlyFirst).records.find(r=>r.id===id)!;
+ assert.equal(c!.get(firstScroll,'viewpoint_name'),'overview');
+ assert.equal(c!.get(firstScroll,'map_overview_id'),map.id);
+ assert.equal(c!.get(firstScroll,'map_overview_id_2',0),0);
+
  const extra=link(authored,view(p).camera!.controls.find(v=>!v.overview)!.id),extraFile=built(extra.project);
  const extraScroll=extraFile.records.find(r=>r.id===id)!,extraCamera=extraFile.records.find(r=>r.id===extra.cameraId)!;
  assert.equal(c!.get(extraScroll,'viewpoint_name'),c!.get(extraCamera,'entity_name'));
@@ -106,6 +122,38 @@ test('分屏中从正常游玩镜头复制的卷轴视角写入原生总览槽�
  assert.deepEqual(built.records.find(r=>r.id===main.id)!.diff,authored.records.find(r=>r.id===main.id)!.diff);
  assert.deepEqual(writeEntities(applyProject(pkg!,project,c!)),before);
  assert.deepEqual(validateReferences(c!,built),[]);
+});
+
+test('多层分屏为卷轴选取同层总览，关联范围跟随，编辑器只预览俯视构图',{skip:!available},()=>{
+ const p=fixture(),source=sourceCamera(c!,pkg!,'overview');
+ p.camera=cameraEditConfig({mode:'screens'},newCameraClone(c!,applyProject(pkg!,p,c!),source.file,source.root.id,[0,0,0],source.template));
+ const map=view(p).camera!.controls.find(v=>v.overview)!;
+ const authored=applyProject(pkg!,link(p,map.id,'overview').project,c!);
+ const settings=authored.records.find(r=>r.type==='Settings')!,scroll=authored.records.find(r=>r.id===id)!;
+ const camera=authored.records.find(r=>r.id===map.id)!,markerSource=sourceCamera(c!,pkg!,'overview-region').root;
+ const [groundMarker,upperScroll]=[id+400,id+401];
+ authored.records=authored.records.map(r=>r===settings?c!.patch(r,{has_upper_layer:true,skyground_barrier:5}):r===camera?c!.patch(r,{'position.z':19,'visual_position.z':19}):r);
+ authored.records.push(
+  {...c!.patch(scroll,{'position.z':18}),id:upperScroll},
+  {...c!.patch(markerSource,{overhead_map_id:map.id,use_for_overhead:true,'position.x':4,'position.y':7,'position.z':0,'props.box_extents.x':6,'props.box_extents.y':4}),id:groundMarker},
+ );
+ const bytes=writeEntities(authored),runtime=parseEntities(writeRuntimeEntities(authored,c!));
+ const record=(id:number)=>runtime.records.find(r=>r.id===id)!;
+ const groundCamera=Number(c!.get(record(id),'map_overview_id'));
+ assert.notEqual(groundCamera,map.id);
+ assert.equal(c!.get(record(groundCamera),'position.z'),0);
+ assert.equal(c!.get(record(id),'viewpoint_name'),'overview');
+ assert.equal(c!.get(record(upperScroll),'map_overview_id'),map.id);
+ assert.equal(c!.get(record(groundMarker),'overhead_map_id'),groundCamera);
+ assert.deepEqual(writeEntities(authored),bytes);
+
+ const level=levelView(pkg!,p.template,authored,c!),target={kind:'camera' as const,id:map.id};
+ const ground=cameraViewFrame(level,{mode:'screens',controls:[{id:map.id,overviewFloor:'ground'}]},target,1.5)!;
+ assert.deepEqual(ground.target,[4,7,0]);
+ assert.deepEqual(ground.position.slice(0,2),[4,7]);
+ assert.equal(ground.orthographicSpan,8);
+ assert.equal(ground.ceiling,5);
+ assert.equal(cameraViewFrame(level,{mode:'single'},target)?.orthographicSpan,undefined);
 });
 
 test('同名辅助镜头选择后获得唯一原生名称，不篡改其他相机与未知目标',{skip:!available},()=>{

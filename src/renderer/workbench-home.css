@@ -107,6 +107,10 @@
 .hub-nav-footer{margin-top:auto}
 .hub-appearance{display:flex;align-items:center;gap:6px;margin:0 8px 10px}
 .hub-appearance select{max-width:110px}
+.hub-shell .hub-appearance .hub-workspace-settings{
+  width:28px;min-height:28px;border-color:transparent;background:transparent;color:var(--hub-muted)
+}
+.hub-shell .hub-appearance .hub-workspace-settings:hover{background:var(--hub-active);color:var(--hub-text)}
 .hub-shell :is(input,textarea,select){background:var(--hub-field)}
 .hub-shell :is(input,textarea)::placeholder{color:var(--hub-muted)}
 .hub-shell .hub-search input{background:none}

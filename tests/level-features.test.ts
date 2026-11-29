@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {GamePackage,sha256} from '../src/core/package';
-import {parseEntities,writeEntities} from '../src/core/entities';
+import {parseEntities,position,writeEntities} from '../src/core/entities';
 import {ExeReflection} from '../src/core/reflection';
 import {PropertyCodec} from '../src/core/properties';
-import {applyProject,levelView,validateProject} from '../src/core/project';
+import {applyProject,buildChanges,levelView,validateProject} from '../src/core/project';
 import {captureRegion,stampPaint,validateBundle} from '../src/core/regions';
 import {createBlank} from '../src/core/blank';
+import {configureCameraLayers} from '../src/core/camera';
+import {cameraFrame,patchPoseParameters} from '../src/camera-math';
+import {readCameraLayers,validateCameraLayers} from '../src/camera-layers';
 import {newWorld,WorldCompiler} from '../src/core/world';
 import {upgradeSpatialWorld} from '../src/world-space';
 import {levelSettingsFields} from '../src/level-settings';
 import {withPrismColors} from '../src/prism-settings';
 import {terrainPlacementFaces,terrainTint} from '../src/terrain-paint';
-import {changedPowerRooms,roomBoundaryOpacity,roomPowerObjects} from '../src/room-power';
+import {changedPowerRooms,roomBoundaryOpacity,roomPowerObjects,roomPowerPreviewZ} from '../src/room-power';
 import {diffPreview} from '../src/preview-delta';
 import type {EditorProject,EditOp,Vec3} from '../src/shared';
 
@@ -36,6 +39,96 @@ test('验证时序字段与地形色，三棱镜保留非波段标志',()=>{
   assert.equal(withPrismColors(4096+15,43),4096+43);
 });
 
+test('分层拒绝重复镜头、倒置分界及超出楼层的基准 Z',()=>{
+  assert.throws(()=>validateCameraLayers({ground:{cameraId:1},underground:{enabled:true,boundaryZ:-2,cameraId:1}}),/每层需要一台不同/);
+  assert.throws(()=>validateCameraLayers({ground:{},underground:{enabled:true,boundaryZ:2},sky:{enabled:true,boundaryZ:0}}),/地下分界 Z 必须低于/);
+  assert.throws(()=>validateCameraLayers({ground:{},underground:{enabled:true,boundaryZ:-2,baseZ:-1}}),/基准 Z 必须在该层/);
+});
+
+test('空白关卡新增地下层并分别保存取景，关闭和重开可复用地下镜头',{skip:!native},()=>{
+  const {pkg,codec,hash}=source();
+  const blank={...createBlank(hash,'test',16,12),camera:{mode:'screens' as const,origin:[0,0] as [number,number],screenSize:[8,6] as [number,number]}};
+  const compile=(camera:EditorProject['camera'])=>applyProject(pkg,{...blank,camera},codec);
+  const config=configureCameraLayers(codec,pkg,compile(blank.camera),blank.camera,{ground:{baseZ:0},underground:{enabled:true,boundaryZ:-2.5,baseZ:-6}},[]);
+  const ground=config.layerSettings!.ground.cameraId!,underground=config.layerSettings!.underground!.cameraId!;
+  assert.notEqual(ground,underground);
+  const first=levelView(pkg,blank.template,compile(config),codec);
+  assert.deepEqual(first.camera!.screenSize,[8,6]);
+  assert.deepEqual(first.camera!.layers,[{kind:'underground',cameraId:underground,boundaryZ:-2.5,baseZ:-6},{kind:'ground',cameraId:ground,boundaryZ:undefined,baseZ:0}]);
+  assert.equal(cameraFrame(first,config,ground,[1,0])!.target[2],0);
+  assert.equal(cameraFrame(first,config,underground,[1,0])!.target[2],-6);
+
+  const edited=patchPoseParameters(first,config,underground,{fov:55,upDistance:12},[1,0])!;
+  const reloaded=JSON.parse(JSON.stringify(edited)) as EditorProject['camera'];
+  const file=parseEntities(writeEntities(compile(reloaded)));
+  const cameras=levelView(pkg,blank.template,file,codec).camera!;
+  assert.equal(cameras.controls.find(c=>c.id===ground)!.fov,first.camera!.controls.find(c=>c.id===ground)!.fov);
+  assert.equal(cameras.controls.find(c=>c.id===underground)!.fov,55);
+  assert.equal(cameras.controls.find(c=>c.id===underground)!.upDistance,12);
+  const settings=file.records.find(r=>r.type==='Settings')!;
+  assert.equal(codec.get(settings,'has_lower_layer'),true);
+  assert.equal(codec.get(settings,'underground_barrier'),-2.5);
+  assert.equal(codec.get(settings,'underground_z0'),-6);
+  assert.equal(levelView(pkg,blank.template,compile({...edited,mode:'single'}),codec).camera!.perScreen,false);
+  const disabled=structuredClone(edited.layerSettings!);
+  disabled.underground!.enabled=false;
+  const off=configureCameraLayers(codec,pkg,file,edited,disabled,[]);
+  const offFile=compile(off);
+  const offView=levelView(pkg,blank.template,offFile,codec);
+  assert.equal(offView.camera!.layered,false);
+  assert.equal(offView.camera!.controls.find(c=>c.id===underground)!.primary,false);
+  disabled.underground!.enabled=true;
+  disabled.underground!.baseZ=-8;
+  const on=configureCameraLayers(codec,pkg,offFile,off,disabled,[]);
+  const onView=levelView(pkg,blank.template,compile(on),codec);
+  assert.equal(onView.camera!.layers?.find(l=>l.kind==='underground')?.cameraId,underground);
+  assert.equal(cameraFrame(onView,on,underground)!.fov,55);
+  assert.equal(cameraFrame(onView,on,underground)!.target[2],-8);
+});
+
+test('改原版地下分界时保留原镜头和引用',{skip:!native},()=>{
+  const {pkg,codec,hash}=source(),template='promesst1_streamlined';
+  const project={...draft,sourceHash:hash,template},original=applyProject(pkg,project,codec);
+  const before=levelView(pkg,template,original,codec).camera!;
+  const request=readCameraLayers(before);
+  request.underground!.boundaryZ=-3.25;
+  const camera=configureCameraLayers(codec,pkg,original,undefined,request,[]);
+  const compiled=applyProject(pkg,{...project,camera},codec);
+  const after=levelView(pkg,template,compiled,codec).camera!;
+  assert.equal(camera.edits,undefined);
+  assert.deepEqual(after.controls,before.controls);
+  assert.deepEqual(after.screenSize,before.screenSize);
+  assert.equal(after.layers?.find(l=>l.kind==='underground')?.boundaryZ,-3.25);
+  const lighting=(file:typeof original)=>file.records.filter(r=>r.type==='Sun'||r.type==='Sky');
+  assert.deepEqual(lighting(compiled),lighting(original));
+});
+
+test('自制关卡启用天空和地下层后，运行包每层都有太阳与天空背景',{skip:!native},()=>{
+  const {pkg,codec,hash}=source();
+  const blank=createBlank(hash,'test');
+  const original=applyProject(pkg,blank,codec);
+  const camera=configureCameraLayers(codec,pkg,original,blank.camera,{
+    ground:{baseZ:0}, underground:{enabled:true,boundaryZ:-2,baseZ:-5}, sky:{enabled:true,boundaryZ:5,baseZ:8},
+  },[]);
+  const file=parseEntities(writeEntities(applyProject(pkg,{...blank,camera},codec)));
+  for(const type of ['Sun','Sky']){
+    const template=original.records.find(r=>r.type===type)!;
+    const rows=file.records.filter(r=>r.type===type);
+    assert.equal(rows.length,3);
+    assert.equal(new Set(rows.map(r=>r.id)).size,3);
+    assert.deepEqual(rows.find(r=>r.id===template.id),template);
+    const copies=rows.filter(r=>r.id!==template.id);
+    assert.deepEqual(copies.map(r=>codec.get(r,'position.z')).sort((a,b)=>Number(a)-Number(b)),[-5,8]);
+    for(const r of copies){
+      const field=type==='Sun'?'sun_brightness':'brightness';
+      assert.equal(codec.get(r,field),codec.get(template,field));
+      assert.equal(codec.get(r,'visual_position.z'),codec.get(r,'position.z'));
+    }
+  }
+  const single=applyProject(pkg,{...blank,camera:{...camera,mode:'single'}},codec);
+  assert.equal(single.records.filter(r=>r.type==='Sun'||r.type==='Sky').length,2);
+});
+
 test('西 1 保留 6×6，镜头改构图不动分屏，新增分屏显式写入 16×16',{skip:!native},()=>{
   const {pkg,codec,hash}=source();
   const west={...draft,sourceHash:hash,template:'promesst1_streamlined'};
@@ -45,6 +138,12 @@ test('西 1 保留 6×6，镜头改构图不动分屏，新增分屏显式写入
   assert.deepEqual(view.camera!.screenSize,[6,6]);
   assert.equal(Math.round(view.levelSettings!.roomGlow!*10),7);
   assert.ok(Math.abs(roomBoundaryOpacity(view.levelSettings)-.7)<1e-6);
+  const underground=view.camera!.layers!.find(layer=>layer.kind==='underground')!;
+  const undergroundZ=roomPowerPreviewZ(view,underground.cameraId!,0);
+  assert.equal(roomPowerPreviewZ(view,underground.cameraId!,-10),-10);
+  const undergroundPower=roomPowerObjects(view,{size:view.camera!.screenSize,origin:view.camera!.origin},undergroundZ);
+  assert.ok(undergroundPower.some(entry=>entry.type==='Gem_Slot'&&entry.at[2]===-10));
+  assert.ok(undergroundPower.every(entry=>entry.at[2]<underground.boundaryZ!));
   const noBoundary=levelView(pkg,'annoying_orange_v3',undefined,codec);
   assert.equal(noBoundary.camera!.perScreen,true);
   assert.equal(roomBoundaryOpacity(noBoundary.levelSettings),0);
@@ -124,6 +223,9 @@ test('地形刷色只写可见表面，复制时旋转侧面，移除后恢复�
   const saved=parseEntities(writeEntities(file));
   const wall=saved.records.find(r=>r.type==='Inanimate'&&Math.abs(Number(codec.get(r,'position.x'))+.51)<1e-6&&codec.get(r,'position.y')===0)!;
   assert.ok(Math.abs(Number(codec.get(wall,'tint_color_a.x'))-terrainTint(brush.color)[0])<1e-6);
+  assert.deepEqual(codec.get(wall,'materials'),['White']);
+  const blankSurface=applyProject(pkg,blank,codec).records.find(r=>r.type==='Inanimate'&&String(codec.get(r,'entity_name','')).startsWith('editor_voxel_'))!;
+  assert.deepEqual(codec.get(blankSurface,'materials'),['White']);
   const delta=diffPreview(before,preview,{scene:'blank',revision:2,baseRevision:1});
   assert.ok(delta.chunks?.some(([_,cells])=>cells.some(c=>c.colors?.[1]===brush.color)));
   const bounds={min:[0,0,0] as Vec3,max:[0,0,0] as Vec3};
@@ -135,4 +237,39 @@ test('地形刷色只写可见表面，复制时旋转侧面，移除后恢复�
   const view=levelView(pkg,blank.template,after,codec);
   assert.equal(view.terrain!.find(c=>c.x===0&&c.y===0)?.colors?.[1],'#283752');
   assert.equal(view.terrain!.find(c=>c.x===9&&c.y===9&&c.z===2)?.colors?.[3],brush.color);
+});
+
+test('游戏导出按最终地形剔除内部面，挖掉相邻格后外侧重新出现',{skip:!native},()=>{
+  const {pkg,codec,hash}=source();
+  const draft=createBlank(hash,'test',4,4);
+  const change=(x:number,y:number,z:number,solid=true):EditOp=>({kind:'terrain',id:0,cells:[{x,y,z,solid}]});
+  const project={...draft,operations:[
+    change(1,1,2),change(2,1,2),change(1,1,3),
+    {kind:'terrainPaint',id:0,faces:[{cell:[1,1,2],face:1,color:'#e98150'}]} satisfies EditOp,
+  ]};
+  const raw=applyProject(pkg,project,codec);
+  const runtime=(p:EditorProject)=>parseEntities(buildChanges(pkg,p,codec).get('data-common/'+p.name+'.entities')!);
+  const face=(file:typeof raw,cell:Vec3,point:Vec3)=>file.records.find(record=>
+    record.type==='Inanimate'&&codec.get(record,'entity_name','')==='editor_voxel_'+cell.join(',')&&
+    position(record)?.every((n,i)=>Math.abs(n-point[i])<.0001)
+  );
+  const out=runtime(project);
+  assert.ok(face(raw,[1,1,2],[1.5,1,2.5]));
+  assert.equal(face(out,[1,1,2],[1.5,1,2.5]),undefined);
+  assert.equal(face(out,[2,1,2],[1.5,1,2.5]),undefined);
+  assert.equal(face(out,[1,1,2],[1,1,3]),undefined);
+  assert.ok(face(out,[1,1,3],[1,1,4]));
+  const painted=face(raw,[1,1,2],[.49,1,2.5])!;
+  assert.ok(painted);
+  const exportedPainted=out.records.find(record=>record.id===painted.id)!;
+  for(const axis of ['x','y']){
+    assert.ok(Math.abs(Number(codec.get(exportedPainted,'scale.'+axis))-.965)<1e-6);
+    assert.ok(Math.abs(Number(codec.get(face(out,[1,1,3],[1,1,4])!,'scale.'+axis))-.965)<1e-6);
+  }
+  for(const key of ['materials','tint_color_a.x','tint_color_a.y','tint_color_a.z'])assert.deepEqual(codec.get(exportedPainted,key),codec.get(painted,key));
+  assert.deepEqual(out.records.filter(record=>record.type==='Wall_Set'),raw.records.filter(record=>record.type==='Wall_Set'));
+
+  const carved=runtime({...project,operations:[...project.operations,change(2,1,2,false),change(1,1,3,false)]});
+  assert.ok(face(carved,[1,1,2],[1.5,1,2.5]));
+  assert.ok(face(carved,[1,1,2],[1,1,3]));
 });

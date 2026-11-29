@@ -1,10 +1,11 @@
 import {nativeVerticalFov} from './native-camera-rules';
 import {offsetPose,nativeScreenParameters,transformPose,normalizedPose} from './camera-pose';
-import * as T from'three';import type{CameraConfig,LevelView,NativeCameraView,Vec3}from'./shared';import{overviewRegion}from'./editor-math';import{cameraLayer,screenLayout}from'./camera-layout';
+import {cameraFloorAt} from './camera-layers';
+import * as T from'three';import type{CameraConfig,LevelView,NativeCameraView,Vec3}from'./shared';import{overviewCameraForPreview,overviewRegion}from'./editor-math';import{cameraLayer,screenLayout}from'./camera-layout';
 export function cameraOffset(up:number,south:number,yaw=0):Vec3{const a=yaw*Math.PI/180;return[Math.sin(a)*south,-Math.cos(a)*south,up];}
 export function cameraFrame(level:LevelView,config:CameraConfig|undefined,id:number,room:[number,number]=[0,0],aspect=16/9){
  const c=effectiveCamera(level,config,id);if(!c)return null;const screens=c.primary&&!c.overview&&screenLayout(level,config).enabled,{size,origin}=screenLayout(level,config),override=config?.controls?.find(o=>o.id===id),fov=nativeVerticalFov(screens?override?.screenFov??c.fov:c.fov,aspect);
- const target:Vec3=screens?[origin[0]+(room[0]+.5)*size[0]-.5,origin[1]+(room[1]+.5)*size[1]-.5,c.target[2]]:[...c.target];
+ const target:Vec3=screens?[origin[0]+(room[0]+.5)*size[0]-.5,origin[1]+(room[1]+.5)*size[1]-.5,level.camera?.layers?.find(layer=>layer.cameraId===id)?.baseZ??c.target[2]]:[...c.target];
  if(!screens&&override?.nativePose)return{...offsetPose(override.nativePose,[0,0,0]),fov};
  if(override?.pose&&(screens||!screenLayout(level,config).enabled&&override.screenFov===undefined&&config?.screenCameraId!==id))return{...offsetPose(override.pose,screens?[target[0],target[1],0]:[0,0,0]),fov};
  if(c.overview){if(override?.target||override?.upDistance!==undefined||override?.southDistance!==undefined)return{position:cameraOffset(c.upDistance,c.southDistance,c.yaw).map((n,i)=>n+c.target[i])as Vec3,target:c.target,up:[0,1,0]as Vec3,fov};const r=overviewRegion(level,c);return{position:[r.center[0],r.center[1],r.center[2]+Math.max(c.upDistance,Math.max(...r.extents)*4)]as Vec3,target:r.center,up:[0,1,0]as Vec3,fov};}
@@ -47,7 +48,7 @@ export function poseCameraChange(level:LevelView,config:CameraConfig|undefined,i
  }
  delete next.position;delete next.target;delete next.yaw;
  if(index<0)controls.push(next);else controls[index]=next;
- return{...config,mode:screen?'screens':config?.mode??'single',...(screen?{screenCameraId:id}:{}),controls};
+ return{...config,mode:screen?'screens':config?.mode??'single',...(screen&&!level.camera?.layered?{screenCameraId:id}:{}),controls};
 }
 /** Editing a Camera_Control never implicitly enters a room or changes runtime mode. */
 export function cameraObjectFrame(level:LevelView,config:CameraConfig|undefined,id:number,aspect=16/9){const source=level.camera?.controls.find(c=>c.id===id);if(!source)return null;const control=config?.controls?.find(c=>c.id===id),fov=nativeVerticalFov(control?.fov??source.fov,aspect);if(control?.nativePose)return{...offsetPose(control.nativePose,[0,0,0]),fov};const screen=config?.mode==='screens'||config?.mode!=='single'&&level.camera?.perScreen;if(!screen&&control?.pose&&control.screenFov===undefined&&config?.screenCameraId!==id)return{...offsetPose(control.pose,[0,0,0]),fov};const q=new T.Quaternion(...source.rotation),position=source.resolvedPosition??source.position,target=source.resolvedTarget&&new T.Vector3(...source.resolvedTarget).distanceToSquared(new T.Vector3(...position))>1e-8?source.resolvedTarget:new T.Vector3(...position).addScaledVector(new T.Vector3(1,0,0).applyQuaternion(q),Math.max(1,Math.hypot(source.upDistance,source.southDistance))).toArray()as Vec3;return{position:[...position]as Vec3,target:[...target]as Vec3,up:new T.Vector3(0,0,1).applyQuaternion(q).toArray()as Vec3,fov};}
@@ -82,4 +83,21 @@ export function fitCameraToBounds(bounds:T.Box3,target:Vec3,up:number,south:numb
 
 export type CameraViewTarget={kind:'camera';id:number}|{kind:'screen';id:number;room:[number,number]};
 /** Camera objects keep their world pose; a screen applies the shared pose at its room center. */
-export function cameraViewFrame(level:LevelView,config:CameraConfig|undefined,target:CameraViewTarget,aspect=16/9){return target.kind==='screen'?cameraFrame(level,config,target.id,target.room,aspect):cameraObjectFrame(level,config,target.id,aspect);}
+export type CameraPreviewFrame={position:Vec3;target:Vec3;up:Vec3;fov:number;orthographicSpan?:number;ceiling?:number};
+
+export function cameraViewFrame(level:LevelView,config:CameraConfig|undefined,target:CameraViewTarget,aspect=16/9):CameraPreviewFrame|null{
+ if(target.kind==='screen')return cameraFrame(level,config,target.id,target.room,aspect);
+ const camera=level.camera?.controls.find(c=>c.id===target.id);
+ if(camera?.overview&&screenLayout(level,config).enabled){
+  const effective=overviewCameraForPreview(level,camera,config);
+  const {center,extents}=overviewRegion(level,effective);
+  const fov=nativeVerticalFov(camera.fov,aspect);
+  const halfHeight=Math.max(extents[1],extents[0]/aspect);
+  const height=Math.max(halfHeight,extents[2])+8;
+  const floor=cameraFloorAt(level.camera!,effective.position[2]);
+  const nextFloor=floor==='underground'?'underground':floor==='ground'?'sky':undefined;
+  const ceiling=nextFloor?level.camera?.layers?.find(layer=>layer.kind===nextFloor)?.boundaryZ:undefined;
+  return {position:[center[0],center[1],center[2]+height]as Vec3,target:center,up:[0,1,0]as Vec3,fov,orthographicSpan:2*halfHeight,ceiling};
+ }
+ return cameraObjectFrame(level,config,target.id,aspect);
+}

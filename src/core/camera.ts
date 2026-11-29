@@ -6,8 +6,10 @@ import{validatePose,nativePoseRotation,nativeScreenPose,nativeScreenParameters,o
 import{selectedScreenCamera}from'../screen-camera';
 import{cameraTarget}from'../camera-math';
 import{cameraLayer}from'../camera-layout';
-import{applyCameraEdits,validateCameraEdits,exposureFields,cameraCategory,cameraManaged,cameraObjectLabel}from'./camera-objects';import type{GamePackage}from'./package';
-import type {CameraConfig,CameraView,Vec3} from '../shared';
+import {cameraFloorAnchor,cameraLayerKinds,defaultLayerBase,defaultLayerBoundary,layerAtHeight,validateCameraLayers,type CameraLayerKind} from '../camera-layers';
+import {nextEntityId} from '../editor-organization';
+import{applyCameraEdits,validateCameraEdits,exposureFields,cameraCategory,cameraManaged,cameraObjectLabel,cameraEditConfig,newCameraClone,sourceCamera}from'./camera-objects';import type{GamePackage}from'./package';
+import type {CameraConfig,CameraLayerSettings,CameraView,Vec3} from '../shared';
 import type {EntityFile} from './entities';
 import type {PropertyCodec} from './properties';
 import {Matrix4,Quaternion,Vector3}from'three';import type{EntityRecord}from'./entities';
@@ -16,12 +18,14 @@ export function aimCamera(c:PropertyCodec,r:EntityRecord,target:Vec3,up:number,s
 
 export function validateCamera(config:CameraConfig|undefined){
   if(!config)return;validateCameraEdits(config.edits);
+  if(config.layerSettings!==undefined)validateCameraLayers(config.layerSettings);
   if(!['template','single','screens'].includes(config.mode))throw new Error('相机模式无效');
   if(config.screenCameraId!==undefined&&(!Number.isInteger(config.screenCameraId)||config.screenCameraId<1||config.screenCameraId>0xffffffff))throw Error('分屏取景镜头标识无效');
   // In single-camera mode screenSize can cover the entire logic grid for power and room effects.
   const screenLimit=config.mode==='single'?1_000_000:512;
   for(const [key,min,max,integer]of [['screenSize',1,screenLimit,true],['origin',-10000,10000,true],['margins',0,100,true]]as const){const pair=config[key];if(pair&&(!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isFinite(n)&&n>=min&&n<=max&&(!integer||Number.isInteger(n)))))throw new Error('相机分区参数无效：'+key);}
   if(config.controls&&(!Array.isArray(config.controls)||config.controls.length>100))throw new Error('相机数量无效');
+  for(const control of config.controls??[])if(control.overviewFloor!==undefined&&!cameraLayerKinds.includes(control.overviewFloor))throw Error('无效的总览楼层');
   const seen=new Set<number>();
   for(const control of config.controls??[]){if(!Number.isInteger(control.id)||control.id<1||seen.has(control.id))throw new Error('相机标识无效或重复');seen.add(control.id);if(control.nativePose)validatePose(control.nativePose);if(control.pose){validatePose(control.pose);if(control.position||control.target||control.yaw!==undefined)throw Error('完整镜头姿态不能同时包含旧位置或朝向覆盖');}if(control.yaw!==undefined&&(!Number.isFinite(control.yaw)||Math.abs(control.yaw)>360||!control.target||config.mode==='screens'&&control.yaw!==0))throw Error('镜头水平旋转需要单场景模式和构图目标');if(control.target&&(!Array.isArray(control.target)||control.target.length!==3||!control.target.every(n=>Number.isFinite(n)&&Math.abs(n)<100000)))throw new Error('相机构图目标无效');if(control.position&&control.target)throw new Error('相机不能同时指定原始位置和构图目标');if(control.position&&(!Array.isArray(control.position)||control.position.length!==3||!control.position.every(n=>Number.isFinite(n)&&Math.abs(n)<100000)))throw new Error('相机位置无效');for(const [key,min,max]of [['upDistance',.1,2000],['southDistance',0,2000],['lookAtSouthDistance',-2000,2000],['fov',5,120],['panRate',.01,100],['screenFov',5,120],['screenPanRate',.01,100]]as const){const n=control[key];if(n!==undefined&&(!Number.isFinite(n)||n<min||n>max))throw new Error('镜头参数无效：'+key);}}
 }
@@ -50,7 +54,8 @@ function inheritOverviewExposure(c:PropertyCodec,file:EntityFile,config:CameraCo
 export function applyCamera(c:PropertyCodec,file:EntityFile,config:CameraConfig|undefined,pkg?:GamePackage){
   validateCamera(config);
   const inheritedExposure=applyCameraEdits(c,file,config?.edits,pkg);
-  if(!config||config.mode==='template'&&!config.controls?.some(c=>c.nativePose)){
+  if(config?.mode==='screens'&&config.layerSettings)applyCameraLayers(c,file,config.layerSettings);
+  if(!config||config.mode==='template'&&!config.controls?.some(c=>c.nativePose||c.overviewFloor)){
     inheritOverviewExposure(c,file,config,inheritedExposure);
     return;
   }
@@ -124,11 +129,128 @@ export function applyCamera(c:PropertyCodec,file:EntityFile,config:CameraConfig|
     return c.patch(r,values);
   });
   file.records=file.records.map(r=>{const p=anchors.get(r.id);if(!p)return r;const values:Record<string,number>={};['x','y','z'].forEach((a,i)=>{values['position.'+a]=p[i];values['visual_position.'+a]=p[i];});return c.patch(r,values);});
+  if(screensEnabled&&config.controls?.some(control=>control.overviewFloor)){
+    const view=cameraView(c,file);
+    const floors=new Map(config.controls.map(control=>[control.id,control.overviewFloor]));
+    file.records=file.records.map(record=>{
+      const floor=floors.get(record.id);
+      if(!floor||cameraCategory(c,record)!=='overview')return record;
+      const z=cameraFloorAnchor(view,floor);
+      return z===undefined?record:c.patch(record,{'position.z':z,'visual_position.z':z});
+    });
+  }
   inheritOverviewExposure(c,file,config,inheritedExposure);
 }
 
 function hasCameraLayers(c:PropertyCodec,settings:EntityRecord|undefined){
  return Boolean(settings&&(c.get(settings,'has_lower_layer',false)||c.get(settings,'has_upper_layer',false)));
+}
+
+export function configureCameraLayers(c:PropertyCodec,pkg:GamePackage,file:EntityFile,previous:CameraConfig|undefined,request:CameraLayerSettings,reserved:Iterable<number>) {
+ validateCameraLayers(request);
+ const layerSettings=structuredClone(request);
+ const view=cameraView(c,file);
+ const used=new Set(reserved);
+ let config:CameraConfig={...previous,mode:'screens',layerSettings};
+ const ground=view.layers?.find(layer=>layer.kind==='ground')?.cameraId??selectedScreenCamera(view,previous)?.id;
+ for(const kind of cameraLayerKinds){
+  const layer=layerSettings[kind];
+  if(!layer||kind!=='ground'&&!layerSettings[kind]?.enabled)continue;
+  if(layer.cameraId===undefined&&kind==='ground')layer.cameraId=ground;
+  if(layer.cameraId===undefined){
+   const fallback=view.controls.find(camera=>camera.id===layerSettings.ground.cameraId);
+   const source=fallback?{file,root:file.records.find(record=>record.id===fallback.id)!}:sourceCamera(c,pkg,'play');
+   const clone=newCameraClone(c,file,source.file,source.root.id,[0,0,0],'template'in source?source.template:undefined,used);
+   if(clone.kind!=='clone')throw Error('无法创建楼层镜头');
+   layer.cameraId=clone.ids[clone.sourceId];
+   for(const id of Object.values(clone.ids))used.add(id);
+   config=cameraEditConfig(config,clone);
+   config=cameraEditConfig(config,{kind:'patch',id:layer.cameraId,values:{entity_name:kind+'_camera',position_id:0,look_at_id:0,minus_one_if_not_primary:-1}});
+   if(fallback){
+    const {fov,upDistance,southDistance,lookAtSouthDistance,panRate}=fallback;
+    const z=layer.baseZ??defaultLayerBase[kind];
+    config.controls=[...(config.controls??[]),{
+     id:layer.cameraId,screenFov:fov,screenPanRate:panRate,
+     pose:{position:[0,-southDistance,z+upDistance],target:[0,-(lookAtSouthDistance??0),z],up:[0,1,0]},
+    }];
+   }
+  }
+  const oldLayer=view.layers?.find(value=>value.kind===kind&&value.cameraId===layer.cameraId);
+  const lens=config.controls?.find(control=>control.id===layer.cameraId);
+  if(lens?.pose&&layer.baseZ!==undefined&&oldLayer?.baseZ!==layer.baseZ){
+   const pose=offsetPose(lens.pose,[0,0,layer.baseZ-lens.pose.target[2]]);
+   config.controls=config.controls!.map(control=>control.id===layer.cameraId?{...control,pose}:control);
+  }
+ }
+ config.screenCameraId=layerSettings.ground.cameraId;
+ validateCameraLayers(layerSettings);
+ return config;
+}
+
+function applyCameraLayers(c:PropertyCodec,file:EntityFile,layers:CameraLayerSettings) {
+ const underground=layers.underground?.enabled?layers.underground:undefined;
+ const sky=layers.sky?.enabled?layers.sky:undefined;
+ const lower=underground?Math.fround(underground.boundaryZ):undefined;
+ const upper=sky?Math.fround(sky.boundaryZ):undefined;
+ const settingsIndex=file.records.findIndex(r=>r.type==='Settings');
+ if(settingsIndex<0)throw Error('关卡缺少原生 Settings');
+ const settings=file.records[settingsIndex];
+ const oldLower=c.get(settings,'has_lower_layer',false)?Number(c.get(settings,'underground_barrier',defaultLayerBoundary.underground)):undefined;
+ const oldUpper=c.get(settings,'has_upper_layer',false)?Number(c.get(settings,'skyground_barrier',defaultLayerBoundary.sky)):undefined;
+ const active=[['ground',layers.ground],['underground',underground],['sky',sky]] as const;
+ const byId=new Map(file.records.map(r=>[r.id,r]));
+ for(const [,binding] of active)if(binding){
+  const record=binding.cameraId===undefined?undefined:byId.get(binding.cameraId);
+  if(!record||cameraCategory(c,record)!=='play')throw Error('每层需要一台有效的玩法镜头');
+ }
+ file.records[settingsIndex]=c.patch(settings,{
+  has_lower_layer:!!underground,has_upper_layer:!!sky,
+  ...(lower!==undefined?{underground_barrier:lower}:{}),
+  ...(upper!==undefined?{skyground_barrier:upper}:{}),
+  ...(layers.ground.baseZ!==undefined?{ground_z0:layers.ground.baseZ}:{}),
+  ...(underground?.baseZ!==undefined?{underground_z0:underground.baseZ}:{}),
+  ...(sky?.baseZ!==undefined?{skyground_z0:sky.baseZ}:{}),
+ });
+ const anchorZ=(kind:CameraLayerKind)=>{
+  const base=layers[kind]?.baseZ??Number(c.get(settings,{ground:'ground_z0',underground:'underground_z0',sky:'skyground_z0'}[kind],defaultLayerBase[kind]));
+  if(layerAtHeight(Math.fround(base),lower,upper)===kind)return base;
+  if(kind==='underground')return lower!-1;
+  if(kind==='sky')return upper!+1;
+  if(lower!==undefined&&upper!==undefined)return (lower+upper)/2;
+  return lower!==undefined?lower+1:upper!==undefined?upper-1:0;
+ };
+ const zOf=(r:EntityRecord)=>Number(c.get(r,'position.z'));
+ file.records=file.records.map(record=>{
+  if(cameraCategory(c,record)!=='play')return record;
+  const binding=active.find(([,layer])=>layer?.cameraId===record.id);
+  const primary=Number(c.get(record,'minus_one_if_not_primary',0))===0;
+  if(!binding)return primary?c.patch(record,{minus_one_if_not_primary:-1}):record;
+  const [kind]=binding;
+  const relocate=layerAtHeight(zOf(record),lower,upper)!==kind;
+  const height=relocate?Math.fround(anchorZ(kind)):0;
+  if(relocate&&layerAtHeight(height,lower,upper)!==kind)throw Error('楼层分界太接近，无法放置玩法镜头');
+  return primary&&!relocate?record:c.patch(record,{
+   ...(!primary?{minus_one_if_not_primary:0}:{}),
+   ...(relocate?{'position.z':height,'visual_position.z':height}:{}),
+  });
+ });
+ // The engine selects directional light and sky by height independently of the camera.
+ // Supply them for added floors and keep intentionally absent scenery on imported floors.
+ const used=new Set(file.records.map(r=>r.id));
+ for(const type of ['Sun','Sky']){
+  const originals=file.records.filter(r=>r.type===type&&c.parse(r).complete);
+  const originalGround=originals.find(r=>layerAtHeight(zOf(r),oldLower,oldUpper)==='ground');
+  for(const [kind,binding] of active){
+   if(!binding||originals.some(r=>layerAtHeight(zOf(r),lower,upper)===kind))continue;
+   const existed=kind==='ground'||(kind==='underground'?oldLower:oldUpper)!==undefined;
+   const source=existed?originals.find(r=>layerAtHeight(zOf(r),oldLower,oldUpper)===kind):originalGround??originals[0];
+   if(!source)continue;
+   const z=Math.fround(anchorZ(kind));
+   const id=nextEntityId(used);
+   used.add(id);
+   file.records.push({...c.patch(source,{'position.z':z,'visual_position.z':z}),id});
+  }
+ }
 }
 const cameraPoint=(c:PropertyCodec,r:EntityRecord)=>['x','y','z'].map(axis=>Number(c.get(r,'position.'+axis))) as Vec3;
 function readCamera(c:PropertyCodec,r:EntityRecord,byId?:Map<number,EntityRecord>){
@@ -181,17 +303,14 @@ export function cameraView(c:PropertyCodec,file:EntityFile):CameraView{
  const primary=controls.filter(camera=>camera.primary&&!camera.overview);
  const nativeZ=(field:string)=>{const value=settings&&c.get(settings,field,NaN);return typeof value==='number'&&Number.isFinite(value)?value:undefined;};
  const lower=settings&&c.get(settings,'has_lower_layer',false),upper=settings&&c.get(settings,'has_upper_layer',false);
- const below=nativeZ('underground_barrier'),above=nativeZ('skyground_barrier');
+ const below=lower?nativeZ('underground_barrier')??defaultLayerBoundary.underground:undefined;
+ const above=upper?nativeZ('skyground_barrier')??defaultLayerBoundary.sky:undefined;
  const layers:NonNullable<CameraView['layers']>=[];
  function layer(kind:typeof layers[number]['kind'],baseZ?:number,boundaryZ?:number){
   const candidates=primary.filter(camera=>{
-   if(!layered)return kind==='ground';
-   const z=camera.position[2];
-   if(kind==='underground')return below!==undefined&&z<below;
-   if(kind==='sky')return above!==undefined&&z>above;
-   return (!lower||below!==undefined&&z>below)&&(!upper||above!==undefined&&z<above);
+   return layerAtHeight(camera.position[2],below,above)===kind;
   });
-  layers.push({kind,baseZ,boundaryZ,cameraId:candidates.length===1?candidates[0].id:undefined});
+  layers.push({kind,baseZ:baseZ??(layered?defaultLayerBase[kind]:undefined),boundaryZ,cameraId:candidates.length===1?candidates[0].id:undefined});
  }
  if(lower)layer('underground',nativeZ('underground_z0'),below);
  layer('ground',nativeZ('ground_z0'));
