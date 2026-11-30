@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {GamePackage,sha256} from '../src/core/package';
+import {NativeMaterials} from '../src/core/materials';
 import {parseEntities,position,writeEntities} from '../src/core/entities';
 import {ExeReflection} from '../src/core/reflection';
 import {PropertyCodec} from '../src/core/properties';
@@ -13,6 +14,7 @@ import {configureCameraLayers} from '../src/core/camera';
 import {cameraFrame,patchPoseParameters} from '../src/camera-math';
 import {readCameraLayers,validateCameraLayers} from '../src/camera-layers';
 import {newWorld,WorldCompiler} from '../src/core/world';
+import {singleWorld} from '../src/core/share';
 import {upgradeSpatialWorld} from '../src/world-space';
 import {levelSettingsFields} from '../src/level-settings';
 import {withPrismColors} from '../src/prism-settings';
@@ -223,9 +225,29 @@ test('地形刷色只写可见表面，复制时旋转侧面，移除后恢复�
   const saved=parseEntities(writeEntities(file));
   const wall=saved.records.find(r=>r.type==='Inanimate'&&Math.abs(Number(codec.get(r,'position.x'))+.51)<1e-6&&codec.get(r,'position.y')===0)!;
   assert.ok(Math.abs(Number(codec.get(wall,'tint_color_a.x'))-terrainTint(brush.color)[0])<1e-6);
-  assert.deepEqual(codec.get(wall,'materials'),['White']);
+  assert.deepEqual(codec.get(wall,'materials'),['BasicTint_A']);
   const blankSurface=applyProject(pkg,blank,codec).records.find(r=>r.type==='Inanimate'&&String(codec.get(r,'entity_name','')).startsWith('editor_voxel_'))!;
   assert.deepEqual(codec.get(blankSurface,'materials'),['White']);
+  const door=parseEntities(pkg.get('data-common/mirror_1.entities')).records.find(r=>r.type==='Door')!;
+  const playable:EditorProject={...project,operations:[
+    ...operations,{kind:'prefab',id:900*0x100000+1,template:'mirror_1',sourceId:door.id,position:[1,1,0]},
+  ]};
+  const world=singleWorld(playable);
+  const built=new WorldCompiler(pkg,codec).build(world);
+  const runtime=parseEntities(built.changes.get('data-common/'+built.levelNames[playable.name]+'.entities')!);
+  const materials=new NativeMaterials(new GamePackage(fs.readFileSync(path.join(root,'data','materials.package'))));
+  const locationAndColor:[Vec3,string][]=[[[-.51,0,-.5],brush.color],[[0,0,.01],'#229988']];
+  for(const [point,color] of locationAndColor){
+    const surface=runtime.records.find(r=>r.type==='Inanimate'&&position(r)?.every((n,i)=>Math.abs(n-point[i])<1e-6))!;
+    assert.ok(surface,'Painted face '+point);
+    const material=(codec.get(surface,'materials') as string[])[0];
+    const properties=materials.parameters(material);
+    assert.equal(properties.relative_to_ec,true);
+    assert.equal(properties.DIFFR_tex,'white');
+    for(const [i,axis] of [...'xyz'].entries()){
+      assert.ok(Math.abs(Number(codec.get(surface,'tint_color_a.'+axis))-terrainTint(color)[i])<1e-6);
+    }
+  }
   const delta=diffPreview(before,preview,{scene:'blank',revision:2,baseRevision:1});
   assert.ok(delta.chunks?.some(([_,cells])=>cells.some(c=>c.colors?.[1]===brush.color)));
   const bounds={min:[0,0,0] as Vec3,max:[0,0,0] as Vec3};
@@ -264,8 +286,8 @@ test('游戏导出按最终地形剔除内部面，挖掉相邻格后外侧重�
   assert.ok(painted);
   const exportedPainted=out.records.find(record=>record.id===painted.id)!;
   for(const axis of ['x','y']){
-    assert.ok(Math.abs(Number(codec.get(exportedPainted,'scale.'+axis))-.965)<1e-6);
-    assert.ok(Math.abs(Number(codec.get(face(out,[1,1,3],[1,1,4])!,'scale.'+axis))-.965)<1e-6);
+    assert.ok(Math.abs(Number(codec.get(exportedPainted,'scale.'+axis))-.99)<1e-6);
+    assert.ok(Math.abs(Number(codec.get(face(out,[1,1,3],[1,1,4])!,'scale.'+axis))-.99)<1e-6);
   }
   for(const key of ['materials','tint_color_a.x','tint_color_a.y','tint_color_a.z'])assert.deepEqual(codec.get(exportedPainted,key),codec.get(painted,key));
   assert.deepEqual(out.records.filter(record=>record.type==='Wall_Set'),raw.records.filter(record=>record.type==='Wall_Set'));

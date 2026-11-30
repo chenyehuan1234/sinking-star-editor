@@ -1,7 +1,7 @@
 import {app,dialog,shell,BrowserWindow} from 'electron';
 import fs from 'node:fs/promises';import path from 'node:path';import {createHash} from 'node:crypto';import {Readable,Transform} from 'node:stream';import {pipeline} from 'node:stream/promises';import {createWriteStream} from 'node:fs';
 import{compareVersions,type ReleaseUpdate}from'../update-version';
-const repo='https://api.github.com/repos/chenyehuan1234/sinking-star-editor/releases';
+import {releasesApi as repo} from '../release-history';
 const allowed=(url:string)=>url.startsWith('https://github.com/chenyehuan1234/sinking-star-editor/releases/download/');
 export class Updates{
  private offer:ReleaseUpdate|null=null;private download:string|null=null;private busy=false;private verifiedHash='';

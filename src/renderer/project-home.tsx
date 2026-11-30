@@ -11,6 +11,7 @@ import {LibraryGroupDialog,LibraryGroupSection,useLibraryGroups,type LibraryGrou
 import {HubSidebar} from './hub-sidebar';
 import {HubActionMenu,HubGridCard,HubViewControl,useHubColumns} from './hub-view';
 import {HubModal} from './hub-modal';
+import {ReleaseHistoryDialog} from './release-history';
 import {WorkspaceSettings} from './setup';
 import {AiLevelImport} from './ai-level-import';
 import {PreparationProgress} from './preparation-progress';
@@ -22,12 +23,13 @@ import {renderCompactThumbnail,renderScenePreview,withDeadline} from './scene-pr
 import {Icon} from './studio-ui';
 import './workbench-home.css';
 
-type Page='local'|'library'|'community'|'published';
+type CommunityPage='community'|'published'|'suggestions';
+type Page='local'|'library'|CommunityPage;
 type ManageItem={scope:'project'|'library';key:string;name:string;operation:'rename'|'remove';missing?:boolean};
 type NamedLibraryItem=LibraryItemRef&{name:string};
 const libraryKey=(item:LibraryItemRef)=>item.kind+':'+item.key;
 const libraryItemRef=(item:HomeProject|DownloadedLevel):NamedLibraryItem=>({kind:'manifest' in item?'library':'project',key:item.key,name:item.name});
-const pages=[['local','folder','我的工程'],['library','cube','关卡库'],['community','world','关卡社区'],['published','export','我的发布']] as const;
+const pages=[['local','folder','我的工程'],['library','cube','关卡库'],['community','world','关卡社区'],['published','export','我的发布'],['suggestions','comment','社区建议']] as const;
 
 function HomeImportMenu({library=false,disabled,onFile,onAi,onZip}:{library?:boolean;disabled:boolean;onFile:()=>void;onAi:()=>void;onZip?:()=>void}){
   const [open,setOpen]=useState(false);
@@ -50,7 +52,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const api=window.workbenchHome!;
   const [columns,setColumns]=useHubColumns('local');
   const [libraryColumns,setLibraryColumns]=useHubColumns('library');
-  const [{page,communityPage},navigate]=useState<{page:Page;communityPage:'community'|'published'|null}>({page:'local',communityPage:null});
+  const [{page,communityPage},navigate]=useState<{page:Page;communityPage:CommunityPage|null}>({page:'local',communityPage:null});
   const [entries,setEntries]=useState<HomeProject[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [directories,setDirectories]=useState<Record<string,HomeDirectory>>({}),[downloads,setDownloads]=useState<DownloadedLevel[]>([]);
   const [opened,setOpened]=useState<string[]>([]),[searchOpened,setSearchOpened]=useState<Record<string,boolean>>({});
@@ -67,6 +69,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [collected,setCollected]=useState<{key:string;result:LibraryAddResult}|null>(null);
   const [menu,setMenu]=useState(false),[draft,setDraft]=useState<ShareDraft|null>(null);
   const [workspaceSettings,setWorkspaceSettings]=useState(false);
+  const [releaseHistoryOpen,setReleaseHistoryOpen]=useState(false);
   const [aiImport,setAiImport]=useState(false);
   const [zipBusy,setZipBusy]=useState(false),zipWorking=useRef(false),[zipIssues,setZipIssues]=useState<AiLevelIssue[]>([]);
   const [bulk,setBulk]=useState<Map<string,NamedLibraryItem>|null>(null);
@@ -78,8 +81,13 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [selected,setSelected]=useState<HomeProject|null>(null),[revision,setRevision]=useState(0),[busy,setBusy]=useState(false);
   const [manage,setManage]=useState<ManageItem|null>(null),[newName,setNewName]=useState(''),[manageError,setManageError]=useState('');
   const scroller=useRef<HTMLDivElement>(null),previousScroll=useRef<number|null>(null),generation=useRef(0);
-  const communityPageOpen=page==='community'||page==='published';
-  function setPage(next:Page){setPreview(null);setSolution(null);if(next!=='library'){setBulk(null);setConfirmRemove(null);setRemoveReport(null);setGroupRequest(null);}navigate(old=>({page:next,communityPage:next==='community'||next==='published'?next:old.communityPage}));}
+  const communityPageOpen=page===communityPage;
+  function setPage(next:Page){
+    setPreview(null);setSolution(null);
+    if(next!=='library'){setBulk(null);setConfirmRemove(null);setRemoveReport(null);setGroupRequest(null);}
+    if(next==='suggestions'&&scroller.current)scroller.current.scrollTop=0;
+    navigate(old=>({page:next,communityPage:next==='local'||next==='library'?old.communityPage:next}));
+  }
   function aiImported(items:DownloadedLevel[],partial:boolean){
     const keys=new Set(items.map(item=>item.key));
     setDownloads(old=>[...items,...old.filter(row=>!keys.has(row.key))]);
@@ -321,18 +329,20 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       </article>;
   }
   return <div className="hub-shell hub-desktop" hidden={!active} ref={scroller}>
-    <HubSidebar label={uiText("工作台导航")} feedback={kind=>void action(()=>api.feedback(kind))} onWorkspaceSettings={()=>setWorkspaceSettings(true)}>
+    <HubSidebar label={uiText("工作台导航")} onReportIssue={()=>void action(()=>api.feedback('bug'))} onReleaseHistory={()=>setReleaseHistoryOpen(true)} onWorkspaceSettings={()=>setWorkspaceSettings(true)}>
       {pages.map(([id,icon,label])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>{setError('');setPage(id);}}><Icon name={icon}/>{uiText(label)}</button>)}
       {submittingShare&&!communityPageOpen&&<small className="hub-nav-note" role="status">{uiText("社区正在处理发布草稿…")}</small>}
       {communityOnline===false&&!communityPageOpen&&<small className="hub-community-offline" role="status">{uiText("社区连接失败，可以连接 VPN 后刷新。")}</small>}
     </HubSidebar>
+    {active&&releaseHistoryOpen&&<ReleaseHistoryDialog close={()=>setReleaseHistoryOpen(false)}/>}
     {active&&workspaceSettings&&<HubModal title={uiText('工作区设置')} onClose={()=>setWorkspaceSettings(false)}><WorkspaceSettings/></HubModal>}
     {active&&!communityPageOpen&&preview&&<LiveLevelPreview title={preview.title}
       load={async()=>(await api.preview(preview.key,preview.level,preview.source))?.level??null}
       close={()=>setPreview(null)}
       fallback={(preview.source==='project'||preview.level==='primary')&&<ProjectCover id={preview.key} level={preview.level} revision={revision} source={preview.source} alt={preview.title}/>}/>}
     {active&&solution&&<LiveLevelPreview title={uiText('观看解法 · {0}',solution.title)} loadReplay={()=>api.watchSolution(solution.source)} close={()=>setSolution(null)}/>}
-    {communityPage&&<CommunityPanel bridge={api} visible={active&&communityPageOpen} mine={communityPage==='published'} draft={draft} generatePreview={generateSharePreview}
+    {communityPage&&<CommunityPanel bridge={api} visible={active&&communityPageOpen} mine={communityPage==='published'}
+      suggestions={communityPage==='suggestions'} onLeaveSuggestions={()=>setPage('community')} draft={draft} generatePreview={generateSharePreview}
       renderLive={({id,...props})=><LiveLevelPreview key={id} {...props}/>} playBusy={playBusy} playback={playback} renderGroupThumbnail={renderCompactThumbnail}
       onTemporaryPlay={(id,level)=>temporaryPlay({kind:'community',id,level})}
       onWatchSolution={(item,level)=>setSolution({source:{kind:'community',id:item.id,level,content:item.manifest.sha256},title:item.manifest.levels.find(row=>row.id===level)?.title??item.title})}

@@ -332,10 +332,14 @@ app.whenReady().then(async()=>{
     await until(()=>fs.stat(path.join(output,'recycle','standalone.sstar.json')).then(()=>true),'工程文件可恢复地移到回收站');
     await home('Array.from(document.querySelectorAll(".hub-nav-footer button")).find(button=>button.textContent.trim()==="报告问题").click()');
     await until(()=>feedback.length===1,'问题反馈链接');
-    await home('Array.from(document.querySelectorAll(".hub-nav-footer button")).find(button=>button.textContent.trim()==="功能建议").click()');
-    await until(()=>feedback.length===2,'功能建议链接');
-    assert.deepEqual(feedback.map(url=>new URL(url).searchParams.get('labels')),['bug','enhancement']);
-    console.log('顶部新建菜单、缩略图放大、工程与关卡库重命名和回收、GitHub 反馈入口通过');
+    assert.deepEqual(feedback.map(url=>new URL(url).searchParams.get('labels')),['bug']);
+    await home('Array.from(document.querySelectorAll(".hub-nav-footer button")).find(button=>button.textContent.trim()==="版本更新").click()');
+    await until(()=>home('Boolean(document.querySelector("dialog[open] .release-history-list"))'),'版本历史入口');
+    await home('document.querySelector("dialog[open] header button").click()');
+    await home('Array.from(document.querySelectorAll(".hub-nav>nav button")).find(button=>button.textContent.trim()==="社区建议").click()');
+    await until(()=>home('Boolean(document.querySelector(".suggestions-letter"))'),'社区建议入口');
+    assert.equal(feedback.length,1);
+    console.log('顶部新建菜单、缩略图放大、工程与关卡库重命名和回收、版本历史及社区建议入口通过');
   }finally{
     await fetch(address+'/api/works/'+id,{method:'DELETE',headers:{authorization:'Bearer '+token}}).catch(()=>{});
   }

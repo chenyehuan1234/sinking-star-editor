@@ -6,7 +6,7 @@ import {uiMessage,uiText} from './language';
 
 export type CommunityRequest=(route:string,method?:string,input?:unknown)=>Promise<unknown>;
 export type CommunityAccount={id:string|null;username:string|null;admin:boolean;legacy?:boolean};
-export type SocialPage='catalog'|'authors'|'profile'|'following'|'bookmarks'|'notices'|'messages'|'admin'|'drafts';
+export type SocialPage='catalog'|'authors'|'profile'|'following'|'bookmarks'|'notices'|'messages'|'admin'|'drafts'|'suggestions';
 export type SocialTarget={page:SocialPage;id?:string;work?:string};
 type Page<T>={items:T[];next?:number|null;unread?:number};
 type Authority=CommunityAccount|null;
@@ -17,7 +17,7 @@ const message=(error:unknown)=>uiMessage(String(error).replace(/^(?:Error: )?(?:
 const showDate=(date:string)=>new Date(date).toLocaleDateString();
 const input=(form:HTMLFormElement)=>Object.fromEntries(new FormData(form));
 
-function useRead<T>(request:CommunityRequest,path:string,initial:T){
+export function useRead<T>(request:CommunityRequest,path:string,initial:T){
   const [state,setState]=useState<{path:string;data:T;error:string}>();
   const [revision,reload]=useState(0);
   useEffect(()=>{
@@ -28,7 +28,7 @@ function useRead<T>(request:CommunityRequest,path:string,initial:T){
   },[request,path,revision]);
   return {data:state?.path===path?state.data:initial,error:state?.path===path?state.error:'',pending:Boolean(path&&state?.path!==path),reload:()=>reload(value=>value+1)};
 }
-function useWrite(){
+export function useWrite(){
   const [result,setResult]=useState({busy:false,error:''});
   const pending=useRef(false);
   async function run(action:()=>Promise<unknown>){
@@ -41,7 +41,7 @@ function useWrite(){
   }
   return {...result,run};
 }
-function Status({error,pending=false}:{error:string;pending?:boolean}){
+export function Status({error,pending=false}:{error:string;pending?:boolean}){
   return error?<p className="hub-message hub-error" role="alert">{error}</p>:pending?<p className="hub-muted" role="status">{uiText('正在读取…')}</p>:null;
 }
 function Pager({page,next,select}:{page:number;next?:number|null;select:(value:number)=>void}){

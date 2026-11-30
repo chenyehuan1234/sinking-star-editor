@@ -18,7 +18,7 @@ for(const name of['/dist/main/main.cjs','/dist/main/preload.cjs','/dist/main/ass
 const recipes=entries.filter(e=>e.file.startsWith('/dist/examples/'));assert(recipes.length===6,'Unexpected examples');
 for(const{file}of recipes){const text=read(file).toString(),r=JSON.parse(text);assert(file.endsWith('.recipe.json')&&r.format==='sstar-example-recipe'&&!/"(?:diff|sourceHash|sourceBuild)"/.test(text),'Native snapshot in example '+file);}
 for(const{file}of entries.filter(e=>/\.(?:js|cjs|json|md|txt)$/.test(e.file)&&!e.file.includes('/node_modules/'))){assert(!/[A-Za-z]:[\\/](?:Users|content)[\\/]/i.test(read(file).toString()),'Personal absolute path in '+file);}
-for(const name of['react','react-dom','three'])assert(read('/dist/licenses/'+name+'.txt').length>100,'Missing dependency license');
+for(const name of['react','react-dom','three','markdown-to-jsx'])assert(read('/dist/licenses/'+name+'.txt').length>100,'Missing dependency license');
 const installer=`SinkingStarEditor-${version}-Setup.exe`,zip=`SinkingStarEditor-${version}-x64.zip`;
 const installerBytes=fs.readFileSync(path.join(root,installer));assert(installerBytes.toString('ascii',0,2)==='MZ','Invalid installer');
 // Inspect ZIP central directory and compare the actual distributed ASAR with the audited build.

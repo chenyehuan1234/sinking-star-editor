@@ -15,7 +15,7 @@ export class CampaignManager {
     if(create){
       try{
         await fs.mkdir(dir);
-        await fs.writeFile(owner,JSON.stringify({format:'sstar-shared-playtest',version:1}),{flag:'wx'});
+        await fs.writeFile(owner,JSON.stringify({format:'sstar-shared-playtest',version:1}),{flag:'wx',flush:true});
       }catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;}
     }
     const folder=await fs.lstat(dir);
@@ -75,7 +75,7 @@ export class CampaignManager {
   }
   directory(id:string){if(!/^[a-f0-9]{12}$/.test(id))throw new Error('测试战役标识无效');return path.join(this.saves,`Editor_${id}`);}
   private sessionPath(){return path.join(this.workspace,'campaign-session.json');}
-  private async write(file:string,data:Buffer|string){const temp=file+`.${process.pid}.tmp`;await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(temp,data);await fs.rename(temp,file);}
+  private async write(file:string,data:Buffer|string){const temp=file+`.${process.pid}.tmp`;await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(temp,data,{flush:true});await fs.rename(temp,file);}
   async owned(id:string,hash:string){
     const dir=this.directory(id);const stat=await fs.lstat(dir);if(stat.isSymbolicLink())throw new Error('测试战役目录不能是符号链接');
     const owner=JSON.parse(await fs.readFile(path.join(dir,'_editor-owner.json'),'utf8'))as Owner;

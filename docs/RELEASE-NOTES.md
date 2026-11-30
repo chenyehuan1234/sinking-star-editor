@@ -1,3 +1,23 @@
+# v0.14.7 · 社区建议与试玩恢复
+
+## 中文
+
+- **社区建议**。首页左侧新增「社区建议」，内含编辑器体验优化征集。登录后可按建议类型、使用场景、当前痛点和期望改进提交，访客可直接查看，管理员可公开回复。桌面与网页版共用建议列表。
+- **版本更新**。首页左下方提供单一「版本更新」入口，可查阅 GitHub 历史发布说明和预览版。内置离线记录，联网时可刷新。
+- **社区首开与排序**。首次打开直接显示新版社区。关卡社区和「我的发布」分别记住最近一次选择的排序。
+- **地板和墙壁刷色**。修复进入游戏后刷色不显示。试玩格缝收细，降低高对比配色时格线的突兀感。
+- **试玩异常恢复**。系统崩溃造成已登记的试玩包目录被写成零时，归档损坏文件并从校验过的备份恢复。修复试玩设置会话文件损坏时出现的 JSON 报错，继续隔离试玩进度与正式存档。
+
+## English
+
+- **Community feedback.** Open Community Feedback in the home sidebar to read the editor improvement invitation and submit structured suggestions. Visitors can read suggestions and official replies. The desktop app and website share the same board.
+- **Release history.** A single Release Notes button at the bottom of the home sidebar shows the full GitHub release history, including pre-releases. Read the bundled history offline or refresh it online.
+- **Community startup and sorting.** The current community interface opens immediately. Community and My Publications remember their sort choices separately.
+- **Terrain paint.** Floor and wall colors appear in the game. Thinner seams make the grid less prominent with high-contrast colors.
+- **Playtest recovery.** If a system crash zeroes out the directory in a registered playtest package, the editor archives the damaged file and restores the package from a verified backup. It also recovers from corrupted playtest settings session files while keeping playtest progress separate from the original saves.
+
+---
+
 # v0.14.3 · 多物件编辑性能与 AI 素材扩展
 
 ## 中文

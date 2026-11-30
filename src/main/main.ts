@@ -10,6 +10,8 @@ import {randomUUID} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import{Updates}from'./updates';
+import {ReleaseHistory} from './release-history';
+import {releaseHistoryLink} from '../release-history';
 import {assertPlaytestCommand} from '../playtest-policy';
 import{QuickSlotStore}from'./quick-slot-store';
 import{discoverInstallations,inspectInstallation}from'./game-installation';
@@ -258,6 +260,13 @@ if(lock)app.whenReady().then(async()=>{
     return p;
   },true);
   const updates=new Updates();handle('updateCheck',()=>updates.check());handle('updateDownload',()=>updates.fetch());handle('updateInstall',async()=>{if(projectWindows.hasDirtyProjects)throw Error('请先保存所有打开的工程');return updates.install(parent());});
+  const releaseHistory=new ReleaseHistory();
+  handle('releaseHistory',(refresh:unknown)=>releaseHistory.list(refresh===true));
+  handle('openReleaseLink',async(value:unknown)=>{
+    const url=releaseHistoryLink(value);
+    if(!url||typeof value!=='string'||!value.startsWith('https://'))throw Error('版本链接无效');
+    await shell.openExternal(url);
+  });
   let connection:Promise<Catalog>|undefined,connectionKey='';
   const connectGame=async(selected?:string):Promise<Catalog>=>{const location=selected??preferences.gamePath;if(!location)throw Error('请先选择原游戏目录');const key=path.resolve(location).toLowerCase();if(connection&&connectionKey===key)return connection;if(connection&&projectWindows.size>1)throw Error('请先关闭其他工程标签，再切换游戏目录');
    const pending=service.exclusive(async()=>{const inspected=await inspectInstallation(location);if(!inspected.directoryValid)throw Error(inspected.reason);service.onPlaytestProgress=(text,progress)=>{const target=caller.getStore();if(target&&!target.view.webContents.isDestroyed())target.view.webContents.send('editor:playtest-progress',text,progress);else projectWindows.broadcast('editor:playtest-progress',text,progress);};const catalog=await service.connect(inspected.path);service.onRegionProgress=(job,phase)=>projectWindows.broadcast('editor:region-progress',job,phase);if(!service.codec)throw Error('无法读取原游戏类型信息，请选择完整的 Steam 版安装目录');preferences.gamePath=inspected.path;if(!workspaceOverride)preferences.workspace??=service.workspace;await persistPreferences();return catalog;});connection=pending;connectionKey=key;

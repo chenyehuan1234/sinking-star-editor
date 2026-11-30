@@ -1,6 +1,6 @@
 {
   "name": "sinking-star-editor",
-  "version": "0.14.6",
+  "version": "0.14.7",
   "private": true,
   "description": "沉星之序 · 本地关卡工作台",
   "type": "module",
@@ -36,6 +36,7 @@
     "electron": "^45.0.0",
     "electron-builder": "^26.0.0",
     "esbuild": "^0.25.0",
+    "markdown-to-jsx": "^9.11.0",
     "tsx": "^4.0.0",
     "typescript": "^5.8.0",
     "undici": "^6.29.1"

@@ -67,7 +67,7 @@ export interface NativeLevelRegion {id:string;title:string;englishTitle?:string;
 export interface GameInstallation {path:string;build:string;directoryValid:boolean;compatibility:'unchecked'|'data-checked'|'unverified';reason?:string;saved?:boolean}
 export interface GameDiscovery {installations:GameInstallation[];workspace:string;workspaceLocked:boolean;pendingWorkspace?:string}
 export interface PreparationProgress {phase:'scan'|'copy'|'verify'|'replace'|'cleanup';copiedBytes:number;totalBytes:number;filesCopied:number;totalFiles:number;currentFile?:string}
-export interface PreparationEstimate {workspace:string;prepared:boolean;requiresRefresh?:boolean;sourceBytes:number;requiredBytes:number;availableBytes:number;canPrepare:boolean}
+export interface PreparationEstimate {workspace:string;prepared:boolean;requiresRefresh?:boolean;requiresRepair?:boolean;sourceBytes:number;requiredBytes:number;availableBytes:number;canPrepare:boolean}
 export interface Catalog {gamePath:string;sourceHash:string;build:string;levels:string[];regions?:NativeLevelRegion[];workspace:string;runtimeVerified:boolean;compatibility?:string}
 export interface EditorApi {
   profileAsset?<K extends import('./asset-diagnostics').AssetKind>(request:import('./asset-diagnostics').AssetProfileRequest & {kind:K}):Promise<import('./asset-diagnostics').ProfiledAsset<K>>;
@@ -100,6 +100,7 @@ export interface EditorApi {
  inspectCompatibility:()=>Promise<{name:string;build:string;hash:string;levels:{name:string;template:string;operations:number}[];issues:string[]}|null>;
 
  updateCheck:()=>Promise<import('./update-version').ReleaseUpdate|null>;updateDownload:()=>Promise<{file:string;installer:boolean}>;updateInstall:()=>Promise<void>;
+ releaseHistory:(refresh?:boolean)=>Promise<import('./release-history').ReleaseHistoryEntry[]>;openReleaseLink:(url:string)=>Promise<void>;
 
  quickSlotsRead():Promise<QuickSlotSet>;
  quickSlotsWrite(value:QuickSlotSet):Promise<QuickSlotSet>;

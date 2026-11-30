@@ -21,10 +21,11 @@ import type {ProjectWindows} from './project-windows';
 import {CommunityAuthor,CommunityHttpError} from './community-author';
 import {CommunityCache} from './community-cache';
 import {CommunityConnectionError,communityDeadline,communityTimeout} from '../community-network';
+import {suggestionsRoute} from '../community-suggestions';
 import {importAiLevel} from './ai-level-import';
 import {buildAiZipWorld,loadAiZip} from './ai-zip';
 
-const apiV2Route=/^\/api\/v2\/(?:catalog|(?:account|support|admin)\/[a-z-]{1,20}|(?:works|authors|comments|drafts|messages|blocks)(?:\/[a-f0-9]{32}(?:\/[a-z-]{1,20})?)?|notices|reports)(?:\?[^#]{0,1200})?$/;
+const apiV2Route=/^\/api\/v2\/(?:catalog|(?:account|support|admin)\/[a-z-]{1,20}|(?:works|authors|comments|drafts|messages|blocks)(?:\/[a-f0-9]{32}(?:\/[a-z-]{1,20})?)?|notices|reports|suggestions(?:\/[a-f0-9]{32}\/reply)?)(?:\?[^#]{0,1200})?$/;
 const apiRoute=/^\/api\/(?:works(?:\/[a-f0-9]{32}(?:\/(?:report|cover|previews\/[\w.-]{1,100}|download))?)?|account\/(?:signup|login|logout|recover|session))(?:\?[^#]{0,1200})?$/;
 const defaultCommunity='https://sinking-star-community-preview.lingxiao-clubhub.workers.dev';
 const minute=60_000,day=24*60*minute,mib=1024*1024;
@@ -105,7 +106,8 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const ownCatalog=route.startsWith('/api/works?')&&new URLSearchParams(route.split('?',2)[1]).get('mine')==='1';
     return communityDeadline(communityTimeout,async signal=>{
       const social=route.startsWith('/api/v2/');
-      const publicFresh=route==='/api/v2/account/start'||route==='/api/v2/account/claim'||route.startsWith('/api/v2/support/')&&!['queue','review'].includes(route.split('/').at(-1)!);
+      const publicSuggestionList=method==='GET'&&route.split('?',1)[0]===suggestionsRoute;
+      const publicFresh=publicSuggestionList||route==='/api/v2/account/start'||route==='/api/v2/account/claim'||route.startsWith('/api/v2/support/')&&!['queue','review'].includes(route.split('/').at(-1)!);
       const session=!publicFresh&&(social||ownCatalog||method!=='GET'&&!route.endsWith('/report'))?await author.restore(signal):publicFresh?undefined:author.current();
       return send(route,method,value,contentType,meta,session?.token,{...budget,signal}).catch(error=>{
         if(error instanceof CommunityHttpError&&error.status===401)author.forget(session?.token);
@@ -393,7 +395,10 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
         const remembered=await author.resumeDevice(json.username);
         if(remembered)return remembered;
       }
-      const res=await request(route,method,payload);
+      const res=await request(route,method,payload).catch(error=>{
+        if(route==='/api/v2/account/session'&&error instanceof CommunityHttpError&&error.status===404)throw Error('社区接口不存在（404）');
+        throw error;
+      });
       const result=JSON.parse(res.bytes.toString());
       if(result.token){await author.rememberDevice(result);delete result.token;}
       const workMutation=route.match(/^\/api\/v2\/works\/([a-f0-9]{32})\/(status|like|feature)$/);

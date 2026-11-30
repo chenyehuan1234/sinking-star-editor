@@ -64,6 +64,46 @@ test('源版本变化、备份损坏、外部修改测试包均停止覆盖',asy
     await fs.appendFile(path.join(source,'data/levels.package'),'updated');await assert.rejects(()=>s.buildProject(p),/源包发生变化/);
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
+test('试玩包目录和尾部被清零时保留损坏文件并从已验证的原包恢复',async()=>{
+  const {dir,source,s,p}=await setup();
+  try{
+    await s.prepare();await s.deploy(p);
+    const file=path.join(s.testRoot,'data/levels.package');
+    const damaged=await fs.readFile(file);
+    damaged.fill(0,Number(damaged.readBigUInt64LE(16)));
+    await fs.writeFile(file,damaged);
+    const before=JSON.parse(await fs.readFile(path.join(s.workspace,'playtest-state.json'),'utf8'));
+    assert.equal((await s.preparationEstimate()).requiresRepair,true);
+    assert.deepEqual(await fs.readFile(file),damaged);
+    await s.prepare();
+    const backupRoot=path.join(s.workspace,'backups');
+    const archives=(await fs.readdir(backupRoot)).filter(name=>name.startsWith('damaged-test-package-'));
+    assert.equal(archives.length,1);
+    const archive=path.join(backupRoot,archives[0]);
+    assert.deepEqual(await fs.readFile(path.join(archive,'levels.package')),damaged);
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(archive,'playtest-state.json'),'utf8')),before);
+    assert.deepEqual(await fs.readFile(file),fixturePackage());
+    assert.deepEqual(await fs.readFile(path.join(source,'data/levels.package')),fixturePackage());
+    assert.equal(await fs.readFile(path.join(s.testRoot,'data-common/intro.all_paint_data'),'utf8'),'original paint');
+    assert.equal((await s.preparationEstimate()).prepared,true);
+    await s.deploy(p);
+    assert.notEqual(sha256(await fs.readFile(file)),s.sourceHash);
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
+test('试玩包自动恢复前验证原包备份，损坏备份不会导致覆盖',async()=>{
+  const {dir,s,p}=await setup();
+  try{
+    await s.prepare();await s.deploy(p);
+    const file=path.join(s.testRoot,'data/levels.package'),damaged=await fs.readFile(file);
+    damaged.fill(0,Number(damaged.readBigUInt64LE(16)));
+    await fs.writeFile(file,damaged);
+    await fs.writeFile(path.join(s.workspace,'backups',s.sourceHash+'.package'),'broken backup');
+    await assert.rejects(()=>s.prepare(),/备份哈希不匹配/);
+    assert.deepEqual(await fs.readFile(file),damaged);
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
 test('未登记测试目录不被覆盖，文件操作互斥',async()=>{
   const {dir,s}=await setup();try{
     await fs.mkdir(s.testRoot,{recursive:true});await fs.writeFile(path.join(s.testRoot,'keep.txt'),'keep');

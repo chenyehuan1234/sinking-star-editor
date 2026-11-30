@@ -19,6 +19,31 @@ test('存档路径核对要求游戏帮助正常返回唯一的存档目录',()=
 test('独立存档只绑定已登记档，既有普通目录不覆盖，重置后可重新连接',async()=>{const f=await fixture();try{const profiles=new TestProfiles(f.workspace),p=await profiles.create(context,'test name x'),bound=await bindIsolatedSaves(f.workspace,p.id,f.saved);assert.equal(await fs.realpath(bound.alias),await fs.realpath(bound.saves));await fs.writeFile(path.join(bound.saves,'progress.txt'),'keep');await bindIsolatedSaves(f.workspace,p.id,f.saved);assert.equal(await fs.readFile(path.join(bound.saves,'progress.txt'),'utf8'),'keep');await profiles.change(p.id,'reset');await bindIsolatedSaves(f.workspace,p.id,f.saved);assert.equal(await fs.realpath(bound.alias),await fs.realpath(bound.saves));const p2=await profiles.create(context,'second'),conflict=path.join(f.saved,isolatedFolder(p2.id));await fs.mkdir(conflict);await fs.writeFile(path.join(conflict,'keep'),'original');await assert.rejects(()=>bindIsolatedSaves(f.workspace,p2.id,f.saved),/已被其他目录/);assert.equal(await fs.readFile(path.join(conflict,'keep'),'utf8'),'original');await assert.rejects(()=>profiles.create(context,'bad\u0000name'),/可见字符/);}finally{await f.close();}});
 test('重复启动只更新所属隔离战役，不清除历史或其他档',async()=>{const f=await fixture();try{const profiles=new TestProfiles(f.workspace),p=await profiles.create(context,'continue'),campaign=await profiles.startCampaign(p.id,'overworld'),history=path.join(campaign,'overworld.history');await fs.writeFile(history,'existing history');const old=await fs.readFile(path.join(campaign,'Status.sokoban_status'));assert.equal(readCampaign(old).current,'overworld');await profiles.startCampaign(p.id,'ed_example_test');assert.equal(readCampaign(await fs.readFile(path.join(campaign,'Status.sokoban_status'))).current,'ed_example_test');assert.equal(await fs.readFile(history,'utf8'),'existing history');await profiles.used(p.id);assert.equal((await profiles.list()).length,1);}finally{await f.close();}});
 test('独立显示声音跨档沿用，切回原设置或重置进度后仍可恢复',async()=>{const f=await fixture();try{const profiles=new TestProfiles(f.workspace),a=await profiles.create(context,'a'),b=await profiles.create(context,'b'),original=path.join(f.root,'original');await fs.mkdir(original);await fs.writeFile(path.join(original,'settings.menu_state'),'original');await profiles.setPreferences({settings:'independent',cacheLimitBytes:2**31});const dirA=await profiles.prepareSettings(a.id,original);await fs.writeFile(path.join(dirA,'settings.menu_state'),'my-fullscreen-audio');const dirB=await profiles.prepareSettings(b.id,original);assert.equal(await fs.readFile(path.join(dirB,'settings.menu_state'),'utf8'),'my-fullscreen-audio');await profiles.setPreferences({settings:'original',cacheLimitBytes:2**31});await profiles.prepareSettings(b.id,original);assert.equal(await fs.readFile(path.join(dirB,'settings.menu_state'),'utf8'),'original');await profiles.setPreferences({settings:'independent',cacheLimitBytes:2**31});await profiles.prepareSettings(b.id,original);assert.equal(await fs.readFile(path.join(dirB,'settings.menu_state'),'utf8'),'my-fullscreen-audio');await profiles.change(b.id,'reset');await profiles.prepareSettings(b.id,original);assert.equal(await fs.readFile(path.join(dirB,'settings.menu_state'),'utf8'),'my-fullscreen-audio');assert.equal(await fs.readFile(path.join(original,'settings.menu_state'),'utf8'),'original');}finally{await f.close();}});
+
+test('零字节试玩设置会话归档后可继续用原测试档启动，保留其他进度',async()=>{
+ const f=await fixture();
+ try{
+  const original=path.join(f.saved,'Order of the Sinking Star');
+  await fs.mkdir(original);
+  await fs.writeFile(path.join(original,'settings.menu_state'),'formal settings');
+  const first=await preparePlaytestSaves(f.workspace,hash,'intro',{mode:'resume'},f.saved);
+  const progress=path.join(first.saves,'Editor_Playtest','overworld.history');
+  await fs.writeFile(progress,'existing progress');
+  const settingsRoot=path.join(f.workspace,'test-profiles'),file=path.join(settingsRoot,'settings-session.json');
+  const damaged=Buffer.alloc((await fs.stat(file)).size);
+  await fs.writeFile(file,damaged);
+  const second=await preparePlaytestSaves(f.workspace,hash,'mirror_1',{mode:'library'},f.saved);
+  assert.equal(second.id,first.id);
+  const archive=(await fs.readdir(settingsRoot)).find(name=>name.startsWith('settings-session.json.damaged-'));
+  assert.ok(archive);
+  assert.deepEqual(await fs.readFile(path.join(settingsRoot,archive)),damaged);
+  assert.equal(JSON.parse(await fs.readFile(file,'utf8')).id,first.id);
+  assert.equal(readCampaign(await fs.readFile(path.join(second.saves,'Editor_Playtest_Library','Status.sokoban_status'))).current,'mirror_1');
+  assert.equal(await fs.readFile(progress,'utf8'),'existing progress');
+  assert.equal(await fs.readFile(path.join(original,'settings.menu_state'),'utf8'),'formal settings');
+ }finally{await f.close();}
+});
+
 const game=process.env.SINKING_STAR_GAME;
 test('启动只在独立目录创建战役，复用测试进度且不改正式进度和设置',async()=>{
  const f=await fixture();

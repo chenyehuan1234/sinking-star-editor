@@ -13,21 +13,34 @@ const missing=(e:unknown)=>(e as NodeJS.ErrnoException).code==='ENOENT';
 /** Both source and destination are resolved before any directory rename. No links
  * are adopted, and all managed paths must remain inside the real workspace. */
 export async function managedPath(workspace:string,candidate:string){const base=await fs.realpath(workspace);let p=path.resolve(candidate),suffix:string[]=[];while(true){try{p=await fs.realpath(p);break;}catch(e){if(!missing(e))throw e;const parent=path.dirname(p);if(parent===p)throw Error('试玩副本路径无效');suffix.unshift(path.basename(p));p=parent;}}const resolved=path.join(p,...suffix),relative=path.relative(base,resolved);if(!relative||relative.startsWith('..'+path.sep)||relative==='..'||path.isAbsolute(relative))throw Error('试玩副本路径超出工作区，停止操作');return resolved;}
-export interface CopyInspection {exists:boolean;state?:TestState;prepared:boolean;requiresRefresh:boolean;recoverState:boolean;sourceExeMissing?:boolean}
+export interface CopyInspection {exists:boolean;state?:TestState;prepared:boolean;requiresRefresh:boolean;recoverState:boolean;sourceExeMissing?:boolean;damagedPackage?:{hash:string;bytes:number}}
 export async function inspectTestCopy(s:CopySource):Promise<CopyInspection>{
  let stat;try{stat=await fs.lstat(s.testRoot);}catch(e){if(!missing(e))throw e;return{exists:false,prepared:false,requiresRefresh:false,recoverState:false};}
  if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('试玩副本目录不是普通目录，请保留后更换工作区');await managedPath(s.workspace,s.testRoot);
  let state:TestState|undefined;try{const value=JSON.parse(await fs.readFile(testStatePath(s),'utf8'));if(!validTestState(value))throw Error('测试副本登记文件无效，原副本保留');state=value;}catch(e){if(!missing(e))throw e;}
  let marker:any;try{marker=JSON.parse(await fs.readFile(path.join(s.testRoot,markerName),'utf8'));}catch(e){if(!missing(e)&&!(e instanceof SyntaxError))throw e;}if(!state&&(marker?.format!=='sstar-playtest-copy'||!validTestState(marker.state)))throw Error('发现未登记的测试目录，请先将其移到其他位置');
- const actual=sha256(await fs.readFile(path.join(s.testRoot,'data/levels.package')));let exe='';try{exe=sha256(await fs.readFile(path.join(s.testRoot,'sinking_star.exe')));}catch(e){if(!missing(e))throw e;try{exe=sha256(await fs.readFile(path.join(s.testRoot,SOURCE_EXE)));}catch(e){if(!missing(e))throw e;}}
+ const data=await fs.readFile(path.join(s.testRoot,'data/levels.package')),actual=sha256(data);let exe='';try{exe=sha256(await fs.readFile(path.join(s.testRoot,'sinking_star.exe')));}catch(e){if(!missing(e))throw e;try{exe=sha256(await fs.readFile(path.join(s.testRoot,SOURCE_EXE)));}catch(e){if(!missing(e))throw e;}}
  // A verified marker is written inside a new copy before promotion. Recover only
  // a fresh copy after a missing/old state write; never bypass same-version tampering.
  if((!state||marker?.previousRegistrationHash===sha256(JSON.stringify(state)))&&marker?.format==='sstar-playtest-copy'&&validTestState(marker.state)&&marker.state.sourceHash===s.sourceHash&&marker.state.sourceBuild===s.sourceBuild&&marker.state.exeHash===s.exeHash&&actual===s.sourceHash&&exe===s.exeHash)return{exists:true,state:marker.state,prepared:true,requiresRefresh:false,recoverState:true};
  if(!state)throw Error('发现未登记的测试目录，请先将其移到其他位置');
- if(actual!==state.deployedHash&&actual!==state.pendingHash)throw Error('测试包已被外部改动，停止覆盖；请保留副本后重新准备');
+ if(actual!==state.deployedHash&&actual!==state.pendingHash){
+  const registered=state.sourceHash===s.sourceHash&&state.sourceBuild===s.sourceBuild&&state.exeHash===s.exeHash&&exe===s.exeHash;
+  if(registered&&hasZeroedPackageDirectory(data))return{exists:true,state,prepared:false,requiresRefresh:false,recoverState:false,damagedPackage:{hash:actual,bytes:data.length}};
+  throw Error('测试包已被外部改动，停止覆盖；请保留副本后重新准备');
+ }
  if(!exe&&state.sourceHash===s.sourceHash&&state.exeHash===s.exeHash&&state.sourceBuild===s.sourceBuild)return{exists:true,state,prepared:false,requiresRefresh:false,recoverState:false,sourceExeMissing:true};
  const stale=state.sourceHash!==s.sourceHash||exe!==s.exeHash||state.exeHash!==undefined&&state.exeHash!==s.exeHash||state.sourceBuild!==undefined&&state.sourceBuild!==s.sourceBuild;
  return{exists:true,state,prepared:!stale,requiresRefresh:stale,recoverState:false};
+}
+function hasZeroedPackageDirectory(data:Buffer){
+ if(data.length<128||data.toString('ascii',0,4)!=='simp'||data.readUInt32LE(4)!==1||data.readBigUInt64LE(8)!==0n)return false;
+ const offset=data.readBigUInt64LE(16);
+ if(offset<64n||offset>BigInt(data.length-64))return false;
+ // An interrupted disk write can leave the correct file size and header with
+ // zeroes where the directory and tail should be. Preserve other mismatches.
+ return data.subarray(Number(offset),Number(offset)+64).every(byte=>byte===0)&&
+   data.subarray(Math.max(Number(offset),data.length-65536)).every(byte=>byte===0);
 }
 export async function writeCopyMarker(building:string,state:TestState,previous?:TestState){await fs.writeFile(path.join(building,markerName),JSON.stringify({format:'sstar-playtest-copy',state,...previous?{previousRegistrationHash:sha256(JSON.stringify(previous))}:{} },null,2),{flag:'wx'});}
 type Replacement={format:'sstar-copy-replacement';version:1;building:string;archive:string;previous:TestState;next:TestState;cleanupStarted?:boolean};

@@ -105,7 +105,7 @@ export async function bindIsolatedSaves(workspace:string,id:string,folderRoot?:s
    await fs.symlink(saves,alias,'junction');
   }
  }else await fs.symlink(saves,alias,'junction');
- await fs.writeFile(path.join(saves,'_editor-isolation.json'),JSON.stringify({format:'sstar-save-isolation',version:1,id,workspace:root,alias},null,2));
+ await fs.writeFile(path.join(saves,'_editor-isolation.json'),JSON.stringify({format:'sstar-save-isolation',version:1,id,workspace:root,alias},null,2),{flush:true});
  return{saves,alias,profile};
 }
 

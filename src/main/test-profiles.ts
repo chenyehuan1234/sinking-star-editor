@@ -4,12 +4,25 @@ import {treeInfo} from './storage';
 import {newCampaign,writeCampaign,readCampaign,apolloNow} from '../core/campaign';
 const key=(c:TestContext)=>JSON.stringify([c.projectId,c.scope.mode,[...c.scope.levelIds].sort()]);
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException).code==='ENOENT';
+type SettingsSession={id:string;mode:PlayPreferences['settings'];temporary?:boolean};
+function validSettingsSession(value:unknown):value is SettingsSession{
+ const entry=value as SettingsSession;
+ return !!entry&&typeof entry.id==='string'&&/^[a-f0-9]{12}$/.test(entry.id)&&
+   (entry.mode==='original'||entry.mode==='independent')&&(entry.temporary===undefined||typeof entry.temporary==='boolean');
+}
 export class TestProfiles {
  readonly root:string;
  constructor(readonly workspace:string,readonly temporary=false){this.root=path.join(workspace,temporary?'temp-playtests':'test-profiles');}
  private get settingsRoot(){return path.join(this.workspace,'test-profiles');}
  private dir(id:string){if(!/^[a-f0-9]{12}$/.test(id))throw Error('测试存档标识无效');return path.join(this.root,id);}
- private async write(file:string,value:unknown){await fs.mkdir(path.dirname(file),{recursive:true});const temp=file+'.'+process.pid+'.tmp';await fs.writeFile(temp,JSON.stringify(value,null,2));await fs.rename(temp,file);}
+ private async write(file:string,value:unknown){
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  const temp=file+'.'+randomUUID()+'.tmp';
+  try{
+   await fs.writeFile(temp,JSON.stringify(value,null,2),{flag:'wx',flush:true});
+   await fs.rename(temp,file);
+  }finally{await fs.rm(temp,{force:true});}
+ }
  async list(){const rows:TestProfile[]=[];for(const e of await fs.readdir(this.root,{withFileTypes:true}).catch(()=>[])){if(!e.isDirectory()||e.isSymbolicLink()||!/^[a-f0-9]{12}$/.test(e.name))continue;try{const value=JSON.parse(await fs.readFile(path.join(this.dir(e.name),'profile.json'),'utf8'));if(value.format==='sstar-isolated-test-profile'&&value.profile.id===e.name)rows.push(value.profile);}catch{}}return rows.sort((a,b)=>b.lastUsed.localeCompare(a.lastUsed));}
  async select(context:TestContext){this.validate(context);const rows=await this.list();return{compatible:rows.filter(r=>!r.archived&&r.projectId===context.projectId&&r.scope===key(context)&&r.sourceHash===context.sourceHash&&r.revision===context.revision),incompatible:rows.filter(r=>!r.archived&&r.projectId===context.projectId&&(r.scope!==key(context)||r.sourceHash!==context.sourceHash||r.revision!==context.revision))};}
  private validate(c:TestContext){if(!c||!/^[a-f0-9]{12}$/.test(c.projectId)||!/^[a-f0-9]{64}$/.test(c.sourceHash)||typeof c.revision!=='string'||c.revision.length>100||!['world','single','subset'].includes(c.scope?.mode)||!Array.isArray(c.scope.levelIds)||c.scope.levelIds.some(n=>typeof n!=='string'))throw Error('试玩上下文无效');}
@@ -39,7 +52,33 @@ export class TestProfiles {
   }catch(e){if(!missing(e))throw e;return false;}
  }
  private async settingsCache(){const dir=path.join(this.settingsRoot,'independent-settings');await fs.mkdir(dir,{recursive:true});if((await fs.lstat(dir)).isSymbolicLink())throw Error('独立设置目录不能是链接');return dir;}
- async captureIndependentSettings(){let session:{id:string;mode:string;temporary?:boolean};try{session=JSON.parse(await fs.readFile(path.join(this.settingsRoot,'settings-session.json'),'utf8'));}catch(e){if(!missing(e))throw e;return;}if(session.mode!=='independent')return;let owned;try{owned=await new TestProfiles(this.workspace,session.temporary).owned(session.id);}catch(e){if(!missing(e))throw e;return;}await treeInfo(owned.dir);const cache=await this.settingsCache();for(const name of this.settingsNames)await this.copySetting(path.join(owned.dir,'saves',name),path.join(cache,name));}
+ private async settingsSession():Promise<SettingsSession|undefined>{
+  const root=await fs.lstat(this.settingsRoot).catch(error=>{if(!missing(error))throw error;});
+  if(!root)return;
+  if(!root.isDirectory()||root.isSymbolicLink())throw Error('测试存档根目录不能是链接');
+  const file=path.join(this.settingsRoot,'settings-session.json');
+  const stat=await fs.lstat(file).catch(error=>{if(!missing(error))throw error;});
+  if(!stat)return;
+  if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw Error('设置文件必须是普通文件');
+  const contents=await fs.readFile(file,'utf8');
+  try{
+   const value:unknown=JSON.parse(contents);
+   if(validSettingsSession(value))return value;
+  }catch(error){if(!(error instanceof SyntaxError))throw error;}
+  // This file tracks which test profile last supplied display/audio preferences.
+  // A missing record can be regenerated without discarding any saved progress.
+  await fs.rename(file,file+'.damaged-'+randomUUID());
+ }
+ async captureIndependentSettings(){
+  const session=await this.settingsSession();
+  if(session?.mode!=='independent')return;
+  let owned;
+  try{owned=await new TestProfiles(this.workspace,session.temporary).owned(session.id);}
+  catch(error){if(!missing(error)&&!(error instanceof SyntaxError))throw error;return;}
+  await treeInfo(owned.dir);
+  const cache=await this.settingsCache();
+  for(const name of this.settingsNames)await this.copySetting(path.join(owned.dir,'saves',name),path.join(cache,name));
+ }
  /** Only known display/audio files enter the independent settings store. */
  async prepareSettings(id:string,originalSaves:string){const{dir}=await this.owned(id),dest=path.join(dir,'saves');await treeInfo(dir);await this.captureIndependentSettings();await fs.mkdir(dest,{recursive:true});const p=await this.preferences(),cache=p.settings==='independent'?await this.settingsCache():null;
   for(const name of this.settingsNames){const target=path.join(dest,name);if(cache){const cached=path.join(cache,name);let exists=false;try{await fs.access(cached);exists=true;}catch(e){if(!missing(e))throw e;}if(!exists){if(!await this.copySetting(target,cached))await this.copySetting(path.join(originalSaves,name),cached);}await this.copySetting(cached,target);}else await this.copySetting(path.join(originalSaves,name),target);}

@@ -1,4 +1,4 @@
-import {faceKey,faceNormals,paletteColor,plainTerrainMaterial,terrainTint,type TerrainFaceColors,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
+import {faceKey,faceNormals,paletteColor,terrainTint,type TerrainFaceColors,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import type {Vec3} from '../shared';
 import {position,type EntityFile,type EntityRecord} from './entities';
 import type {PropertyCodec} from './properties';
@@ -42,9 +42,12 @@ function forEachSolid(codec:PropertyCodec,record:EntityRecord,visit:(cell:Vec3)=
 
 const neighborKey=(cell:Vec3,normal:Vec3)=>cell.map((n,i)=>n+normal[i]).join(',');
 
-// Leave the native voxel seams visible around the solid-color overlay.
-export const terrainFaceInset={'scale.x':.965,'scale.y':.965};
+// Keep a thin native seam around the overlay, including on high-contrast paint.
+export const terrainFaceInset={'scale.x':.99,'scale.y':.99};
 const paintedSurfaceFlags=524800;
+// White deliberately ignores entity colors. This native material multiplies
+// entity tint by a white texture, so painted surfaces remain untextured.
+export const paintSurfaceMaterial='BasicTint_A';
 
 export function runtimeTerrainFaces(codec:PropertyCodec,records:EntityRecord[]):EntityRecord[] {
   const faces=new Map<EntityRecord,{neighbor:string;nativeSide:boolean}>();
@@ -137,7 +140,7 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
       // visual transform also needs to be saved for Inanimate records.
       const [x,y,z]=cell.map((n,i)=>n+normal[i]*.51+(i===2?.5:0));
       const tint={
-        entity_flags:paintedSurfaceFlags,materials:[plainTerrainMaterial],
+        entity_flags:paintedSurfaceFlags,materials:[paintSurfaceMaterial],
         'position.x':x,'position.y':y,'position.z':z,
         'visual_position.x':x,'visual_position.y':y,'visual_position.z':z,
         'tint_color_a.x':red,'tint_color_a.y':green,'tint_color_a.z':blue,

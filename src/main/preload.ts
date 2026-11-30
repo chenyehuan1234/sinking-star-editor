@@ -36,6 +36,7 @@ nativeAssociations:p=>invoke('nativeAssociations',p),nativeRegion:(...args:any[]
 nativeDeploy:(...args:any[])=>invoke('nativeDeploy',...args),nativeBuild:(...args:any[])=>invoke('nativeBuild',...args),
 nativeSave:(...args:any[])=>invoke('nativeSave',...args),
 nativeLoad:(...args:any[])=>invoke('nativeLoad',...args),inspectCompatibility:()=>invoke('inspectCompatibility'),updateCheck:()=>invoke('updateCheck'),updateDownload:()=>invoke('updateDownload'),updateInstall:()=>invoke('updateInstall'),
+releaseHistory:(refresh?:boolean)=>invoke('releaseHistory',refresh),openReleaseLink:(url:string)=>invoke('openReleaseLink',url),
  quickSlotsRead:()=>invoke('quickSlotsRead'),quickSlotsWrite:v=>invoke('quickSlotsWrite',v),
  cameraObject:(p,r)=>invoke('cameraObject',p,r),viewGiverLink:(p,r)=>invoke('viewGiverLink',p,r),
  worldRegionPaste:(request,job)=>invoke('worldRegionPaste',request,job),worldRegionCapture:(w,scene,selection,job)=>invoke('worldRegionCapture',w,scene,selection,job),

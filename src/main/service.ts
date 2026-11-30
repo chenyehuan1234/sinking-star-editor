@@ -21,7 +21,7 @@ import type {NativeWorldProject,NativeWorldIndex,NativeRegionRequest,NativeRegio
 import{dependencyEvidence,schemaFingerprint,rebindSource}from'../core/compatibility';
 import {mapProject} from '../scene-project';
 import {compatiblePreview} from '../core/compatible-preview';
-import{inspectTestCopy,freshTestState,writeCopyMarker,promoteTestCopy,recoverCopyReplacement,discardPreparingCopy,markPreparingCopy,cleanupAbandonedPreparingCopies,managedPath,type CopySource,type TestState}from'./playtest-copy';
+import{inspectTestCopy,freshTestState,writeCopyMarker,promoteTestCopy,recoverCopyReplacement,discardPreparingCopy,markPreparingCopy,cleanupAbandonedPreparingCopies,managedPath,type CopyInspection,type CopySource,type TestState}from'./playtest-copy';
 export type{TestState}from'./playtest-copy';
 import {PreviewWorker} from './preview-client';
 import {missingPreviewProject,type PreviewRequest,type PreviewDelta} from '../preview-delta';
@@ -34,6 +34,7 @@ import {auxiliaryCameraOverride} from '../screen-camera';import type{CameraObjec
 import{mechanismIssues}from'../core/mechanism-check';
 import{freshWorldRun,scopedWorld,outOfScopeExits,runExitDependencies}from'../core/runs';import{captureRegion,rotateSampledObject,validateBundle}from'../core/regions';import{projectSources}from'../core/project';import type{RegionSelection,RegionBundle,RunRequest}from'../shared';
 import fs from 'node:fs/promises';
+import {constants as fsConstants} from 'node:fs';
 import path from 'node:path';
 import { execFile,spawn } from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -68,10 +69,10 @@ async function exportFilePath(parent:string,target:string){
   if(entry?.isSymbolicLink())throw Error('导出文件不能是链接');
   return file;
 }
-export async function atomicWrite(file:string,data:Buffer|string):Promise<void>{
+export async function atomicWrite(file:string,data:Buffer|string,flush=false):Promise<void>{
   await fs.mkdir(path.dirname(file),{recursive:true});
   const temp=file+'.'+randomUUID()+'.tmp';
-  try{await fs.writeFile(temp,data,{flag:'wx'});await fs.rename(temp,file);}catch(e){await fs.rm(temp,{force:true});throw e;}
+  try{await fs.writeFile(temp,data,{flag:'wx',flush});await fs.rename(temp,file);}catch(e){await fs.rm(temp,{force:true});throw e;}
 }
 
 type StartSolutionRecording=(session:{folder:string;level:string;requestExit:()=>Promise<boolean>})=>(normalExit:boolean)=>Promise<void>;
@@ -339,13 +340,51 @@ export class EditorService {
     if(Number(count)>0)throw new Error('请先退出沉星之序或试玩窗口，再修改测试副本');
   }
   private statePath(){return path.join(this.workspace,'playtest-state.json');}
+  private async writeTestState(state:TestState){await atomicWrite(this.statePath(),JSON.stringify(state,null,2),true);}
+  private async repairTestPackage(copy:CopyInspection):Promise<TestState>{
+    const damage=copy.damagedPackage!,state=copy.state!,source=this.copySource();
+    const estimate=await this.estimatePackageRepair(damage.bytes);
+    if(!estimate.canPrepare)throw Error('工作区空间不足，无法保留并恢复损坏的试玩包');
+    const backup=path.join(this.workspace,'backups',source.sourceHash+'.package');
+    const packageFile=path.join(this.testRoot,'data/levels.package');
+    if(path.relative(await managedPath(this.workspace,packageFile),packageFile)!==''||!(await fs.lstat(packageFile)).isFile())throw Error('试玩关卡包路径无效，停止恢复');
+    const original=await fs.readFile(await managedPath(this.workspace,backup));
+    if(sha256(original)!==source.sourceHash)throw Error('原包备份哈希不匹配，恢复已停止');
+    await this.verifySourceHash();
+    await this.assertStopped();
+    const backupRoot=path.join(this.workspace,'backups');
+    await managedPath(this.workspace,backupRoot);
+    const archive=await fs.mkdtemp(path.join(backupRoot,'damaged-test-package-'));
+    const archivedPackage=path.join(archive,'levels.package');
+    await fs.copyFile(packageFile,archivedPackage,fsConstants.COPYFILE_EXCL);
+    const archived=await fs.open(archivedPackage,'r+');
+    try{await archived.sync();}finally{await archived.close();}
+    if(await fileHash(archivedPackage)!==damage.hash)throw Error('损坏关卡包的归档校验失败，恢复已停止');
+    await atomicWrite(path.join(archive,'playtest-state.json'),JSON.stringify(state,null,2),true);
+    await this.assertStopped();
+    if(await fileHash(packageFile)!==damage.hash)throw Error('试玩关卡包已变化，请重新尝试');
+    const pending={...state,pendingHash:source.sourceHash};
+    delete pending.playtestBuild;
+    await this.writeTestState(pending);
+    await this.restoreAux(state);
+    await atomicWrite(packageFile,original,true);
+    const fresh=freshTestState(source);
+    await this.writeTestState(fresh);
+    this.onPlaytestProgress?.('试玩关卡包已从已校验的备份恢复');
+    return fresh;
+  }
+  private async estimatePackageRepair(damagedBytes:number){
+    const estimate=await estimatePreparation(this.gamePath,this.workspace,true);
+    const requiredBytes=damagedBytes+this.pkg.buffer.length+1024*1024;
+    return {...estimate,prepared:false,requiresRepair:true,requiredBytes,canPrepare:estimate.availableBytes>=requiredBytes};
+  }
   private copySource():CopySource{return{workspace:this.workspace,gamePath:this.gamePath,testRoot:this.testRoot,sourceHash:this.sourceHash,sourceBuild:this.build,exeHash:this.exeHash};}
   private async readState():Promise<TestState>{
     const copy=await inspectTestCopy(this.copySource());if(!copy.prepared||!copy.state)throw Error(copy.requiresRefresh?'试玩副本属于旧游戏版本，请重新准备试玩':'请先准备试玩副本');const s=copy.state;
-    if(s.pendingHash){const actual=sha256(await fs.readFile(path.join(this.testRoot,'data/levels.package')));if(actual===s.pendingHash){s.deployedHash=actual;delete s.pendingHash;await atomicWrite(this.statePath(),JSON.stringify(s,null,2));}}
-    if(copy.recoverState)await atomicWrite(this.statePath(),JSON.stringify(s,null,2));return s;
+    if(s.pendingHash){const actual=sha256(await fs.readFile(path.join(this.testRoot,'data/levels.package')));if(actual===s.pendingHash){s.deployedHash=actual;delete s.pendingHash;await this.writeTestState(s);}}
+    if(copy.recoverState)await this.writeTestState(s);return s;
   }
-  async preparationEstimate():Promise<import('../shared').PreparationEstimate>{await this.unchanged();const copy=await inspectTestCopy(this.copySource());return{...await estimatePreparation(this.gamePath,this.workspace,copy.prepared||Boolean(copy.sourceExeMissing)),requiresRefresh:copy.requiresRefresh};}
+  async preparationEstimate():Promise<import('../shared').PreparationEstimate>{await this.unchanged();const copy=await inspectTestCopy(this.copySource());if(copy.damagedPackage)return this.estimatePackageRepair(copy.damagedPackage.bytes);return{...await estimatePreparation(this.gamePath,this.workspace,copy.prepared||Boolean(copy.sourceExeMissing)),requiresRefresh:copy.requiresRefresh};}
   async prepare():Promise<string>{await this.prepareState();return this.testRoot;}
   private async prepareState():Promise<TestState>{
     await this.unchanged();await this.assertStopped();const source=this.copySource();
@@ -353,8 +392,12 @@ export class EditorService {
     const report=(phase:import('../shared').PreparationProgress['phase'],text:string,counts=blank)=>this.onPlaytestProgress?.(text,{phase,...counts});
     try{if(await fs.access(path.join(this.workspace,'playtest-replacement.json')).then(()=>true,()=>false))report('cleanup','恢复上次试玩副本更新…');await recoverCopyReplacement(source);await cleanupAbandonedPreparingCopies(source,()=>report('cleanup','清理上次未完成的复制…'));}catch(error){this.onPlaytestProgress?.('试玩副本恢复失败：'+String(error));throw error;}
     const copy=await inspectTestCopy(source).catch(error=>{this.onPlaytestProgress?.('准备试玩副本失败：'+String(error));throw error;});
+    if(copy.damagedPackage){
+      report('verify','正在归档并恢复损坏的试玩关卡包…');
+      return this.repairTestPackage(copy);
+    }
     if(copy.sourceExeMissing){await this.verifySourceHash();await atomicWrite(path.join(this.testRoot,SOURCE_EXE),await fs.readFile(path.join(this.gamePath,'sinking_star.exe')));return this.prepareState();}
-    if(copy.prepared){if(copy.recoverState)await atomicWrite(this.statePath(),JSON.stringify(copy.state,null,2));const raw=path.join(this.testRoot,'sinking_star.exe');if(await fs.access(raw).then(()=>true,()=>false))await fs.rename(raw,path.join(this.testRoot,SOURCE_EXE));this.onPlaytestProgress?.('复用已有试玩副本');return copy.state!;}
+    if(copy.prepared){if(copy.recoverState)await this.writeTestState(copy.state!);const raw=path.join(this.testRoot,'sinking_star.exe');if(await fs.access(raw).then(()=>true,()=>false))await fs.rename(raw,path.join(this.testRoot,SOURCE_EXE));this.onPlaytestProgress?.('复用已有试玩副本');return copy.state!;}
     const building=path.join(this.workspace,`preparing-${Date.now()}-${process.pid}`);
     try{
       report('scan','统计试玩副本大小…');
@@ -371,7 +414,7 @@ export class EditorService {
       await fs.rename(path.join(building,'sinking_star.exe'),path.join(building,SOURCE_EXE));
       const final=await inspectTestCopy(source);if(final.prepared)throw Error('试玩副本已由另一项操作更新，请重试');
       report('replace','替换当前试玩副本…',counts);
-      await promoteTestCopy(source,building,final);await atomicWrite(this.statePath(),JSON.stringify(state,null,2));
+      await promoteTestCopy(source,building,final);await this.writeTestState(state);
       report('cleanup','清理旧试玩副本…',counts);await recoverCopyReplacement(source);
       this.onPlaytestProgress?.(copy.requiresRefresh?'试玩副本已更新，旧副本已清理':'试玩副本已准备完成');return state;
     }catch(error){
@@ -431,7 +474,7 @@ export class EditorService {
     state.pendingHash=sha256(output);
     delete state.playtestBuild;
     state.aux=[...new Set([...state.aux,...assets.keys()])];
-    await atomicWrite(this.statePath(),JSON.stringify(state,null,2));
+    await this.writeTestState(state);
     const packageFile=path.join(this.testRoot,'data/levels.package');
     await managedPath(this.workspace,packageFile);
     await this.restoreAux({...state,aux:oldAux});
@@ -439,15 +482,15 @@ export class EditorService {
       const file=path.join(this.testRoot,target);
       if(source&&hash!==null)await fs.copyFile(path.join(this.gamePath,source),file);
       else if(source)await fs.rm(file,{force:true});
-      else await atomicWrite(file,generated.get(target)!);
+      else await atomicWrite(file,generated.get(target)!,true);
     }
-    if(wasInterrupted||state.deployedHash!==state.pendingHash)await atomicWrite(packageFile,output);
+    if(wasInterrupted||state.deployedHash!==state.pendingHash)await atomicWrite(packageFile,output,true);
     state.deployedHash=state.pendingHash;
     state.aux=[...assets.keys()];
     delete state.pendingHash;
     if(world)state.world=world;else delete state.world;
     if(key)state.playtestBuild={key,assets:[...assets.values()]};
-    await atomicWrite(this.statePath(),JSON.stringify(state,null,2));
+    await this.writeTestState(state);
   }
 
   private async restoreAux(s:TestState){
@@ -470,20 +513,20 @@ export class EditorService {
     for(const name of await fs.readdir(path.join(this.gamePath,'data-pc')))if(name.startsWith(p.template+'_')&&name.endsWith('-probe_array.texture'))copies.push({source:`data-pc/${name}`,target:`data-pc/intro${name.slice(p.template.length)}`});
     s.aux=[...new Set([...s.aux,...copies.map(c=>c.target)])];s.pendingHash=sha256(output);delete s.playtestBuild;
     // Persist recovery intent before touching test assets. Original Steam files are never a target.
-    await atomicWrite(this.statePath(),JSON.stringify(s,null,2));
+    await this.writeTestState(s);
     for(const c of copies){try{await fs.copyFile(path.join(this.gamePath,c.source),path.join(this.testRoot,c.target));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;await fs.rm(path.join(this.testRoot,c.target),{force:true});}}
-    await atomicWrite(path.join(this.testRoot,'data/levels.package'),output);
+    await atomicWrite(path.join(this.testRoot,'data/levels.package'),output,true);
     s.deployedHash=sha256(output);delete s.pendingHash;s.template=p.template;s.name=p.name;
-    await atomicWrite(this.statePath(),JSON.stringify(s,null,2));
+    await this.writeTestState(s);
     return '测试副本已更新。启动后选择「开始新战役」进入首关；每次修改后请使用新测试战役，以免旧历史覆盖布局。';
   }
   async restore(){
     await this.unchanged();await this.assertStopped();const s=await this.readState();
     const original=await fs.readFile(path.join(this.workspace,'backups',s.sourceHash+'.package'));
     if(sha256(original)!==s.sourceHash)throw new Error('原包备份哈希不匹配，恢复已停止');
-    s.pendingHash=this.sourceHash;delete s.playtestBuild;await atomicWrite(this.statePath(),JSON.stringify(s,null,2));
-    await this.restoreAux(s);await atomicWrite(path.join(this.testRoot,'data/levels.package'),original);
-    await atomicWrite(this.statePath(),JSON.stringify(freshTestState(this.copySource()),null,2));
+    s.pendingHash=this.sourceHash;delete s.playtestBuild;await this.writeTestState(s);
+    await this.restoreAux(s);await atomicWrite(path.join(this.testRoot,'data/levels.package'),original,true);
+    await this.writeTestState(freshTestState(this.copySource()));
     return '测试副本的关卡包和辅助资源已恢复；Steam 安装目录未改动。';
   }
   async launch():Promise<string>{return blockPlaytest();}

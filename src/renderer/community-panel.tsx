@@ -7,12 +7,14 @@ import {HubActionMenu,HubGridCard,HubPagination,HubSelect,HubViewControl,useHubC
 import {GroupedLevels,type LevelSection} from './grouped-levels';
 import {HubSidebar} from './hub-sidebar';
 import {HubModal} from './hub-modal';
+import {CommunitySuggestions} from './community-suggestions';
 import {SocialAccount,SocialPageContent,WorkCommunity,useCommunityUnread,type CommunityAccount,type SocialTarget} from './community-social';
 import {matchDirectory} from '../level-catalog';
 import {asDataUrl,communityImage,imageUploadBody} from './community-images';
 import {ImageViewer} from './image-viewer';
 import type {LevelView} from '../shared';
 import {CommunityConnectionError,communityDeadline,communityTimeout} from '../community-network';
+import {readPref,writePref} from './local-preferences';
 
 type Bridge=Pick<HomeApi,'request'|'browse'|'image'|'download'|'publish'|'shareSave'|'authorSignIn'|'authorRecovery'|'shareImage'|'replaceImage'|'publishedPreview'|'thumbnailSource'>;
 type CommunityList={works:SharedWork[];more:boolean};
@@ -34,15 +36,29 @@ function catalogRoute(type:Directory,query='',sort:CommunitySort='newest',page=0
   return '/api/works?'+params;
 }
 const communityPageKey=(username:string,route:string)=>JSON.stringify([username,route]);
+const sortPreference=(mine:boolean)=>mine?'communityPublishedSort':'communityCatalogSort';
+function initialSort(mine:boolean):CommunitySort{
+  const sort=readPref<unknown>(sortPreference(mine),null);
+  switch(sort){
+    case 'hot':case 'newest':case 'updated':case 'likes':case 'oldest':return sort;
+    default:return mine?'newest':'hot';
+  }
+}
+function modernCatalogRoute(params:Partial<Record<string,string>>={}){
+  return '/api/v2/catalog?'+new URLSearchParams({filter:'all',type:'',sort:'hot',q:'',tag:'',difficulty:'',page:'0',...params});
+}
+function listRead(value:CommunityRead,route:string):CommunityRead{
+  if(!route.startsWith('/api/v2/catalog'))return value;
+  const data=value.data as {items:SharedWork[];next:number|null};
+  return {...value,data:{works:data.items,more:data.next!=null}};
+}
 export function warmCommunityCatalog(bridge:Pick<Bridge,'browse'>){
   const revision=pagesRevision;
-  for(const [type] of directories){
-    const route=catalogRoute(type),key=communityPageKey('',route);
-    if(recentPages.has(key))continue;
-    void bridge.browse(route,false,true).then(value=>{
-      if(value&&revision===pagesRevision&&!recentPages.has(key))rememberPage(key,value);
-    }).catch(()=>{});
-  }
+  const preferred=initialSort(false),route=modernCatalogRoute({sort:preferred==='oldest'?'newest':preferred}),key=communityPageKey('',route);
+  if(recentPages.has(key))return;
+  void bridge.browse(route,false,true).then(value=>{
+    if(value&&revision===pagesRevision&&!recentPages.has(key))rememberPage(key,listRead(value,route));
+  }).catch(()=>{});
 }
 const date=(n:string,language:string)=>new Date(n).toLocaleDateString(language);
 const size=(n:number)=>n>=1024*1024?`${(n/1024/1024).toFixed(1)} MB`:`${Math.max(1,Math.round(n/1024))} KB`;
@@ -137,27 +153,30 @@ function webJson(route:string,init:RequestInit){
     }
     let result;
     try{result=JSON.parse(body);}catch(error){if(response.ok)throw error;}
-    if(!response.ok)throw Error(result?.error??'社区暂时不可用');
+    if(!response.ok)throw Error(result?.error??'社区暂时不可用',{cause:response.status});
     return result;
   });
 }
 function webRequest(route:string,method='GET',input?:unknown){
   return webJson(route,{method,headers:input===undefined?undefined:{'content-type':'application/json'},body:input===undefined?undefined:JSON.stringify(input)});
 }
-export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePreview,onDraftClear,onImported,onDownloaded,onProjects,onDownloads,onChooseSource,onPublishBusy,connectionOffline,onConnectionChange,renderLive,onTemporaryPlay,onWatchSolution,playBusy,playback,renderGroupThumbnail}:{bridge?:Bridge;mine?:boolean;visible?:boolean;draft?:ShareDraft|null;generatePreview?:(id:string,compact:boolean,draftId:string)=>Promise<string|CommunityImage>;onDraftClear?:(id:string)=>void;onImported?:(item:HomeProject)=>void;onDownloaded?:()=>void;onProjects?:()=>void;onDownloads?:()=>void;onChooseSource?:(update?:SharedWork)=>void|Promise<void>;onPublishBusy?:(busy:boolean)=>void;connectionOffline?:boolean;onConnectionChange?:(online:boolean)=>void;onTemporaryPlay?:(id:string,level?:string)=>void;onWatchSolution?:(item:SharedWork,level?:string)=>void;playBusy?:boolean;playback?:React.ReactNode;renderGroupThumbnail?:(level:LevelView)=>string;renderLive?:(props:{id:string;title:string;load:()=>Promise<LevelView|null>;close:()=>void;fallback:React.ReactNode})=>React.ReactNode}){
+export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false,onLeaveSuggestions,draft,generatePreview,onDraftClear,onImported,onDownloaded,onProjects,onDownloads,onChooseSource,onPublishBusy,connectionOffline,onConnectionChange,renderLive,onTemporaryPlay,onWatchSolution,playBusy,playback,renderGroupThumbnail}:{bridge?:Bridge;mine?:boolean;visible?:boolean;suggestions?:boolean;onLeaveSuggestions?:()=>void;draft?:ShareDraft|null;generatePreview?:(id:string,compact:boolean,draftId:string)=>Promise<string|CommunityImage>;onDraftClear?:(id:string)=>void;onImported?:(item:HomeProject)=>void;onDownloaded?:()=>void;onProjects?:()=>void;onDownloads?:()=>void;onChooseSource?:(update?:SharedWork)=>void|Promise<void>;onPublishBusy?:(busy:boolean)=>void;connectionOffline?:boolean;onConnectionChange?:(online:boolean)=>void;onTemporaryPlay?:(id:string,level?:string)=>void;onWatchSolution?:(item:SharedWork,level?:string)=>void;playBusy?:boolean;playback?:React.ReactNode;renderGroupThumbnail?:(level:LevelView)=>string;renderLive?:(props:{id:string;title:string;load:()=>Promise<LevelView|null>;close:()=>void;fallback:React.ReactNode})=>React.ReactNode}){
   const language=useEditorLanguage();
   const request=bridge?.request??webRequest;
   const [columns,setColumns]=useHubColumns(mine?'published':'community');
   const [query,setQuery]=useState(''),[type,setType]=useState<Directory>('projects'),[page,setPage]=useState(0),[generation,refresh]=useState(0);
-  const [account,setAccount]=useState<CommunityAccount|null>(null),[modern,setModern]=useState(false),[accountOpen,setAccountOpen]=useState(false),[legacyAvailable,setLegacyAvailable]=useState(false);
+  const [account,setAccount]=useState<CommunityAccount|null>(null),[accountOpen,setAccountOpen]=useState(false),[legacyAvailable,setLegacyAvailable]=useState(false);
+  const modern=!legacyAvailable;
   const [social,setSocial]=useState<SocialTarget>({page:'catalog'}),[choice,setChoice]=useState('all'),[shelf,setShelf]=useState(''),[noticeRevision,updateNotices]=useState(0),[accountRevision,updateAccount]=useState(0),[stageSearch,setStageSearch]=useState(false);
+  const suggestionBoard=suggestions||social.page==='suggestions';
   const [savedDraft,setSavedDraft]=useState<{id:string;title:string;body:string}|null>(null);
   const [featured,setFeatured]=useState<SharedWork[]>([]);
   const catalogToolbar=useRef<HTMLDivElement>(null);
   const [showFilters,setShowFilters]=useState(false);
   const [releaseNotes,setReleaseNotes]=useState(''),[listing,setListing]=useState('');
   const [difficulty,setDifficulty]=useState('');
-  const [tag,setTag]=useState(''),[sort,setSort]=useState<CommunitySort>('newest'),[editingInfo,setEditingInfo]=useState(false);
+  const [tag,setTag]=useState(''),[editingInfo,setEditingInfo]=useState(false);
+  const [discoverySort,setDiscoverySort]=useState(()=>initialSort(false)),[publishedSort,setPublishedSort]=useState(()=>initialSort(true));
   const [tagInput,setTagInput]=useState(''),[editingTags,setEditingTags]=useState(''),[previewProgress,setPreviewProgress]=useState('');
   const getHash=()=>!bridge?/^#work\/([a-f0-9]{32})$/.exec(location.hash)?.[1]??'':'';
   const [fullDirectory,setFullDirectory]=useState(false);
@@ -192,21 +211,24 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   const creator=(mine||(!bridge&&shelf==='creator'))&&social.page!=='bookmarks'&&social.page!=='following';
   const privateList=creator||social.page==='bookmarks'||social.page==='following';
   const catalogPage=['catalog','bookmarks','following'].includes(social.page);
-  const route=workId?workUrl(workId):modern?'/api/v2/catalog?'+new URLSearchParams({
+  const preferredSort=creator?publishedSort:discoverySort;
+  const sort=modern?shelf==='featured'?'updated':preferredSort==='oldest'?'newest':preferredSort:
+    preferredSort==='hot'||preferredSort==='likes'?'newest':preferredSort;
+  function rememberSort(next:CommunitySort){
+    (creator?setPublishedSort:setDiscoverySort)(next);
+    writePref(sortPreference(creator),next);
+  }
+  const route=workId?workUrl(workId):modern?modernCatalogRoute({
     filter:creator?'mine':social.page==='bookmarks'?'bookmarks':social.page==='following'?'following':shelf==='featured'?'featured':'all',
-    type:choice==='all'?'':choice,sort:sort==='oldest'?'newest':sort,q:query,tag,difficulty,page:String(page),...(stageSearch?{scope:'levels'}:{}),...(creator&&listing?{status:listing}:{})
+    type:choice==='all'?'':choice,sort,q:query,tag,difficulty,page:String(page),...(stageSearch?{scope:'levels'}:{}),...(creator&&listing?{status:listing}:{})
   }):catalogRoute(type,query,sort,page,mine,tag);
   const currentView=useRef({visible,route,draftId:draft?.id});
   useLayoutEffect(()=>{currentView.current={visible,route,draftId:draft?.id};},[visible,route,draft?.id]);
   const ownList=creator&&!workId&&social.page==='catalog';
-  const discovery=modern&&!creator&&social.page==='catalog';
+  const discovery=modern&&!suggestionBoard&&!creator&&social.page==='catalog';
   const authenticatedAccount=account?.username===username?account:null;
   const unread=useCommunityUnread(request,visible&&modern,authenticatedAccount?.id??null,noticeRevision);
-  const asList=(value:CommunityRead):CommunityRead=>{
-    if(!route.startsWith('/api/v2/catalog'))return value;
-    const data=value.data as {items:SharedWork[];next:number|null};
-    return {...value,data:{works:data.items,more:data.next!=null}};
-  };
+
   useEffect(()=>{
     setThree(null);
     return()=>{for(const job of thumbnailJobs.current.values())job.cancelled=true;thumbnailJobs.current.clear();};
@@ -235,35 +257,42 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
     void request('/api/v2/account/session').then(result=>{
       if(!live)return;
       const next=result as CommunityAccount;
-      if(!next||typeof next.admin!=='boolean')throw Error('Unsupported account response');
-      if(!modern&&!creator)setSort('hot');
-      setAccount(next);setModern(true);setLegacyAvailable(false);setUsername(next.username??'');
-    }).catch(()=>{if(live)void request('/api/account/session').then(result=>{
-      if(live){setLegacyAvailable(true);setUsername((result as {username?:string}).username??'');}
-    }).catch(()=>{});});
+      if(!next||typeof next.admin!=='boolean'){
+        if(next&&Object.hasOwn(next,'username')){setLegacyAvailable(true);setUsername(next.username??'');return;}
+        throw Error('Unsupported account response');
+      }
+      setAccount(next);setLegacyAvailable(false);setUsername(next.username??'');
+    }).catch(error=>{
+      // A temporary outage should keep the modern UI and its cached catalog.
+      const missing=error instanceof Error&&error.cause===404||/Community HTTP 404|社区接口不存在[（(]404[）)]/i.test(errorText(error));
+      if(!live||!missing)return;
+      void request('/api/account/session').then(result=>{
+        if(live&&result&&Object.hasOwn(result,'username')){setLegacyAvailable(true);setUsername((result as {username?:string}).username??'');}
+      }).catch(()=>{});
+    });
     return()=>{live=false;};
   },[request,accountRevision,visible]);
   useEffect(()=>{
     if(legacyAvailable&&!modern&&accountOpen){setAccountOpen(false);setAuth(bridge?'device':'login');}
   },[legacyAvailable,modern,accountOpen,bridge]);
   useEffect(()=>{
-    if(!visible||!modern||creator||social.page!=='catalog'||workId)return;
+    if(!visible||!discovery||workId)return;
     let live=true;
     const route='/api/v2/catalog?filter=featured&sort=updated';
     void (bridge?bridge.browse(route).then(result=>result?.data):request(route)).then(result=>{
       if(live)setFeatured((result as {items?:SharedWork[]}|undefined)?.items?.slice(0,3)??[]);
     }).catch(()=>{});
     return()=>{live=false;};
-  },[visible,modern,creator,social.page,workId,bridge,request,generation]);
+  },[visible,discovery,workId,bridge,request,generation]);
   useEffect(()=>{
-    if(!visible||!workId&&!catalogPage||privateList&&!username&&!workId){setChecking(false);return;}
+    if(!visible||suggestionBoard||!workId&&!catalogPage||privateList&&!username&&!workId){setChecking(false);return;}
     let live=true;
     const revision=pagesRevision;
     setChecking(forceRoute.current===route);
     setReadError(null);
     const apply=(value:CommunityRead)=>{
       if(!live||revision!==pagesRevision)return;
-      value=asList(value);
+      value=listRead(value,route);
       if(value.stale)onConnectionChange?.(false);
       else if(value.checked){
         onConnectionChange?.(true);
@@ -307,7 +336,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       }finally{if(live)setChecking(false);}
     },!workId&&query.trim()&&!recentPages.has(readKey)&&forceRoute.current!==route?180:0);
     return()=>{live=false;clearTimeout(timer);};
-  },[bridge,route,readKey,generation,workId,ownList,modern,privateList,catalogPage,request,onConnectionChange,visible]);
+  },[bridge,route,readKey,generation,workId,ownList,modern,privateList,catalogPage,request,onConnectionChange,visible,suggestionBoard]);
   useEffect(()=>{setReplacement('world');setFullDirectory(false);},[workId]);
   useEffect(()=>{if(draft){
     const {manifest}=draft;
@@ -338,7 +367,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   function refreshPage(){forceRoute.current=route;updateAccount(n=>n+1);refresh(n=>n+1);}
   function refreshAfterChange(removed=false){if(removed)clearPages();else pagesRevision++;refresh(n=>n+1);}
   function signIn(){if(modern||!legacyAvailable)setAccountOpen(true);else{setAuth(bridge?'device':'login');setRecovery('');}}
-  function navigate(next:SocialTarget){if(workId)show('');setSocial(next);setPage(0);setQuery('');setTag('');setDifficulty('');setStageSearch(false);setExpanded({});}
+  function navigate(next:SocialTarget){if(suggestions&&next.page!=='suggestions')onLeaveSuggestions?.();if(workId)show('');setSocial(next);setPage(0);setQuery('');setTag('');setDifficulty('');setStageSearch(false);setExpanded({});}
   function switchSearch(value:string){
     if(workId)show('');
     setSocial({page:value==='authors'?'authors':'catalog'});setStageSearch(value==='levels');setPage(0);
@@ -527,24 +556,27 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
   return <>
     {!bridge&&<HubSidebar label={uiText("社区导航")}>
       {modern?<><button type="button" aria-current={!creator&&social.page==='catalog'?'page':undefined} onClick={()=>{setShelf('');navigate({page:'catalog'});}}><Icon name="world"/>{uiText('发现作品')}</button>
-      <button type="button" aria-current={creator?'page':undefined} onClick={()=>username?(navigate({page:'catalog'}),setShelf('creator')):signIn()}><Icon name="export"/>{uiText('我的发布')}</button></>:directories.map(([id,icon,title])=><button key={id} type="button" aria-current={id===activeDirectory?'page':undefined} onClick={()=>selectDirectory(id)}><Icon name={icon}/>{uiText("社区")}{uiText(title)}</button>)}
+      <button type="button" aria-current={creator&&!suggestionBoard?'page':undefined} onClick={()=>username?(navigate({page:'catalog'}),setShelf('creator')):signIn()}><Icon name="export"/>{uiText('我的发布')}</button>
+      <button type="button" aria-current={suggestionBoard?'page':undefined} onClick={()=>navigate({page:'suggestions'})}><Icon name="comment"/>{uiText('社区建议')}</button></>:directories.map(([id,icon,title])=><button key={id} type="button" aria-current={id===activeDirectory?'page':undefined} onClick={()=>{if(suggestionBoard)navigate({page:'catalog'});selectDirectory(id);}}><Icon name={icon}/>{uiText("社区")}{uiText(title)}</button>)}
     </HubSidebar>}
     <section className={"hub-main"+(modern?" hub-community-v2":"")} hidden={!visible} aria-labelledby="community-title">
-    <header className="hub-header"><div><h1 id="community-title">{creator?uiText("我的发布"):uiText("关卡社区")}</h1></div><div className="hub-actions">
-      {(!ownList||username)&&<button className="hub-icon" title={uiText("刷新社区")} aria-label={uiText("刷新社区")} disabled={checking} onClick={refreshPage}><Icon name="refresh"/></button>}
+    <header className="hub-header"><div><h1 id="community-title">{uiText(suggestionBoard?'社区建议':creator?'我的发布':'关卡社区')}</h1></div><div className="hub-actions">
+      {!suggestionBoard&&(!ownList||username)&&<button className="hub-icon" title={uiText("刷新社区")} aria-label={uiText("刷新社区")} disabled={checking} onClick={refreshPage}><Icon name="refresh"/></button>}
       {modern&&<><button type="button" className="hub-button social-notice-button" onClick={signIn} aria-haspopup="dialog"><Icon name="user"/>{username||uiText('登录')}{username&&unread>0&&<span className="social-badge">{Math.min(unread,99)}</span>}</button></>}
       {!modern&&(username?<button className="hub-button" onClick={bridge?()=>{setAuth('account');setRecovery('');}:logout}><Icon name="user"/>{username}{!bridge&&uiText(" · 退出")}</button>:<button className="hub-button" onClick={signIn}><Icon name="user"/>{uiText("登录")}</button>)}
-      <button className="hub-primary" disabled={preparingSource||draftBusy||Boolean(draft)} onClick={()=>startPublish()}><Icon name="export"/>{uiText("发布作品")}</button>
+      {!suggestionBoard&&<button className="hub-primary" disabled={preparingSource||draftBusy||Boolean(draft)} onClick={()=>startPublish()}><Icon name="export"/>{uiText("发布作品")}</button>}
     </div></header>
-    {modern&&<><div className="social-navigation hub-tabline" aria-label={uiText('社区导航')}>
+    {modern&&!suggestionBoard&&<><div className="social-navigation hub-tabline" aria-label={uiText('社区导航')}>
       {(creator?([['catalog','已发布作品'],['drafts','发布草稿']] as const):([['catalog','发现作品'],['following','关注动态']] as const)).map(([page,label])=><button key={page} type="button" aria-current={social.page===page&&!workId?'page':undefined} onClick={()=>(page==='catalog'||username)?navigate({page}):signIn()}>{uiText(label)}</button>)}
     </div>
     <div className="social-search-bar hub-catalog-search"><label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索社区")} placeholder={uiText("搜索作品、小关或作者")} maxLength={100} value={query} onChange={e=>{if(workId)show('');if(!['catalog','following','bookmarks','authors'].includes(social.page))setSocial({page:'catalog'});setQuery(e.target.value);setPage(0);setExpanded({});}}/></label>
     <HubSelect className="hub-search-scope" label={uiText('搜索范围')} value={social.page==='authors'?'authors':stageSearch?'levels':'works'}
       options={[{value:'works',label:uiText('作品')},{value:'levels',label:uiText('小关')},{value:'authors',label:uiText('作者')}]} onChange={switchSearch}/></div>
-    {accountOpen&&visible&&<SocialAccount request={request} account={authenticatedAccount} desktop={!!bridge} go={navigate} unread={unread} close={()=>setAccountOpen(false)} onChange={()=>{clearPages();updateAccount(n=>n+1);refresh(n=>n+1);}} onLegacy={()=>{setAccountOpen(false);setAuth(bridge?'legacy':'login');}}/>}
     {visible&&!workId&&!catalogPage&&<SocialPageContent request={request} account={authenticatedAccount} query={query} target={social} signIn={signIn} go={navigate} openWork={show} changed={()=>updateNotices(n=>n+1)} resume={draft=>startPublish(undefined,draft)}/>}
     </>}
+    {modern&&accountOpen&&visible&&<SocialAccount request={request} account={authenticatedAccount} desktop={!!bridge} go={navigate} unread={unread} close={()=>setAccountOpen(false)} onChange={()=>{clearPages();updateAccount(n=>n+1);refresh(n=>n+1);}} onLegacy={()=>{setAccountOpen(false);setAuth(bridge?'legacy':'login');}}/>}
+    {suggestionBoard&&visible&&<CommunitySuggestions request={request} account={authenticatedAccount} signIn={signIn}/>}
+    {!suggestionBoard&&<>
     {checking&&<p className="hub-message" role="status">{uiText("正在重新连接社区…")}</p>}
     {connectionError&&<div className="hub-message hub-error hub-row" role="alert"><span>{connectionError}{vpnHint(connectionError)&&uiText(" 如果当前网络无法访问社区，请连接 VPN 后重试。")}</span><button className="hub-button" disabled={checking} onClick={refreshPage}>{uiText("重试")}</button></div>}
     {read?.stale&&<p className="hub-message" role="status">{uiText("社区暂时无法刷新，正在显示本地缓存。如果当前网络无法访问社区，可以连接 VPN 后刷新。")}</p>}
@@ -556,6 +588,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       {notice.target==='projects'&&onProjects&&<button type="button" className="hub-button" onClick={()=>{setNotice(null);onProjects();}}>{uiText("查看我的工程")}</button>}
       {publishedId&&publishedId!==workId&&<button type="button" className="hub-button" onClick={()=>{setNotice(null);show(publishedId);}}>{uiText("查看作品")}</button>}
     </div>}
+    </>}
     {visible&&bridge&&auth&&<HubModal title={auth==='account'?uiText("作者账号"):auth==='device-recover'?uiText("恢复作者账号"):uiText("作者登录")} onClose={()=>{setAuth('');setRecovery('');}}>
       {auth==='account'?<div className="hub-manage-form">
         <p>{username}</p>
@@ -587,7 +620,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
         <div className="hub-actions"><button className="hub-primary" disabled={busy}>{auth==='signup'?uiText("注册"):auth==='recover'?uiText("重设密码"):uiText("登录")}</button><button className="hub-button" type="button" onClick={()=>setAuth(auth==='login'?'signup':'login')}>{auth==='login'?uiText("注册"):uiText("返回登录")}</button>{auth==='login'&&<button className="hub-button" type="button" onClick={()=>setAuth('recover')}>{uiText("恢复账号")}</button>}</div>
       </form>}
     </section>}
-    {publishOpen&&<section className="hub-card hub-dialog" aria-label={uiText("发布作品")}><div className="hub-row"><h2>{update?uiText("发布新版本"):uiText("发布作品")}</h2><button className="hub-icon" aria-label={uiText("关闭发布面板")} disabled={draftBusy} onClick={closePublish}><Icon name="close"/></button></div>
+    {!suggestionBoard&&<>{publishOpen&&<section className="hub-card hub-dialog" aria-label={uiText("发布作品")}><div className="hub-row"><h2>{update?uiText("发布新版本"):uiText("发布作品")}</h2><button className="hub-icon" aria-label={uiText("关闭发布面板")} disabled={draftBusy} onClick={closePublish}><Icon name="close"/></button></div>
       <form className="hub-form" onSubmit={e=>{e.preventDefault();const cover=new FormData(e.currentTarget).get('cover');void run(async()=>{
         if(!username){signIn();return;}
         const tags=parseTags(tagInput);
@@ -702,7 +735,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       {modern&&visible&&!work.localSample&&<WorkCommunity key={work.id+':'+(authenticatedAccount?.id??'')} item={work} request={request} account={authenticatedAccount} signIn={signIn} go={navigate} openWork={show} changed={()=>{refreshAfterChange();}}/>}
     </article>:!connectionError&&<p className="hub-message">{uiText("正在加载作品…")}</p>}</>}
     {!workId&&catalogPage&&<>
-      {discovery&&!page&&!query.trim()&&!tag&&!difficulty&&choice==='all'&&shelf!=='featured'&&featured.length>0&&<section className="social-featured"><div className="hub-row"><h2>{uiText('编辑精选')}</h2><button className="hub-button" onClick={()=>{setShelf('featured');setSort('updated');setPage(0);}}>{uiText('查看全部')}</button></div><div className="social-featured-grid">
+      {discovery&&!page&&!query.trim()&&!tag&&!difficulty&&choice==='all'&&shelf!=='featured'&&featured.length>0&&<section className="social-featured"><div className="hub-row"><h2>{uiText('编辑精选')}</h2><button className="hub-button" onClick={()=>{setShelf('featured');setPage(0);}}>{uiText('查看全部')}</button></div><div className="social-featured-grid">
         {featured.map(item=><article className="social-featured-card" key={item.id}>{thumbnail(item)}<button className="social-link" onClick={()=>show(item.id)}><strong>{item.title}</strong></button><small>{item.author} · {label(item.manifest.scope)}</small></article>)}
       </div></section>}
       <div className="hub-catalog-controls" ref={catalogToolbar}>
@@ -713,7 +746,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
           <HubSelect label={uiText('作品排序')} icon="sort" value={shelf==='featured'?'featured':sort}
             options={sortKeys.map(value=>({value,label:uiText(sortLabels[value])}))} onChange={option=>{
               if(!creator)setShelf(option==='featured'?'featured':'');
-              setSort(option==='featured'?'updated':option);
+              if(option!=='featured')rememberSort(option);
               setPage(0);setExpanded({});
             }}/>
           <HubViewControl columns={columns} onChange={setColumns}/>
@@ -776,6 +809,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,draft,generatePre
       {loaded&&!works.length&&(!privateList||username)&&<div className="hub-empty"><Icon name={(modern?choice==='level':type==='library')?'cube':'world'} size={28}/><h2>{uiText(page>0?'这一页没有作品':query||tag||difficulty?'找不到匹配的作品':social.page==='bookmarks'?'还没有收藏作品':social.page==='following'?'还没有关注动态':creator?'没有符合条件的发布':shelf==='featured'?'暂无精选作品':modern&&choice==='all'?'暂无社区作品':(modern?choice==='level':type==='library')?'暂无单关':'暂无社区工程')}</h2>{page>0?<button className="hub-button" type="button" onClick={()=>changeCatalogPage(0)}>{uiText('返回第一页')}</button>:(query||tag||difficulty)&&<button className="hub-button" onClick={()=>{setQuery('');setTag('');setDifficulty('');setPage(0);setExpanded({});}}>{uiText("清除筛选")}</button>}</div>}
       {privateList&&!username?<div className="hub-message hub-row"><span>{uiText(creator?'登录后即可查看和管理自己发布的作品。':'登录后查看自己的收藏及关注动态。')}</span><button type="button" className="hub-button" onClick={signIn}>{uiText('登录')}</button></div>:!loaded&&!connectionError&&<p className="hub-message" role="status">{uiText("正在读取作品…")}</p>}
       {(page>0||more)&&<HubPagination page={page} lastAllowed={pageLimit} more={more} onPage={changeCatalogPage}/>}
+    </>}
     </>}
     </section>
   </>;

@@ -1,0 +1,366 @@
+[
+  {
+    "notes": "# v0.14.7 · 社区建议与试玩恢复\n\n## 中文\n\n- **社区建议**。首页左侧新增「社区建议」，内含编辑器体验优化征集。登录后可按建议类型、使用场景、当前痛点和期望改进提交，访客可直接查看，管理员可公开回复。桌面与网页版共用建议列表。\n- **版本更新**。首页左下方提供单一「版本更新」入口，可查阅 GitHub 历史发布说明和预览版。内置离线记录，联网时可刷新。\n- **社区首开与排序**。首次打开直接显示新版社区。关卡社区和「我的发布」分别记住最近一次选择的排序。\n- **地板和墙壁刷色**。修复进入游戏后刷色不显示。试玩格缝收细，降低高对比配色时格线的突兀感。\n- **试玩异常恢复**。系统崩溃造成已登记的试玩包目录被写成零时，归档损坏文件并从校验过的备份恢复。修复试玩设置会话文件损坏时出现的 JSON 报错，继续隔离试玩进度与正式存档。\n\n## English\n\n- **Community feedback.** Open Community Feedback in the home sidebar to read the editor improvement invitation and submit structured suggestions. Visitors can read suggestions and official replies. The desktop app and website share the same board.\n- **Release history.** A single Release Notes button at the bottom of the home sidebar shows the full GitHub release history, including pre-releases. Read the bundled history offline or refresh it online.\n- **Community startup and sorting.** The current community interface opens immediately. Community and My Publications remember their sort choices separately.\n- **Terrain paint.** Floor and wall colors appear in the game. Thinner seams make the grid less prominent with high-contrast colors.\n- **Playtest recovery.** If a system crash zeroes out the directory in a registered playtest package, the editor archives the damaged file and restores the package from a verified backup. It also recovers from corrupted playtest settings session files while keeping playtest progress separate from the original saves.\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-30T16:41:58.974Z",
+    "title": "v0.14.7 · 社区建议与试玩恢复",
+    "version": "v0.14.7"
+  },
+  {
+    "notes": "## 编辑器交互修复\n\n- 修复小关放置少量同款物件时的渲染卡顿。此前第 4 个同款方块会触发批量绘制，并在放置的当帧同步编译着色器。现在小场景直接绘制原有模型，密集场景继续使用批量渲染。\n- 小关删除物件时先更新画布，再由后台确认。框选删除复用同一条编辑路径。撤销和重做均已验证。\n- 连续放置同种素材时，省去重复的「最近使用」写入及素材栏刷新。\n\n## 性能实测\n\n- 空白关卡连续放置及删除各 18 次，最慢分别约 48 和 18 毫秒。预置 256 个方块的场景，最慢分别约 54 和 20 毫秒。\n- 一次删除 4,000 个方块，画布约 72 毫秒内清空，后台请求约 239 毫秒得到确认。撤销恢复全部方块，重做后再次清空。\n- 分档测试中，首次粘贴 500、1,000、2,000 个方块的落地时间约为 0.31、0.54、1.07 秒。大批量粘贴仍有可感知的等待。\n\n提供 Windows x64 安装版、便携 ZIP 和 SHA-256 校验文件。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-30T10:08:58Z",
+    "title": "v0.14.6 · 连续放置与批量删除响应修复",
+    "version": "v0.14.6"
+  },
+  {
+    "notes": "## 编辑器交互\n\n- 放置、选择和删除物件时，素材缩略图让出处理时间。等画布空闲后再准备模型、贴图和缩略图，图片改用异步编码。\n- 清理素材贴图载入时多余的重绘，并在模型载入时提前计算拾取边界。\n- 单关的出口依赖检查复用后台校验结果，避免在主进程重复编译关卡。\n- 本机空白关卡复测中，同一方块首次落地从约 125 毫秒降到 45–48 毫秒。两次删除并更新画布耗时约 29 和 52 毫秒。\n\n## 试玩加载与白模格线\n\n- 自制空白关卡按实际模型预载，材质贴图按需读取，并使用本关的涂装和光照数据。原先会随模板载入大量与该关无关的美术资源。\n- 「新关卡 17」的游戏内启动日志从约 10.7 秒降到 2.7–3.0 秒。计时覆盖游戏进程内的启动阶段。\n- 白模外侧墙面使用原生地形格线，防止纯色叠面盖住每格边界。染色面继续保留细边，实心格之间的隐藏面继续剔除。\n\n安装版和便携版均为 Windows x64。下载后可用 SHA256SUMS.txt 校验。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-29T13:20:31Z",
+    "title": "v0.14.5 · 放置卡顿、试玩加载与外墙格线修复",
+    "version": "v0.14.5"
+  },
+  {
+    "notes": "## 镜头与卷轴\n\n- 「楼层与取景」支持为地面、地下和天空设置切换分界、参考高度及分屏构图。\n- 规则分屏的地图总览可选择楼层，在画布上框选覆盖范围并预览俯视构图。\n- 修复卷轴关联的总览位于错误楼层时，拾取后按 Tab 无法切换的问题。\n- 镜头面板的「使用说明」新增分层设置示例、覆盖范围框选、卷轴关联和特殊控制区域说明，支持中英文。\n\n## 地形\n\n- 地板和墙体默认使用纯色，保留逐格细线。涂色后仍可辨认格子。\n- 试玩和游戏导出会剔除相邻实心格之间的内部渲染面，修复高处白模平台出现格栅和多余阴影的问题。\n\n## 工作区\n\n- 新安装默认在编辑器旁创建工作区。首页左下角的小齿轮可打开工作区设置。\n- 更换位置会在迁移校验成功后清理旧工作区。安装器更新和卸载会保留工作区。\n\n安装版和便携版均为 Windows x64。用随附的 SHA256SUMS.txt 核对下载文件。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-29T08:30:43Z",
+    "title": "v0.14.4 · 分层镜头、总览取景与白模格线",
+    "version": "v0.14.4"
+  },
+  {
+    "notes": "## 中文\n\n- **重点优化密集场景的放置、删除和移动。** 连续编辑时，界面只发送新操作，预览后台从上一次的编辑结果继续。大关卡里积累了很多操作时，也能减少来回传输和重复重放。切换关卡、撤回历史或缓存失效时，会重新同步完整关卡。\n- **减少画布重复刷新。** 未变化的物件沿用已有的模型和显示状态。仅编辑物件时复用地形、配色和包围盒，并减少相机引用和地形边界的重复计算。\n- **扩充 AI 导入素材。** 支持职业与装备衣柜、普通和可镜像小推车，以及短杖、项环和三棱镜。宝石插槽可单独放置，也可和宝石共格，让宝石开场就位。衣柜、推车可设朝向。中英文提示词、JSON 示例和导入预览均已更新。\n- **放开 AI 地图原有的 4–64 格边长限制。** 大地形和水流按批写入，预览自动缩放。物件用 `at` 的第三项设置高度，误填 `height` 时会提示正确写法。\n\n## English\n\n- **Faster placement, deletion, and movement in dense scenes.** The editor sends newly committed operations and the preview worker continues from its previous state. This reduces data transfer and repeated replay on levels with long edit histories. Scene changes, rewritten history, and cache misses trigger a full sync.\n- **Less viewport work per edit.** Unchanged objects keep their loaded models and display state. Object-only edits reuse terrain, color data, and bounding boxes. Camera references and terrain bounds are recalculated less often.\n- **More AI-import objects.** Add class and gear wardrobes, standard and mirrorable carts, the Displacer Rod, the Torc, and the Prism. Gem sockets can start empty or share their position with a gem. Wardrobes and carts accept a facing direction. Both languages now include updated prompts, JSON examples, and import previews.\n- **Larger AI maps.** Removed the previous 4–64-cell side limit. Terrain and water currents are written in batches, and the preview scales to fit. If you enter `height`, the validator explains how to set object elevation with the third element of `at`.\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-28T15:49:47Z",
+    "title": "v0.14.3 · 多物件编辑性能与 AI 素材扩展",
+    "version": "v0.14.3"
+  },
+  {
+    "notes": "# v0.14.2 · 首页菜单与关卡库分组\n\n## 中文\n\n- **首页界面**。社区和「我的发布」改用紧凑工具栏。排序、浏览布局、搜索范围和筛选使用配合深色与米白主题的菜单，支持方向键、Enter 和 Esc。作品标签用轻量的 # 标签显示。\n- **关卡库分组**。「我的关卡」和「已下载」可各自创建、重命名和排序分组，也可单独或批量移动关卡。移除分组后，组内关卡回到「未分组」。\n- **社区分页**。使用左右箭头换页，也可直接输入页码后按 Enter 跳转。\n- **试玩启动修复**。游戏卡死后残留的无线程进程记录不会继续阻止试玩。正在运行的原版和试玩程序仍会受到写入保护。\n\n## English\n\n- **Home controls.** The community and creator pages use a compact toolbar. Sort, layout, search scope, and filter menus follow the dark and warm light themes and support arrow keys, Enter, and Escape. Work tags now appear as lightweight hashtags.\n- **Level Library groups.** Create, rename, and reorder groups independently under My Levels and Downloads. Move levels individually or in bulk. Removing a group returns its levels to Ungrouped.\n- **Community pagination.** Use the arrows or type a page number and press Enter.\n- **Playtest startup fix.** A terminated game process with no remaining threads no longer blocks a new playtest. Running Steam games and playtests still prevent writes to the test copy.\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-27T17:27:33Z",
+    "title": "v0.14.2 · 首页菜单与关卡库分组",
+    "version": "v0.14.2"
+  },
+  {
+    "notes": "# v0.14.1 · 立体 AI 关卡与方块配色\n\n## 中文\n\n- **方块与晶体染色**。选中物件后在属性里用调色板或 RGB 0–255 调整，也可以多选统一配色。颜色写入原生材质字段。AI 立体关卡里的 `rock` 和 `crystal` 可用 `color: \"#RRGGBB\"`。\n- **立体 AI 格式**。可在任意高度摆放和叠放地形、水域、水流、荷叶与机关。门闸支持六向开合，开关和发射器支持 50% 尺寸与四分格位置。竖直栅栏按格边放置，水平栅栏按格心和表面高度放置。石块使用一格高的原版外观。零出口草稿可先导入编辑。\n- **批量导入与关卡资料**。AI ZIP 可按文件夹分组导入工程。选择 JSON、粘贴文本和 ZIP 中的 JSON 均移除原先的 512 物件和 256 KiB 限制。关卡库可多选删除。工程可直接导出选中分组的关卡资料供 AI 阅读。\n- **编辑与试玩修复**。方向键、拖动和移动柄保留物件原有的小数坐标。修复同一关内单人和多控组无法轮换，以及长工程标题导致的单关试玩失败。AI 水域沿用素材库的原版水材质，编辑器水面取消细波纹。\n- **界面与性能**。优化多物件场景的模型批处理、地形更新与缩略图生成。完善米白主题的首页分组和编辑工作台配色，成功提示短暂显示。\n\n## English\n\n- **Block and crystal colors.** Select one or more blocks or crystals and use the color picker or RGB 0–255 fields in the inspector. The editor writes the native tint fields. AI-designed 3D levels accept `color: \"#RRGGBB\"` for rocks and crystals.\n- **3D AI level format.** Place and stack terrain, water, currents, lily pads, and mechanisms at different heights. Gates open in six directions. Switches and beam emitters support half scale and quarter-cell positions. Vertical fences use cell edges. Horizontal grates sit at the center of a cell at the specified height. Standard rocks use the one-cell model. Levels without an exit can be imported as drafts.\n- **Batch import and level data export.** Import ZIP files into projects, grouped by folder. JSON file, pasted text, and ZIP entries accept more than 512 objects and 256 KiB. The local library supports multi-select deletion. Export a whole project level group as JSON for AI analysis.\n- **Editing and playtest fixes.** Keyboard movement, direct dragging, and the move gizmo preserve fractional positions. Fixed switching between independent characters and control groups and single-level playtest failures with long project names. AI water uses the native library material. The editor shows a flat water surface.\n- **Interface and performance.** Improved model batching, terrain updates, and thumbnail generation. Refined the warm light theme for project groups and the workspace. Success messages now clear automatically.\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-27T14:20:27Z",
+    "title": "v0.14.1 · 立体 AI 关卡与方块配色",
+    "version": "v0.14.1"
+  },
+  {
+    "notes": "# v0.14.0 · 关卡社区新版\n\n## 中文\n\n- **社区首页与检索**。桌面和网页共用正式作品目录。可按单关、工程、难度和机关标签筛选，也可按本周热门、点赞、发布时间或更新时间排序。网格会显示命中的小关，作品详情可切换匹配关卡和完整目录。从详情返回时保留搜索、筛选和收藏范围。\n- **作品详情与发布管理**。详情提供点赞、收藏、订阅、评论、版本记录、提示和解法。剧透内容默认折叠。作者可以编辑作品介绍、保存发布草稿或从本机关联源更新作品。桌面卡片保留下载、3D 预览和临时试玩入口。\n- **账号与通知**。新账号可使用用户名注册，桌面用系统加密保存设备凭据，跨设备通过配对码登录。旧作者可用已有会话或旧凭据认领。私信、通知和收藏集中在账号菜单。\n- **旧客户端兼容**。正式社区沿用原有账号、作品和历史版本。旧版编辑器的目录、作品详情和下载接口继续提供服务，新增互动和设备配对入口在新版编辑器及网页版提供。\n\n## English\n\n- **Community discovery and search.** The desktop editor and website share the live catalog. Filter levels and projects by difficulty or mechanism and sort by weekly activity, likes, publication date, or update date. Grid cards show matching levels, and the work page can switch between the matches and the full level list. Returning from a work preserves your search, filters, and bookmarks view.\n- **Work details and publishing.** Like, bookmark, follow updates, and comment on works. Version notes, hints, and solutions are available on the work page. Spoilers stay collapsed until opened. Authors can save publication drafts, edit details, and update a release from its linked local source. Desktop cards provide download, 3D preview, and temporary playtest actions.\n- **Accounts and notifications.** New accounts start with a username. Desktop device credentials use system encryption, and a pairing code links new devices. Existing authors can claim their accounts with a signed-in session or legacy credentials. Messages, notifications, and bookmarks are in the account menu.\n- **Older client compatibility.** The live community uses the existing accounts, works, and version history. Older editors can still use the catalog, work details, and download endpoints. New interactions and device pairing are available in the new editor and on the website.\n\n## Windows 下载与校验 / Downloads and verification\n\n提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值。已验证正式社区迁移、旧版接口与小关下载。发布流程核对分发包与 GitHub 上公布的校验值。\n\nIncludes the Windows x64 installer, portable ZIP, and SHA-256 checksums. The live community migration, legacy endpoints, and standalone downloads were verified. The release process checks the packages against GitHub's reported digests.\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-26T14:09:39Z",
+    "title": "v0.14.0 · 关卡社区新版",
+    "version": "v0.14.0"
+  },
+  {
+    "notes": "# v0.13.3 · 双层 AI 关卡与画布工具\r\n\r\n## 中文\r\n\r\n- **双层 AI 关卡**。新版提示词和示例分别用 `grid` 和 `lowerGrid` 定义地形，可保留下沉区域和贯通的洞。导入预览可切换合成画面和下层视图。旧版 AI JSON 继续按原规则导入。\r\n- **地面和墙壁涂色**。可分别设置上层地面、下层地面和墙壁的默认色，也能给指定位置单独涂色。导入预览与原生关卡使用同一份配色。\r\n- **AI 机关扩展**。栅栏设置在格边，占用公共边时会检查重复。普通镜、魔法镜和可镜像镜支持额外旋转 45°，并可选原版已有的反射方式。提示词库新增 45° 斜向光束选项。\r\n- **画布操作**。拖放地面或墙壁时显示长、宽、厚度和影响格数。量尺可测两个格点的直线距离及 XYZ 差值。量尺和 45°／90° 快转在简洁工具栏常驻。发射器属性提供四个斜向发射方向，45° 多选快转让物件各自原地旋转。\r\n- **C 原地复制**。保留坐标、朝向、机关频道和相关参数，副本使用新 ID，可一步撤销。Ctrl+D 仍会偏移一格。\r\n\r\n## English\r\n\r\n- **Two-layer AI levels.** The new prompts and examples use `grid` and `lowerGrid` to define terrain, including sunken areas and open holes. Switch between a combined preview and a lower-layer view. Older AI JSON imports retain their original terrain rules.\r\n- **Floor and wall colors.** Set default colors for upper floors, lower floors, and walls, with overrides for individual cells. The import preview and native level use the same color settings.\r\n- **More AI mechanisms.** Fences occupy cell edges, with checks for duplicate shared edges. Plain, magic, and mirrorable mirrors support an extra 45° turn and their native reflection modes. The prompt library also has an option for 45° diagonal beams.\r\n- **Canvas tools.** Dragging floors or walls shows the dimensions and affected cell count. The ruler displays the distance and XYZ offsets between cells. The ruler and 45°/90° step switch remain visible in compact mode. Beam emitters offer four diagonal directions. In 45° mode, selected objects rotate around their own centers.\r\n- **Duplicate in place with C.** Copies keep their coordinates, orientation, channels, and other settings, get new IDs, and can be undone in one step. Ctrl+D still offsets copies by one cell.\r\n\r\n## Windows 下载与校验 / Downloads and verification\r\n\r\nWindows x64 安装版、免安装 ZIP 和 SHA-256 校验值均随本版提供。开发期间已完成针对性的界面、AI 导入和原生记录验证。本次发布校验打包产物。\r\n\r\nIncludes the Windows x64 installer, portable ZIP, and SHA-256 checksums. Targeted UI, AI import, and native record checks were completed during development. This release run verifies the packaged artifacts.\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-26T12:30:39Z",
+    "title": "v0.13.3 · 双层 AI 关卡与画布工具",
+    "version": "v0.13.3"
+  },
+  {
+    "notes": "## 中文\r\n\r\n- **多物件场景提速**。重复模型的实心部分、多选描边和机关连线合批绘制。透明表面沿用原来的绘制顺序。优先响应画布操作，素材缩略图等画布空闲时再绘制。\r\n- **点选、放置和拖动更快**。预览后台复用未变动的关卡物件与编辑记录，放置和移动只向画布提交差量。在 612 件可见物件的压力测试中，每帧绘制调用由 1,384 次降到 783 次，拖动反馈 P95 约 18 毫秒。在 1,332 件的测试中，绘制调用由 3,064 次降到 1,749 次，拖动 P95 约 47 毫秒。高密度场景操作时会临时降低画布分辨率，停下后恢复。\r\n- **本机录制的解法可在原版游戏内观看**。兼容 Steam Build 26825502。回放使用游戏的原生历史记录，逐步还原角色、移动方块、压力板和门闸状态。Z／X 和手柄 LB／RB 或十字键左右支持长按步进，也可拖动底部进度条跳转。社区解法和仅带预览数据的旧解法继续使用编辑器的 3D 回放。\r\n- **社区列表先显示缓存**。首页提前读取本机的工程和单关目录。发布、改名、补传图片后，旧列表可继续浏览，新数据到达后替换。线上社区已同步相机校验，修复包含「匹配主镜头曝光」历史的工程无法发布的问题。\r\n\r\n## English\r\n\r\n- **Faster editing in dense scenes.** The viewport batches the opaque parts of repeated models, selection outlines, and mechanism links. Transparent surfaces keep their original draw order. The viewport gets priority while thumbnails wait for idle time.\r\n- **More responsive selection, placement, and dragging.** Preview updates reuse unchanged objects and edit history. A test with 612 visible objects cut per-frame draw calls from 1,384 to 783, with drag feedback at about 18 ms P95. With 1,332 visible objects, draw calls fell from 3,064 to 1,749, with drag feedback at about 47 ms P95. The viewport temporarily lowers render resolution during motion in dense scenes and restores it when motion stops.\r\n- **Watch local recordings in the original game.** Supported on Steam Build 26825502. Native playback restores character moves, blocks, pressure switches, and gates step by step. Hold Z/X, LB/RB, or the left/right D-pad directions to step repeatedly, or drag the timeline to seek. Community solutions and older preview-only solutions remain viewable in the editor's 3D player.\r\n- **Community lists open from the local cache.** Project and single-level catalogs load locally while the editor home is open. After publishing, renaming, or adding images, the list stays visible until refreshed data arrives. The live community validator now accepts projects with camera exposure-matching edits.\r\n\r\n## Windows 下载与校验 / Downloads and verification\r\n\r\n提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值。本次快速发布校验打包产物。开发期间已完成针对性的性能、预览和原版回放验证。\r\n\r\nIncludes the Windows x64 installer, portable ZIP, and SHA-256 checksums. This quick release verifies packaged files. Targeted performance, preview, and native playback checks were completed during development.\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-26T09:06:58Z",
+    "title": "v0.13.2 · 多物件性能与游戏内解法回放",
+    "version": "v0.13.2"
+  },
+  {
+    "notes": "## 中文\n\n- **录制单关解法**：在小关或关卡库的「⋯」菜单选择「录制解法」。通关后自动保存，并正常退出本次独立试玩。录制保留最终通关路线的逐步记录，能标出每一步由哪个角色操作。被撤销且未重做的步骤不会出现在回放里。\n- **观看与分享**：发布单关时附带当前关卡版本的解法。社区的列表、缩略图和详情都提供等大的「观看解法」图标。观看使用编辑器的只读 3D 窗口，可用 Z／X、滑块或手柄步进。原版录制目前验证到 Steam Build 26825502。遇到暂时无法读取的记录，会保留最近一次的原始记录和已有解法。\n- **快速更新作品**：「我的发布」的列表和详情新增「更新作品」。从本机原关卡或工程的已保存版本准备更新，沿用作品链接，并带入作品名、简介和标签。旧作品可以按内部标识关联。遇到多个副本时，确认一次来源即可。\n- **修复 AI 导入单关保存**：从「关卡库 → 我的关卡」打开 AI 导入的单关，Ctrl+S 直接保存回原条目。已有导入无需重做。下载的社区作品仍以独立副本编辑。\n- **关卡库缩略图与菜单**：增加本地关卡库缩略图布局，修复工程分组中缩略图的「⋯」菜单被面板裁切的问题。\n- **AI 提示词**：批量提示词默认生成 3 关，可指定 1–20 关，并在重新打开提示词库时保留选择。\n\n## English\n\n- **Record single-level solutions** from a level’s ⋯ menu. Clearing the level saves the committed sequence of steps and exits the isolated playtest. The replay identifies the active character and omits moves left undone.\n- **Watch and share solutions** through direct, consistently sized icons in community lists, galleries, and details. Published levels include the solution for the current design. The editor’s read-only 3D viewer supports Z/X, a slider, and controller stepping. Recording has been verified with Steam Build 26825502. If decoding fails, the editor keeps the most recent raw recording and the existing solution.\n- **Update your publications** from My Publications. The editor prepares an update from the saved local source, keeps the work’s link, and fills in the existing title, description, and tags. Older publications are matched by internal ID where possible. If multiple copies match, choose the source once.\n- **Save AI imports in place**. Ctrl+S writes back to the original entry opened from Level Library → My Levels. Existing imports continue to work, and community downloads open as editable copies.\n- **Browse the Level Library as a gallery**. Thumbnail action menus in project groups also stay clickable past the group's edge.\n- **AI prompts** default to three levels per batch and remember the selected count from 1 to 20.\n\n## Windows 下载与校验 / Downloads and verification\n\n提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值。此版本只执行打包和发布文件校验，按发布要求跳过回归测试。\n\nIncludes the Windows x64 installer, portable ZIP, and SHA-256 checksums. This release run covers packaging and artifact verification. Regression tests were skipped.\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-25T13:45:45Z",
+    "title": "v0.13.1 · 单关解法录制与社区快速更新",
+    "version": "v0.13.1"
+  },
+  {
+    "notes": "## 中文\r\n\r\n- 「我的工程」和「关卡库」的「导入」菜单新增 **AI 导入**。直接粘贴 JSON 或选择文件，确认俯视预览后保存到「关卡库 → 我的关卡」，可独立编辑、试玩、导入现有工程或发布到社区。\r\n- 单份 JSON 支持 **1–20 关**。导入前可逐关预览，格式问题定位到对应关卡和字段。所有关卡通过校验后再入库，重复导入同一设计会复用已有条目。\r\n- 内置指南和导入窗口提供中英文提示词库，含完整规范、基础推块、角色多控、光束与镜面四个模板，可选择生成关卡数并复制 JSON 示例。\r\n- 简化格式面向单屏平面谜题。编辑器自动生成地面、外圈和镜头，并把角色职业、同步控制组、机关频道、宝石供电、光束、镜子和怪物转换为原生记录。\r\n- 支持门闸与出口、方块、压力板共格，并扩展压力板、宝石槽和出口的叠放组合。门闸可用 `\"inverted\": true` 启用反向响应，此时还可与哥布林、龙或光束发射器共格。俯视预览分别标出叠放物件和反向门闸。\r\n- 社区发布继续使用普通单关分享包。已用 v0.11.0、v0.12.0 和 v0.12.7 的导入器构建同一份包含叠放和反向门闸的分享包，生成的原生关卡数据与 v0.13.0 一致。\r\n\r\n## English\r\n\r\n- **AI Import** is available under **Import** in My Projects and the Level Library. Paste JSON or choose a file, review the top-down preview, and save to **Level Library → My Levels**. Imported levels can be edited, playtested, added to projects, or published individually.\r\n- Import **1–20 levels** per document. Preview levels individually and locate validation errors by level and field. The entire batch is validated before saving, and importing the same design again reuses its library entry.\r\n- The built-in guide and import dialog provide four prompt templates and JSON examples in Chinese and English. Select a level count for the format reference, block pushing, character groups, or beam-and-mirror puzzles.\r\n- The format is designed for flat, single-screen puzzles. The editor adds the ground, outer walls, and camera and converts roles, control groups, channels, gem power, emitters, mirrors, and enemies to native records.\r\n- Gates can share cells with exits, blocks, and pressure switches. More combinations are available for switches, gem slots, and exits. Set `\"inverted\": true` for an inverted gate, which can also share a cell with a goblin, dragon, or beam emitter. The preview shows stacked objects and marks inverted gates.\r\n- Published levels use the existing single-level share format. A test share containing stacked objects and an inverted gate built byte-identical native level data with v0.11.0, v0.12.0, v0.12.7, and v0.13.0.\r\n\r\n## Windows 下载与验证 / Downloads and verification\r\n\r\n- 提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验值。编辑和试玩需要本机安装 Steam 版《沉星之序》。\r\n- 类型检查、10 项 AI 导入及本地化测试、原生构建、俯视预览界面检查和旧版分享包兼容性通过。游戏内机关行为待实测。\r\n- Includes the Windows x64 installer, portable ZIP, and SHA-256 checksums. Editing and playtesting require a local Steam installation.\r\n- Type checking, 10 targeted AI import and localization tests, the native build, the desktop preview check, and older share-reader compatibility passed. In-game mechanism behavior still needs manual testing.\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-25T08:04:54Z",
+    "title": "v0.13.0 · AI 关卡导入与批量生成",
+    "version": "v0.13.0"
+  },
+  {
+    "notes": "## 中文\n\n### 门闸与压力开关\n\n- 「机关」素材库新增独立的「自选颜色门闸」和「自选颜色压力开关」。门闸提供 1 格朝下、1 格朝上、1.5 格朝下、水平横向四款，压力开关提供四种原版样式。\n- 门闸与压力开关支持调色板及 **RGB 0–255** 数值。选中已经放置的门闸改色时，门框和活动门体同步更新，频道、开合方向与响应设置保留。\n- 修复自选色压力开关在游戏里变成平面色块的问题。开关继续使用带贴图与凹凸细节的原版材质，早期使用平面材质的自选色放置记录在构建时兼容处理。\n- 普通门闸的素材预设统一为默认关闭，踩下同频道压力开关时打开。明确设置的「反向响应」和「未连接时初始打开」继续生效。放置门闸时可自动分配空闲频道，按 Tab 在同频道、同颜色的配对件间切换。\n- 修复复制粘贴单个普通门闸或压力开关后，Tab 误切换侧栏的问题。在粘贴预览中可切换配对件，普通复制保留原频道和颜色。\n\n### 镜头与英文界面\n\n- 规则分屏中的视角卷轴可以关联额外固定视角。构建使用空闲的原生总览槽，保留已设置的总览。两个槽都已占用时，可另放卷轴。\n- 补齐镜头名称、用途与操作、原版关卡区域和分区，以及工程内新建小关默认名称的英文显示。原版区域的名称从游戏英文文本读取，并可按中英文搜索。\n\n## English\n\n- Added separate **Custom Color Gates** and **Custom Color Pressure Switches** families. Gates have four forms: one unit down, one unit up, 1.5 units down, and horizontal. Switches have four original styles.\n- Use the color picker or RGB values from 0 to 255. Editing a placed gate updates the frame and moving barrier together while keeping its channel, direction, and response settings.\n- Restored the original textured material for custom pressure switches. Builds also handle custom switches placed with the older flat material.\n- New ordinary gate presets are closed by default and open when a matching pressure switch is pressed. Explicit inverted responses and unconnected-open settings are respected. Auto-assigned channels and matching colors carry between paired pieces. Tab now switches paired pieces in the paste preview after copying an individual gate or pressure switch.\n- Scrolls in regular split-screen can unlock an additional fixed view through a free native overview slot. Completed English labels for cameras, original regions, and default names of levels created inside projects.\n\n## Windows 下载与验证 / Downloads and verification\n\n- 提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。程序未签名。编辑与试玩需要本机安装 Steam 版《沉星之序》。\n- 发布流程校验安装包、ZIP 和附件哈希，本次未运行回归测试。\n- Includes the unsigned Windows x64 installer, portable ZIP, and SHA-256 checksums. Editing and playtesting require a local Steam installation. Release files were verified. Regression tests were skipped for this release.\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-25T06:03:00Z",
+    "title": "v0.12.7 · 自选色门闸与开关",
+    "version": "v0.12.7"
+  },
+  {
+    "notes": "## 中文\n\n### 镜头与试玩\n\n- 修复正常单屏中拾取总览卷轴后立即切换、无法返回的问题。单屏拾取只解锁视角，按游戏默认键 Tab 进入总览，再按 Tab 返回玩法镜头。规则分屏沿用原生总览关联。已有工程直接重新试玩或导出即可。\n- 单屏每张卷轴使用一个有效的视角关联，按「额外视角 → 地图总览 → 第二地图总览」取用。规则分屏可分别设置两个总览槽。\n- 修复跨模板总览继承了过亮曝光参数的问题。总览使用对应玩法镜头的曝光，保留独立构图，并可在镜头栏手动匹配主镜头曝光。已对「染色测试」构建结果核对曝光字段。\n\n### 素材、放置与属性\n\n- 重整光束发射器。水平和竖直各有九种实有颜色，加入红色（编号 0）。属性可直接改颜色和六向朝向，外观同步更新；竖直放置的 R 旋转按原生方向循环。修复部分发射器编辑器透镜配色和重复卡片。\n- 修复两种盗贼职业衣柜的放置字段，让衣柜切换到正确职业。\n- 放置普通物件时可吸附到墙壁外侧的同高格。常用整数项及坐标左侧增加步进按钮，位置变化即时反映在画布上。\n- 恢复荷叶启动延迟。升降平台速度可在单个平台的属性里调整。\n- 补齐光束颜色、原生职业预设、门闸外观、地形及首页类型等英文标签。\n\n### 工程、关卡库与社区\n\n- 工程和独立单关默认分别保存在工作区的 `projects` 和 `levels`。原有文件留在保存位置，并按格式归入对应列表。关卡库可打开已有独立单关文件、定位其文件夹并将其导入工程。\n- 修复 Ctrl+S 后顶部仍显示旧名字、导入单关丢失名称，以及发布时沿用改名前标题的问题。已有文件继续保存到原路径。\n- 工程关卡和社区列表支持缩略图网格，提供小、中、大尺寸及列表视图。网格可从更多菜单访问操作，标签横向显示。\n- 修复在桌面社区弹窗中框选文字、鼠标移出窗口内容后松开时误关弹窗的问题。\n\n## English\n\n- Fixed overview scrolls in single-screen levels. Picking up the scroll unlocks the view. Press Tab to open it and again to return to gameplay. Regular split-screen retains its native overview links. Rebuild or playtest an existing project to apply the fix.\n- Fixed overview exposure inherited from other templates and added **Match Main Camera Exposure**. Camera framing is preserved.\n- Reorganized beam emitters into horizontal and vertical groups with nine colors each, including red (ID 0). Fixed lens colors and duplicate cards. The inspector supports six directions and switches the appearance with the color. Fixed the two thief wardrobes.\n- Added wall-side placement snapping and left-side numeric steppers with live coordinate updates. Restored the lily-pad start delay and completed more English asset labels.\n- New projects and standalone levels save to separate folders by default. Fixed stale tab titles after saving, lost level titles on import, and outdated publishing titles. Added selectable thumbnail grid sizes, compact tags, and a fix for dialogs closing when text selection ends outside their content.\n\n## Windows 下载与验证 / Downloads and verification\n\n- Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。程序未签名。编辑与试玩需要本机安装 Steam 版《沉星之序》。\n- Windows x64 installer, portable ZIP, and SHA-256 checksums. The executable is unsigned. Editing and playtesting require a local Steam installation of the game.\n- 类型检查通过。Steam Build `26825502` 下运行的 435 项自动检查全部通过，涵盖单屏构建转换及分屏原生写回。已在隔离试玩中验证原生单屏配置可用 Tab 往返，新版的游戏内验收由玩家完成。\n- Type checking and all 435 automated tests passed on Steam Build `26825502`. An isolated playtest verified that the native single-screen configuration switches in and out with Tab. In-game acceptance of this release is left to players.\n\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-24T14:09:17Z",
+    "title": "v0.12.6 · 镜头、素材与工程修复",
+    "version": "v0.12.6"
+  },
+  {
+    "notes": "# v0.12.5 · 编辑器中英文切换\r\n\r\n## 中文\r\n\r\n- 桌面编辑器顶部右侧新增语言选择。简体中文与 English 即时切换，已打开的工作台同步更新，重启后记住上次选择。\r\n- 接入英文词库，覆盖工作台、素材与属性、桌面社区、快捷键和内置指南。英文界面可用英文搜索指南与命令。\r\n- 修复切换到 English 后，首页侧栏与关卡库筛选仍显示中文的问题。首页「新建工程」「新建单关」、顶部加号菜单与新建项目的默认标题现使用所选语言。\r\n- 已实测首页和已打开关卡同步切换、素材名称、英文指南搜索、重启恢复及两个新建入口。有 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。程序未签名。\r\n\r\n## English\r\n\r\n- Switch between Simplified Chinese and English from the top-right of the desktop editor. Open workspaces update immediately, and the editor remembers your choice after restarting.\r\n- The English dictionary covers workspace controls, assets and properties, the desktop community, shortcuts, and the built-in guide. Search the guide and commands in English.\r\n- Fixed untranslated home navigation and Level Library filters. The New Project and New Single Level buttons, the top-bar plus menu, and the default titles of newly created projects now follow the selected language.\r\n- Verified live switching, asset labels, English guide search, restart persistence, and both creation flows in the desktop editor. The Windows x64 installer, portable ZIP, and SHA-256 checksums are available below. The executable is unsigned.\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-24T12:11:42Z",
+    "title": "v0.12.5 · 编辑器中英文切换",
+    "version": "v0.12.5"
+  },
+  {
+    "notes": "- 桌面社区单关列表直接提供下载、3D 预览和临时试玩。工程列表也可以直接临时试玩。\n- 我的工程展开后每行显示一关，可直接预览和试玩。工程行可预览并试玩大地图。\n- 临时试玩每次使用一次性独立存档，退出后清理本次进度。正式存档和已有测试档继续分开保存。\n- 发布和修改作品时可点选入门、普通、困难、专家及玩法标签，也支持自定义。\n- 工程发布时先上传封面。作者在桌面社区展开某个关卡组后，才补传这一组缺失的缩略图。已有图片跳过，折叠后停止排队。\n- 已通过类型检查、社区与存档专项测试，并验证列表入口、逐组补图和临时试玩存档清理。游戏内试玩尚未实测。\n- 提供 Windows x64 安装版、免安装 ZIP 与 SHA-256 校验文件。程序未签名。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-21T16:01:57Z",
+    "title": "v0.12.4 · 列表试玩与按组补图",
+    "version": "v0.12.4"
+  },
+  {
+    "notes": "- 社区图片自动转为 WebP。封面和手动预览最高 1920 × 1080，质量在 80–85 之间。超过单图额度时自动缩小分辨率。列表和自动生成的逐关图片继续用小图。图片弹窗支持缩放、拖动和下载。\r\n- 关卡库与桌面社区新增立方体预览按钮。预览弹窗支持左键旋转、中键平移、滚轮缩放，点窗外或右上角关闭。社区按需读取目标关卡设计，重复查看使用本机缓存。\r\n- 普通工程、独立单关和原版大世界适配新 Build 后直接保存原路径，覆盖前备份。自动恢复只提示正式保存之后出现的实际改动。\r\n- 修复刷新社区后仍显示旧网络错误，以及编辑器内独立单关试玩偶发的关卡状态重置提示。\r\n- 已核对 Steam Build `26825502` 的加速逻辑。该版本的独立试玩已启用加速，正式游戏和存档保持原样。手柄 LT 仍待游戏内验收。\r\n- 提供 Windows x64 安装版、ZIP 及 SHA-256 校验文件。程序未签名。\n\n社区已部署新版图片和 3D 接口，线上现有单关和工程均已验证能读取预览。通过类型检查、6 项社区检查与 Windows 发行包核对。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-21T13:45:41Z",
+    "title": "v0.12.3 · 1080p 图片与 3D 预览",
+    "version": "v0.12.3"
+  },
+  {
+    "notes": "# v0.12.2 · 社区超时与试玩存档修复\n\n- 社区发布和下载的网络阶段设为 10 秒超时。等待时仍可浏览、刷新、切换页面和回到编辑器。下载完成后提供查看入口。\n- 发布超时保留草稿，可先刷新「我的发布」确认是否已上架。作品已上架但图片未传完时，可在详情补传。\n- 社区连接失败继续显示本地缓存，返回「我的工程」或「关卡库」也有网络提示。刷新成功后清除提示。\n- 修复 Steam Build `26825502` 的试玩存档路径误判。新版识别兼容已确认的编译差异，启动前仍核对试玩程序实际使用的独立目录。\n- 提供 Windows x64 安装版、ZIP 和 SHA-256 校验文件。新版游戏程序已验证独立存档路径，正式存档文件核对无变化。游戏内流程未进行试玩验证。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-21T10:59:30Z",
+    "title": "v0.12.2 · 社区超时与试玩存档修复",
+    "version": "v0.12.2"
+  },
+  {
+    "notes": "- 作品目录、详情和缩略图保存在本机，重启后可继续复用。\n- 五分钟内回到已加载的目录或详情时直接读取缓存，避免重复请求和「正在读取」闪烁。缓存过期后先显示已有内容，再检查更新。\n- 网络不可用时仍可浏览已缓存的公共作品。社区顶部新增「刷新社区」，可立即检查当前页面。\n- 提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。本次仅打包并核对发行文件完整性。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-21T07:30:32Z",
+    "title": "v0.12.1 · 社区本地缓存",
+    "version": "v0.12.1"
+  },
+  {
+    "notes": "## 桌面社区工作台\n\n- 编辑器自动连接社区，可在桌面内搜索、发布、下载和导入作品。游客可直接浏览并下载。\n- 「我的工程」和「关卡库」提供逐关发布入口。「发布作品」也可选择已保存的单关或完整工程。独立单关单独上架，有跨关依赖的作品可发布完整工程。\n- 「我的发布」移到左侧栏，分为「工程」和「单关」。作者可直接改名称、简介与标签，也可发布新版本、更换图片或下架。\n- 新作者填写用户名即可开始发布。编辑器加密保存本机凭据，重启后自动登录。旧账号可通过原密码或恢复码接回。\n- 社区支持最新发布、最早发布和最近更新三种排序。作品可添加标签，搜索能匹配标签，点击标签可筛选。\n\n## 缩略图与界面修复\n\n- 发布时自动生成各关缩略图，展开工程可以查看每一关。默认封面使用真实场景，也可上传自定义封面。旧作品缺图时，桌面端连接 Steam 游戏后可按需生成。\n- 修复发布预览区复选框拉伸和图片横向滚动问题。行内打开、试玩、编辑、发布、下载等操作使用带提示的图标。\n- 修复桌面社区在部分网络环境报 `fetch failed` 的问题。编辑器使用系统网络通道，无法连接时在社区页提示可连接 VPN 后重试。\n\n## 下载与验证\n\n- 提供 Windows x64 安装程序、免安装 ZIP 和 SHA-256 校验文件。程序未签名。编辑或试玩需要本机安装 Steam 版《沉星之序》。\n- Steam Build `26825502` 的通用和原生回归共 417 项，另有 6 项社区检查通过。新版社区已部署，线上目录、标签筛选和作者访问权限验证通过。\n- 桌面验收覆盖发布和修改、每关缩略图、账号恢复登录、游客下载、导入、排序和网络失败提示。本版未进行游戏内试玩。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-21T07:11:11Z",
+    "title": "v0.12.0 · 关卡社区重磅更新",
+    "version": "v0.12.0"
+  },
+  {
+    "notes": "# v0.11.3 · 画布导航与试玩优化\n\n## 画布与导出\n\n- 分屏布局增加 Z 轴手柄，可单独升降编辑器里的分屏虚线。分屏显示菜单可输入高度或恢复跟随当前层。X/Y 手柄继续移动实际游戏分屏网格。\n- 小关画布可按 Z 范围筛选显示。各关单独记忆筛选范围，首次使用按场景已有高度填入范围。\n- 未选中物件时可用方向键平移自由视角，编辑镜头时可用方向键平移取景。镜头编辑中连按或长按产生一步撤销。选中物件时，方向键继续用于逐格微移。\n- 改善大地图的缩放范围和中键平移速度，方便从全图切换到局部编辑。\n- 导出窗口明确说明可编辑工程与原生运行包的用途和运行要求。\n\n## 试玩\n\n- 工程、游戏版本及配套资源都一致时，重复试玩复用已校验的关卡包。副本文件缺失、损坏或来源变化时重新构建。\n- 减少重复资源复制，并记录校验、准备副本、构建和启动阶段耗时。保留试玩存档路径检查与原游戏运行时的部署拦截。\n\n## 社区\n\n- 社区部署改用 Cloudflare Workers、D1 和 R2。沿用现有作品、关卡包和桌面社区接口。\n- 本地验证覆盖注册、发布、搜索、封面、完整及逐关下载、版本更新、恢复码和下架。公网部署仍待 Cloudflare 账号授权。\n\n## 验证范围\n\n- Steam Build `26814241` 的通用及原生自动回归 417 项、社区检查 6 项通过。\n- 分屏界面检查覆盖方向键取景、Z 轴虚线调整、撤销，以及 1366×768、1920×1080 和 125% 缩放。\n- 提供 Windows x64 安装程序、免安装 ZIP 和 SHA-256 校验文件。试玩复用的启动耗时和存档行为仍待本版实机确认。程序未签名。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-21T05:26:32Z",
+    "title": "v0.11.3 · 画布导航与试玩优化",
+    "version": "v0.11.3"
+  },
+  {
+    "notes": "- 修复 Steam 更新后只因游戏程序指纹变化便拦截试玩的问题。编辑器自动识别兼容的存档逻辑，当前已适配 Steam Build 26814241。\n- 试玩之前自动核对副本报告的实际存档路径，确认指向工作区的独立目录后才载入关卡。检查失败时保留正式存档和原有测试进度。\n- 验证覆盖 19 项专项测试、类型检查和 Build 26814241 的实机单关启动及存档写入。本版未跑全量回归。\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-20T17:04:31Z",
+    "title": "v0.11.2 · 游戏更新后自动验证试玩存档",
+    "version": "v0.11.2"
+  },
+  {
+    "notes": "- 修复试玩还能载入正式战役的问题。工作台、关卡库和完整大世界的所有试玩入口统一使用工作区的独立存档。正式战役与旧版留下的测试战役保留原位。\n- 修复 Build 26787118 启用独立存档后按 Esc 打开暂停菜单闪退的问题。暂停菜单保留原版游戏标题。\n- 试玩保留显示与声音设置。游戏程序更新后，仅在独立存档路径得到核对时开放试玩。编辑、保存和导出仍可使用。\n- 验证覆盖类型检查、存档隔离专项测试及 Build 26787118 关卡库实机试玩。正式存档目录在实测前后的文件集合、哈希和修改时间一致。本版未跑全量回归。\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-20T16:28:28Z",
+    "title": "v0.11.1 · 试玩存档隔离",
+    "version": "v0.11.1"
+  },
+  {
+    "notes": "# v0.11.0 · 工程首页与独立单关\n\n提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。运行编辑器需要本机的 Steam 版《沉星之序》。程序未签名。\n\n## 新增与调整\n\n- 启动进入「我的工程」。展开工程可查看分组及关卡，检索可匹配工程名、分组名和关卡名。工程与关卡缩略图可点击放大。\n- 顶栏「＋」可新建工程或新建单关。单关直接打开 16×16 空白场景，沿用素材、属性、镜头、机关和撤销工具。单关独立保存为 `.sstar.json`，可再次打开、加入关卡库或导入其他工程。\n- 从工程展开列表跨组勾选小关，加入本机关卡库。关卡库区分「我的关卡」和「已下载」，支持直接试玩、编辑副本和另存分享包。首页可重命名工程和库条目，删除会先确认，再将本地文件移到回收站。\n- 主页左下角增加「报告问题」「功能建议」，打开 GitHub 对应反馈表单。\n- 桌面与独立网页提供社区工程和社区关卡库，支持搜索、发布、下架、完整下载和逐关下载。分享文件使用 gzip 压缩，必要的跨关依赖随包保存。社区服务目前支持本机部署与预览。\n\n## 修复\n\n- 补齐本机关卡库的实际场景缩略图。历史条目可自动补图，并缓存结果。社区单关可使用作者提供的小关预览作为封面。\n- 桌面社区作品详情保留「我的工程」「关卡库」「关卡社区」三个返回入口。网页侧栏常驻社区工程与关卡库。\n- 关卡库试玩启用固定的独立测试战役条目，每次清除该条目上次的关卡历史，避免读到不同设计的旧进度。编辑器试玩启动优先选用测试战役，正常游戏和测试游戏仍共用手动载入列表。原版战役使用 Steam 启动。\n\n## 验证范围\n\n- Steam Build `26787118` 通用及原生自动回归 410 项、社区检查 6 项通过。使用实际场景验证目录、缩略图、单关打开、独立保存重开、导入与试玩构建。\n- 在临时存档目录验证启动优先级、关卡库旧进度清理及正式存档文件保持一致。游戏内实际启动与暂停菜单仍待手动验证。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-20T15:54:49Z",
+    "title": "v0.11.0 · 工程首页与独立单关",
+    "version": "v0.11.0"
+  },
+  {
+    "notes": "提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。运行编辑器需要本机已安装的 Steam 版《沉星之序》。程序未签名。\n\n## 新增与调整\n\n- 顶栏「试玩」旁的下拉菜单新增 **「从头试玩整个工程」**。每次从地图出生点、未通关状态开始，清空该模式上一次的地图和关卡历史。主按钮继续试玩所选范围，并继续使用原有测试进度。两种方式都沿用游戏当前的画面和声音设置。\n- **大地图入口属性统一**，入口和普通物件共用属性布局、变换、朝向和原版图卡窗口。目标关卡、分组和解锁条件仍可在入口属性里编辑。\n- **小键盘 4／6／8／2 可逐格移动**，方向键也可沿地图 X/Y 轴移动选中项。升级时保留已有自定义键位。\n\n## Bug 修复\n\n- 修复 **大地图主角无法移动**，主角现在支持普通物件的移动操作。拖轴、键盘微移和属性坐标都写入地图出生点，修改可撤销。\n- 修复 **大地图入口没有移动柄、按方向键无效**，入口支持普通的画布选择、W 移动柄与逐格微移。松手提交位置后保持选中，移动和微移各可一步撤销。\n- 修复 **入口名称常驻和属性贴边**，画布只显示选中入口的名称。属性栏使用和其他物件一致的内边距。\n- 修复 **冰封屏障初始状态写入错误**。独立屏障曾继承原版剧情分组标记，相关关卡通关后会播放解冻动画，初始阻挡却异常。现在清除这些标记，并写入冻结的初始状态及对应关卡的解锁引用。\n- 修复 **按暂停菜单时游戏闪退**，将触发 DirectX 12 崩溃的河流菜单背景换为原版英雄区背景。\n- 修复 **新版游戏被独立存档检查拦截，无法启动试玩**，试玩副本直接运行原版可执行文件，使用游戏的存档目录。载入菜单也会显示正式战役。正式战役请在 Steam 原版游戏里打开，避免测试地图进度写回正式战役。\n\n## 验证范围\n\n- Steam Build `26787118` 的通用及原生自动回归共 409 项通过。重新编译了一个自制大地图的两块屏障，核对冻结状态和入口引用。\n- 在编辑器检查了入口的鼠标拖柄、小键盘移动和撤销，以及主角位置写入、从头试玩入口。属性栏检查了 1366×768、1920×1080 和 125% 缩放。\n- 本机开发版游戏日志确认从头试玩加载了大地图、完成了一关，并成功打开暂停菜单。冰封屏障的实际碰撞仍待专项游戏测试。\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-20T08:04:14Z",
+    "title": "v0.10.3 · 大地图移动与试玩修复",
+    "version": "v0.10.3"
+  },
+  {
+    "notes": "- 单关、自制大地图及原版世界工程可以用当前安装打开。Steam Build、源包指纹或全局结构变化不会再阻止读取旧工程。\n- 会尝试重放原有修改。模板或对象确实缺失时，属性栏与工程检查会列出问题。原始修改随工程保留，跨版本打开后的首次保存使用新文件名。\n- 原版世界构建保留更新后出现的原生场景；工程中明确删除的场景单独记录。\n- 本次修复工程兼容性。新版 Steam 游戏的试玩存档隔离仍待实机验证。\r\n\r\n## 验证\r\n\r\n- Steam Build 26787118 完整回归 406 项通过。无游戏环境的 269 项通用测试通过。\r\n- 对照一份来自 Build 26466613 的 50 关工程，大地图和全部小关可预览，原生构建通过。对照验证保留原文件。\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-20T05:53:04Z",
+    "title": "v0.10.2 · 跨版本打开旧工程",
+    "version": "v0.10.2"
+  },
+  {
+    "notes": "Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。需要自己安装 Steam 版《沉星之序》。编辑器从本机安装读取原生模型和关卡，发布包只包含编辑器及公开示例。程序未签名。\n\n## 自制大地图\n\n- 入口属性采用原生样式图卡，支持更换外观、调整位置／旋转／缩放／大小、画布取点和设置解锁条件。目标关卡分组、编辑分组和原生分组分别显示。\n- 「编辑大地图镜头」直接用主画布取景。正常游玩、地图总览、额外视角和规则分屏共用镜头面板。整图构建会写入大地图镜头配置，独立小关保存各自的配置。\n\n## 机关关联\n\n- 引用可按名称、类型、ID、关卡分组和原版区域搜索，也可从画布点选。重叠目标会列出候选，右键或 Esc 取消时保留来源选择。原版完整世界支持搜索视野外物件。\n- 新放置冰封屏障只生成屏障本体。最多可关联四个解冻条件，支持全部或任一满足。剧情判定器、原生标记及部分完成放在高级项。删除入口会提示引用失效，仍可保存草稿。\n- 自制地图入口重排后，解冻条件仍指向原入口。跨工程复制区域时会重连框内入口，并提示处理框外依赖。\n- 普通开关和门闸可在「机关关联 → 频道」中搜索、定位、建号、改号或合并。频道保留 64 位整数精度，合并前列出受影响物件，支持撤销。\n\n## 分屏与地形\n\n- 分屏取景可选择来源镜头。普通镜头、规则分屏及地图总览分别保存。分屏模式构建时使用所选分屏来源，保留原版多高度镜头。原游戏会按每屏中心重算取景，编辑器会提示可能无法在游戏中复现的偏移或旋转。\n- 分屏显示下拉可锁定分屏。锁定后可直接选择地形和机关，布局及选屏工具仍可编辑分屏。黄色虚线按画布投影绘制，在侧视、正交和透视时保持宽度。\n- 循环关的分屏导航覆盖完整周期。循环边界截断房间时会提示具体轴，可一键向外对齐整屏。宝石供电预览与分屏采用同一房间归属。\n- 玩法时序界面按项目显示原生默认值与覆盖值，房间通电与亮边分开显示。地板和墙体素材卡可设置放置颜色，中键取样会带上命中的实际面颜色。\n\n## 兼容性与验证\n\n- 适配 Steam Build `26787118`，修复新版程序中的源码路径被误识别为对象类型，导致保存失败的问题。完整世界在此版本读取到 920 个入口和 998 个小关及辅助场景。\n- 在 Windows 上检查了自制入口缩略图、样式切换、分组显示和大地图分屏保存。原生检查覆盖文件读取、保存重开、原生构建及对照回读。\n- Build `26787118` 的独立存档隔离尚无实机验证，试玩启动继续受保护。自动测试和编辑器检查未启动游戏。\n- 通用测试 269 项通过，原生相关的 135 项在无游戏环境跳过。连接 Steam Build 26787118 的完整套件共 404 项通过。\n- Windows 安装版和 ZIP 通过包内容审计及 SHA-256 校验。[Windows 自动检查与打包记录](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/44676879896)\r\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-20T04:54:23Z",
+    "title": "v0.10.1 · 大地图镜头与机关关联",
+    "version": "v0.10.1"
+  },
+  {
+    "notes": "# v0.10.0 · 多工程与关卡机制\n\n提供 Windows x64 安装版、免安装 ZIP 和 SHA-256 校验文件。需要已安装的 Steam 版《沉星之序》。编辑器从本机游戏安装读取素材和关卡。\n\n## 多工程与区域复制\n\n- 顶部工程标签支持新建、打开、排序、切换和拖出独立窗口。拖回其他窗口的标签栏可合并。每个工程保有各自的编辑状态、撤销历史和未保存标记。再次打开同一工程文件会定位到已有标签。\n- 区域剪贴板可在工程和窗口之间使用。框选原版大世界时可复制多高度地形、水域、玩法物件、入口及关联小关。粘贴时可旋转，目标越界时可确认扩图。外部解锁依赖和重叠冲突会列出待处理项。\n- 自制大地图支持三维地形、不同高度的入口和出生点，以及原生 Z 范围。旧二维工程打开后可另存为三维工程。\n\n## 新增关卡设置\n\n- 关卡属性增加「玩法时序」。下落速率使用倍率，荷叶、飞石和小车使用移动间隔，荷叶起动延迟位于高级设置。每项可恢复模板。\n- 「布局分屏」支持预览房间通电高亮，并标出该层的宝石槽和发射器。关卡可设置高亮强度并采用西 1 的 0.7 预设，试玩时原生聚光和蓝边随供电触发。调整分屏起点或尺寸时提示受影响的供电物件。\n- 修复西 1 等原版关卡省略分屏尺寸时的读取，使用原生 6×6。新建分屏显式保存 16×16。\n- 三棱镜属性增加变色范围卡片，可切换默认四色、组合原生波段或恢复原版预设。\n- 地板和墙面可分别设置默认色，并用矩形在同一面局部刷色。地形颜色随区域复制及旋转，并写入试玩的可见地砖和墙面。支持染色的原版地形模型可从物件属性调整。\n\n## 验证\n\n- 本机原版 Steam Build `26466613` 通过 390 项通用和原生回归。检查覆盖时序和高亮字段读写、三棱镜配置、地形碰撞保留及配色旋转。\n- Windows 编辑器检查了标签拖出、跨窗口剪贴板、矩形刷色和保存。临时试玩对照了分屏移动前后的宝石供电、单场景 `beam_rooms`、两组三棱镜颜色轮转，以及地板、墙面和局部染色。时序数值经原生关卡包回读验证。\n- 程序未签名。原生机制使用隔离临时试玩检查。[操作与验收步骤](https://github.com/chenyehuan1234/sinking-star-editor/blob/v0.10.0/docs/V09-ACCEPTANCE.md)\n",
+    "prerelease": false,
+    "publishedAt": "2026-11-19T14:57:14Z",
+    "title": "v0.10.0 · 多工程与关卡机制",
+    "version": "v0.10.0"
+  },
+  {
+    "notes": "# v0.9.0-alpha.9 · 试玩副本更新、复制进度与性能诊断\n\n本版提供 Windows x64 安装程序、免安装 ZIP 和 SHA-256 校验文件。编辑器从用户自己的 Steam 安装读取原生资源。游戏和个人项目均不包含在分发包中。\n\n## 更新后的副本处理\n\n- 游戏更新后重新准备试玩，先在工作区临时目录复制和校验新版，再替换当前 `playtest-game`。\n- 旧副本只在替换事务中作为临时回退保留。新版登记写入成功后自动清理，不再长期归档整套旧游戏。\n- 同一游戏版本继续复用已有副本，不重复复制。原始关卡包备份、工程、测试存档及独立设置保留。\n- 复制失败或游戏在准备过程中启动时保留旧副本，清理未提交的临时复制。\n- 为复制中的临时目录写入归属标记。复制中途退出后，再次准备只清理所属进程已结束的半成品；活跃进程、未登记目录、工程和进度文件保留。\n- 使用持久化替换记录处理更新中断：目录切换未完成时恢复旧副本，新版已到位但登记未写完时完成登记，然后清理回退目录。清理中断可以继续恢复。\n- 路径限制在工作区内，拒绝链接及归属不明的副本；自动清理遇到工程或存档时停止。以前版本留下、没有本次事务归属的历史副本不会批量删除。\n\n**更新期间仍需一份新版副本的临时空间**，不是增量补丁或资源共享。目标是更新成功后只保留一份完整试玩游戏，避免每次更新多留十几 GB。\n\n## 复制进度\n\n- 编辑器首次启动只检测和读取游戏，不自动复制整套游戏；复制发生在首次试玩或需要更新副本时。\n- 工作台底部显示复制进度，存档试玩弹窗内也同步显示，临时试玩不增加确认弹窗。\n- 按真实复制字节显示百分比、已复制／总大小、文件数量及当前文件；大文件通过流式复制更新，通知节流，避免每个小文件都刷新界面。\n- 统计、校验、替换和清理阶段显示阶段提示，不使用虚构的百分比。复制达到 100% 后仍需完成校验与替换，再继续构建、启动。\n- 成功、失败及后续普通阶段消息会清除复制条，避免残留忙碌状态。\n\n## 性能诊断与试玩空间\n\n- 「操作设置 → 性能诊断」可记录最多 30 秒的选择、拖动、放置、预览和资源读取耗时。采样在本机运行，可手动导出 JSON。\n- 完整世界的分区差量由后台生成，界面应用变更结果。小关物件拖动仍在松手后提交。\n- 试玩继续使用完整副本。已盘点实际分配空间，并核对模型、贴图候选与关卡部署写入路径；尚未验证原生只读共享入口。[测量、空间盘点与复现方法](https://github.com/chenyehuan1234/sinking-star-editor/blob/fcc6bcfc59facc6ab03408be555b23eada2500da/docs/PERFORMANCE.md)\n\n## 验证范围\n\n文件操作测试全部使用独立临时夹和不可执行的合成游戏数据，覆盖成功替换、程序单独更新、复制／登记失败、目录切换中断、清理中断、外部改动、链接、磁盘空间及原安装只读。\n\n界面检查经真实预加载 IPC 通知验证工作台与试玩弹窗，覆盖百分比、阶段、结束清理、窗口尺寸及缩放。界面样例中的文件大小是测试数据，未再次复制本机完整游戏，也未启动或部署游戏、操作正式存档。\n\n类型检查与开发构建通过，383/383 项通用与原生数据回归通过，其中副本与复制专项 28 项。复制进度界面检查 16/16 项通过，覆盖 1366×768、1920×1080 与 150% 缩放。持续进度通知未增加后台原生预览请求。性能基准使用独立工作台的鼠标输入，结果详见性能记录。\n\n实际磁盘吞吐、真实 Steam 更新和游戏内试玩仍待人工验证。[验收步骤](https://github.com/chenyehuan1234/sinking-star-editor/blob/fcc6bcfc59facc6ab03408be555b23eada2500da/docs/V09-ACCEPTANCE.md)\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-18T11:39:20Z",
+    "title": "v0.9.0-alpha.9 · 试玩副本更新与性能诊断",
+    "version": "v0.9.0-alpha.9"
+  },
+  {
+    "notes": "[Windows 安装版](https://github.com/chenyehuan1234/sinking-star-editor/releases/download/v0.9.0-alpha.8/SinkingStarEditor-0.9.0-alpha.8-Setup.exe) · [免安装 ZIP](https://github.com/chenyehuan1234/sinking-star-editor/releases/download/v0.9.0-alpha.8/SinkingStarEditor-0.9.0-alpha.8-x64.zip) · [SHA-256 校验文件](https://github.com/chenyehuan1234/sinking-star-editor/releases/download/v0.9.0-alpha.8/SHA256SUMS.txt)\n\n本次公开测试版包含 alpha.6 之后的镜头编辑与交互改动。提供 Windows x64 当前用户安装程序、完整免安装 ZIP 和 SHA-256 校验文件；无需 Node.js。原游戏资源从用户的 Steam 安装读取，分发包不包含原游戏、工程或个人存档。\n\n## 镜头工作台与直观取景\n\n- 镜头栏按“本关画面规则 → 镜头清单 → 当前取景 → 特殊控制区域”组织，只保留一份清单，移除属性页、世界属性和高级管理中的重复编辑器。\n- 清单以用途标签区分正常游玩、额外视角和地图总览；支持名称／用途／ID 搜索、选中行复制与删除。单击选择，双击直接进入对应镜头取景。\n- 数字收在默认折叠的精确参数，名称、用途、锚点及卷轴位于关联与原生设置；特殊控制区域单独折叠，不与相机混排。未识别区域只读保留。\n- 按工程、场景记住折叠、选中、搜索与面板滚动。显示时保留三位小数，不改变未编辑的原始精度。\n- 结束按钮统一为“完成镜头编辑”；完成或 Q 恢复原自由编辑视角。查看和切换不新增工程操作。\n- 分屏摘要采用独立横向统计与下一行布局按钮，窄面板不再逐字挤成竖排。\n- 分屏边界移入画布上方图标栏，升级后默认开启，简洁模式也可使用，之后记住本机选择。\n\n## 普通相机、分屏和导航的一致性\n\n- 属性页编辑镜头和镜头清单编辑当前相机对象，分屏卡片编辑所选屏；普通入口不继承旧分屏坐标，不擅自切换游戏运行方式。\n- 普通相机采用自身原生位置、朝向、目标引用与 FOV。普通世界姿态与分屏共享姿态分别保留，调整普通相机不清除分屏设置。\n- 修正自由编辑导航下拉误用分屏计算的问题：普通／辅助／总览与对应编辑入口共用世界姿态，分屏构图导航与所选行列共用相同取景。总览不再临时换成另一套俯视角度，分区导航也不再仅框住一个矩形。\n- 导航与编辑采用相同的位置、观察点、上方向、视角与构图比例；仅查看不写入工程，拖动后可继续自由导航。\n- 进入分屏取景继续显示黄线和当前屏高亮；有限布局选择图可点击或用方向键切屏，空屏、负坐标及非零起点保持一致。\n- 同套分屏共享姿态，其他屏按网格平移；切屏同步画面、标题与属性，不构建、不增加撤销记录。\n- 选中分屏即显示整套 X/Y 移动柄，无需 W，拖动、切屏和撤销后保留。卡片和取景选择图保留移动边界入口，移除独立浮动按钮及编辑整套镜头按钮。\n- 移动布局只改变网格起点，保留屏数、尺寸、地形、物件和循环范围；一次拖动一步撤销，取消、失焦与视口外释放不提交。\n\n## 六轴调整与原生写回\n\n- 普通、分屏与总览镜头均可进行 XYZ 平移和旋转，移除按类型锁轴和 5°～89° 俯角钳制；方向立方体保留 26 个对齐方向。\n- 中键平移、右键环绕、滚轮调整距离；G/R 后按 XYZ 设置世界轴约束。\n- 用完整位置、观察点和上方向保存姿态，保留侧倾。拖动、滚轮、对齐、属性与框住范围操作采用同一份姿态。\n- 普通相机使用可选 nativePose 世界姿态，分屏使用 pose 共享姿态。工程格式兼容读取；沿用模板时写回普通相机，保留模板 Settings 和网格记录。\n- 连续提交按镜头合并，避免旧字段覆盖新姿态；未修改的原版记录保持原样。\n\n## 卷轴显示、关联与相机编号\n\n- 修复视角卷轴被通用相机辅助模型规则隐藏的问题。卷轴使用原生模型与材质，作为玩法物件显示，不依赖装饰开关；更新旧缩略图缓存。\n- 卷轴属性提供额外视角、地图总览、第二地图总览下拉；存在组移到高级项。\n- 关联已有额外视角直接使用；选择主镜头时复制构图并设为辅助用途，保留原主镜头，创建和关联合为一步撤销。\n- 普通关联用稳定目标 ID 保持编辑关系，最终写回原生名称；改名、保存重开和旧历史不再使卷轴指向错误镜头。\n- 新建额外视角从所选玩法镜头复制构图，或从主镜头开始；必要依赖独立复制，不破坏原对象。\n- 修复已删除相机的历史编号被玩法物件复用，导致再次新建或构建冲突。新建、复制及组合批量放置避开历史编号与整段编号范围。\n- 对确定已删除的冲突相机历史，仅在内存回放中重映射其编号与内部引用；原工程及现有物件保持原样，存活编号冲突不自动覆盖。\n\n## 中键取样\n\n- 只有严格静止的短促中键单击取样。原始位移、屏幕坐标、合并轨迹及松手事件携带的位移均参与判定。\n- 快速下拖、移回原点、长按、导航、失焦与取消不取样；重复按下事件不能重置本次按压，拖动不会恢复成单击。\n\n## 验证与能力范围\n\n- 原生数据回归：Build 26466613，369/369 项通过；检查字段、引用、保存重开和编译，不代表已在游戏中运行。\n- 最新独立界面检查：镜头面板与导航 51/51、入口与中键 45/45、镜头与布局 42/42，共 138 项通过。此前同版本开发还检查了卷轴关联、相机对象创建与工作区流程。\n- 布局检查覆盖 1366×768、1920×1080、125%／150% 缩放，摘要和取景按钮可访问。\n- 无原游戏的公开环境通用测试：369 项中 246 通过，123 项原生测试明确跳过，无失败；类型检查通过。分发包审计通过：864 个包内文件、6 个设计描述示例，ZIP 中应用与本次构建逐字节一致；已生成 SHA-256 校验文件。\n- 实际打包程序使用独立配置启动，主进程、预加载桥接和画布渲染检查通过，无捕获到的运行异常；本次仅关闭该测试实例。发布前原生示例、空白关、五类相机和资源解析只读检查通过，原安装哈希保持一致。\n- 可执行文件未签名。未执行人工安装升级或游戏内机制实测；未部署或启动游戏，不关闭用户已有窗口，不操作正式存档。\n\n**原游戏规则分屏仍会按房间中心和距离重算部分姿态。** 可表达的构图同步写入原生参数；自由横向偏移、侧倾或其他任意姿态可在编辑器保存，但不能保证在游戏中按同样构图生效，画布和构建会提示差异。本版未修改原游戏程序，也不自动解除引用或重造触发区域。总览、额外视角解锁、区域切换和游戏过渡仍需实机确认。\n\n静态预览与原生字段检查不能代替游戏内取景、动态切换或通关验收。操作步骤见 [镜头操作](https://github.com/chenyehuan1234/sinking-star-editor/blob/v0.9.0-alpha.8/docs/CAMERA-SWITCHING.md) 与 [用户验收](https://github.com/chenyehuan1234/sinking-star-editor/blob/v0.9.0-alpha.8/docs/USER-TEST.md)。\n\n## GitHub Windows 构建\n\nmain 与版本标签的两次 Windows 自动流程均通过：依赖安装、类型检查、通用测试、安装版／ZIP 打包、分发审计与构建附件上传全部成功。\n\n[版本标签构建结果](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/44013536374) · [主分支构建结果](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/44013536265)\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-17T03:59:02Z",
+    "title": "v0.9.0-alpha.8 · 镜头工作台、卷轴关联与取景修复",
+    "version": "v0.9.0-alpha.8"
+  },
+  {
+    "notes": "# v0.9.0-alpha.6：分屏、镜头与编辑交互累计更新\n\n这是自上次公开的 **v0.9.0-alpha.1** 以来的累计测试版，包含此前仅在本地交付的 alpha.2～alpha.5，以及本轮布局、场景显示、水流和数字交互改动。下文按实际功能整理，不将历史检查结果冒充本版实机验证。\n\n## 分屏与镜头\n\n- 布局工具、常驻边界和自由定位共用起点、尺寸及横纵屏数。3×2 只显示六屏，包含空屏；定位按行列编号，不按地形高度生成重复的 Z0/Z1 条目。\n- 布局中央提供 X/Y 平移柄及整体位移输入。拖动只更新本地预览，提交和规划数量作为一步撤销；自动布局移动时固定开始的屏数，取消恢复原状态。\n- 默认原生分屏开放 G→Y 调南向距离、G→Z 调原生高度，R→X 调俯仰；修正原先只移动预览观察点的写法。其他轴按具体原生路径说明限制，单场景不统一锁轴。\n- 横纵数量是编辑规划范围，不是游戏镜头限制。出界继续按原生网格取景；原作高度层和限制区域分别处理。当前保留原生分层配置，尚无自定义高度阈值切换向导。\n\n## 显示与导航\n\n- 区分逻辑地形、地形外观、普通装饰、环境效果及编辑辅助。读取完整原生可见性标记，并根据继承材质着色器分类。\n- 云、烟雾、星云等载体默认不加载为实心球或竖板；主动查看时显示轮廓。正常玩法球体和发光物件保留，源记录不变。\n- 全部已加载、可见水域默认显示流向，不依赖选择或水域编辑面板；保留高度过滤、地形遮挡和按水域缓存。\n- 小关画布常驻返回大地图入口，恢复原世界视角及选择。装饰下拉支持外点和 Esc 收起，内部切换时保持打开。\n\n## 数字输入\n\n- 坐标、变换、镜头等支持的属性即时预览；完整数字短暂停顿后自动提交，保持输入焦点，不要求失焦或 Enter。\n- 同一输入段的自动提交合并为一步撤销；频道也先预览关联，再提交原生参数。空白、负号等未完成输入不提交。\n- 整数参数使用精确增减按钮和整数运算，保留 64 位频道，不通过浮点数增减。文字名称继续在完成输入时提交；新建水域、执行阵列等操作仍保留明确执行入口。\n\n## 此前本地阶段一并发布的改进\n\n### 鼠标、选择与物件列表\n\n- 中键仅在短促、未移动的单击松手后取样；拖动、往返、长按、滚轮及画布外取消不再意外取样。\n- 水域选择和移动不再依赖开启装饰或解除原版布景锁；只命中未被地形遮住的有效湿格。\n- 修复移动物件后操纵柄消失，需要重新选中的问题；相机区域辅助刷新不再解除普通物件的操纵柄。\n- 场景列表优先显示作者／用户名称，未命名模型显示岛屿、建筑、地砖等类别与资源身份；单击高亮、双击聚焦，画布选择同步滚到列表对应行。\n- 关卡搜索收起为标题栏图标，按需展开并聚焦；原有搜索、分组、滚动和选中记忆继续保留。\n\n### 镜头与可视化工具\n\n- 中键抓取方向统一；镜头移动／旋转可用 G/R 与轴约束，三轴箭头和旋转环分别显示，减少方向对齐后的遮挡。\n- 位置、观察中心、控制区域以及分屏／循环起点支持画布取点和三轴微调，确认一步撤销；取消、失焦和越界释放不产生多余操作。\n- 游戏镜头与分层区域合并到同一面板；默认展示玩法镜头，原版总览、辅助镜头和控制区域放在高级管理中，旧停靠布局保留有效位置。\n- 分屏边界在自由画布直接可见；单击分屏显示编辑入口，双击进入对应屏的构图，普通物件选择与框选优先。\n- “自由定位”与游戏构图明确区分，退出镜头编辑恢复自由视角；规划数量不更改原生存档兼容身份。\n- 可画矩形设置每屏大小和循环 XY 边界；预览、确认、取消和撤销共用一致范围，循环操作保留原有 Z 信息。\n- 修正原生相机省略值、观察点南向偏移、窄画幅 FOV 换算，以及多高度镜头被错误归到同一高度的问题；框住分屏只适应当前屏内内容。\n- 视角卷轴按原生名称关联辅助侧视／俯视，总览通过镜头 ID 关联。新增面板说明和关联列表；目录缓存更新显示文字而不改变预设身份。\n\n### 世界显示与工作区\n\n- 大地图缩远后继续显示原始地形和原生物件，不自动替换为难以定位的粗缩略代理；仍按视野与高度范围加载。\n- 地形设计显示和装饰显隐取消联动，补齐阴影、无后缀编辑图标及特殊环境分类；本轮进一步拆分地形外观、普通装饰和效果载体。\n- 修复布局菜单被画布方向立方体或镜头控制器遮挡的问题；保留面板停靠、浮动、折叠及本机布局记忆。\n- 更新内置分区指南、当前快捷键说明、原生镜头解释和人工验收步骤。\n\n## 已知限制与兼容说明\n\n- 默认原生规则分屏依赖房间中心及距离参数，不把普通物件的任意旋转当成可运行的镜头配置；单场景与动态／辅助镜头按各自原生路径处理。\n- 自定义“角色超过某个高度就切到指定镜头”的完整创建向导尚未实现；原版已有高度层与限制记录继续保留。\n- 网格横纵数量只限定编辑规划与显示，不自动限制游戏中的镜头范围；循环、玩法边界和镜头限制是不同配置。\n- 原版逻辑体素与美术外观分开。修改碰撞不会自动雕刻整块岛屿模型；特殊环境效果提供轮廓，不宣称完整复现原作渲染。\n- 继续兼容已有 v3／v5 编辑工程和原版基础数据；不附带游戏、个人工程、缓存、存档或试玩副本。未知游戏程序版本仍遵守既有隔离验证限制。\n- 安装程序和可执行文件仍未签名；安装向导、升级手感以及游戏内动态切换、跨层、卷轴获取、机关操作需用户实测。\n\n## 验收与限制\n\n自动检查、原生字段读写和用户实机分别记录。静态预览不等于已验证游戏动态切换、分层选择或卷轴操作。本轮不启动或部署游戏，不修改游戏程序或正式存档。源码与经过审计的 Windows 安装版、ZIP、SHA-256 清单一并发布。\n\n### 本版自动检查记录\n\n| 检查 | 结果与范围 |\n|---|---|\n| 类型与生产构建 | 通过 |\n| 无原游戏的通用测试 | 331 项中 221 通过，110 项原生测试明确跳过，无失败 |\n| 本机原生数据集成 | Steam Build 26466613，331/331 通过；验证读取、写回、重开、构建及引用，不代表游戏内运行 |\n| 界面自动操作 | 141 项：工作区／有限分屏55、数字输入14、镜头／取点28、物件列表16、矩形／循环28；无失败 |\n| 窗口与缩放 | 相关工作区及镜头检查覆盖1366×768、1920×1080、125%缩放 |\n| 本地分发包 | 安装版、完整ZIP、SHA256SUMS.txt生成并审计；864个包内文件、6个设计描述示例，ZIP内应用与生产构建一致 |\n| 原生资源与隐私排除 | 不含原游戏包、模型、贴图、个人工程、工作区、存档或试玩副本；源码提交亦完成排除检查 |\n\nGitHub Windows 构建在无原游戏环境重新执行类型、通用测试、打包和分发审计；原生测试的缺席会在工作流中标明。下载页的 SHA256SUMS.txt 对应实际分发文件。自动化脚本未替代人工安装、界面手感、性能P95或游戏机制验收。\n\n### 建议用户优先验证\n\n1. 新建六屏布局，整体平移后撤销，保存重开；进游戏跨屏核对构图。\n2. 保持数字框焦点修改坐标、频道、镜头参数，点击整数增减，再检查一步撤销与重开。\n3. 原版场景开启普通装饰，确认不再出现实心云球或星云竖板；查看多片水域的默认流向。\n4. 从大地图进入小关再返回，检查位置与选择恢复；原生多高度、限制区域、卷轴获取与切换单独做实机对照。\n\n## 下载与源码\n\n- [Windows 安装版](https://github.com/chenyehuan1234/sinking-star-editor/releases/download/v0.9.0-alpha.6/SinkingStarEditor-0.9.0-alpha.6-Setup.exe)\n- [Windows x64 免安装 ZIP](https://github.com/chenyehuan1234/sinking-star-editor/releases/download/v0.9.0-alpha.6/SinkingStarEditor-0.9.0-alpha.6-x64.zip)\n- [SHA-256 校验清单](https://github.com/chenyehuan1234/sinking-star-editor/releases/download/v0.9.0-alpha.6/SHA256SUMS.txt)\n- [Windows 自动检查与打包记录](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/43803610806)\n- [与上一公开版 alpha.1 的完整源码差异](https://github.com/chenyehuan1234/sinking-star-editor/compare/v0.9.0-alpha.1...v0.9.0-alpha.6)\n\n![六屏有限布局与整体平移](https://raw.githubusercontent.com/chenyehuan1234/sinking-star-editor/v0.9.0-alpha.6/docs/screenshots/split-screen-v09-alpha6.png)\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-16T04:28:48Z",
+    "title": "v0.9.0-alpha.6 · 分屏布局、镜头与即时编辑",
+    "version": "v0.9.0-alpha.6"
+  },
+  {
+    "notes": "# v0.9.0-alpha.1：统一完整世界工作台\n\n完整原版大世界和小关现在使用同一套停靠界面、素材、属性和编辑工具。地下、地表、天空属于同一份 overworld；画布按视野与 Z 范围加载，不再要求进入另一套分区界面。\n\n- 完整登记 204,988 条原生记录、920 个入口、993 个小关与辅助场景。原生区域作为初始关卡分组，允许自行改名、排序、归组和新建；组织变化不改变游戏进度或原生相机区域。\n- 远处显示轻量概览，放大后加载细节。支持任意正负 Z 范围，独立于放置高度；原始循环边界、跨层连接和未知记录保留。\n- 新建、复制、导入小关，放置三维入口并关联目标。删除场景先检查入口和其他原生依赖；已处理的场景与入口作为一步修改撤销。\n- 新 v5 工程保存原生基础引用、完整场景目录及有序修改。v4 另存升级保留原文件，v3 继续可读。全世界构建保留原记录，单关／关卡组使用现有独立范围构建。\n- 修复门闸活动门体颜色：独立读写 force_field_color 与亮度，不再只修底座 tint。新素材配置携带两种颜色；旧工程不自动改写，可手动恢复素材颜色。\n- 中键保持位置松手才取样；任何移动均只导航。原生地形材质显示切关后保持。\n\n## 自动验证与范围\n\n类型检查通过；通用测试189项通过、104项需原游戏而明确跳过；本机原生集成293项全部通过。统一工作台19项、入口往返9项、中键与材质21项、门闸及既有交互159项自动界面检查通过。性能结果记录于本仓库性能文档。覆盖旧 v4 顺序迁移、未修改包字节一致、分组不影响原生内容、新场景资源、XYZ 入口、中文导出、范围构建出口重映射及运行中部署拦截。\n\n界面检查为隔离的 Electron 自动窗口，覆盖 1366×768、1920×1080 和 125% 页面缩放；不等同于完整 Windows 多显示器 DPI 检查。试玩按钮使用模拟启动，没有执行游戏内验收，也没有修改正式存档或原安装。\n\n世界数据进程基准：首次索引约 2 秒，三个代表性细节窗口首次 149–255ms、相同窗口缓存命中 P95 约 5–7ms；数据进程 RSS 约 752MB，不包含 Electron 与 GPU。5000 个简化物件的选择 P95 约31ms、拖动反馈约23ms；真实复杂模型和其他电脑需另测。见 [性能记录](https://github.com/chenyehuan1234/sinking-star-editor/blob/v0.9.0-alpha.1/docs/PERFORMANCE.md)。\n\n## 限制与使用\n\n这是测试版。原生关卡序列等尚未开放编辑的依赖会阻止删除相关场景；部分原生区域交界仍待确认。未知机制保留，不据此推断游戏行为。完整世界循环、跨层、解锁进度、门体游戏内颜色和本版人工操作手感仍待实测，步骤见 [v0.9 验收](https://github.com/chenyehuan1234/sinking-star-editor/blob/v0.9.0-alpha.1/docs/V09-ACCEPTANCE.md)。\n\n下载 Windows x64 安装程序或完整 ZIP，并核对 SHA256SUMS.txt。程序未签名，不包含原游戏资源。先保存已有工程，再自行退出旧编辑器并启动新版；首次连接选择包含 sinking_star.exe 的文件夹。隔离试玩仅对已检查的程序版本开放，不要手动启动旧共享存档副本。\n\n范围外有效引用保留目标类型和坐标并可定位；世界频道成员列表只反映当前加载范围，暂禁用全世界频道批量合并，避免误改。\n\n![统一世界工作台](https://raw.githubusercontent.com/chenyehuan1234/sinking-star-editor/v0.9.0-alpha.1/docs/screenshots/native-world-v09.png)\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-15T03:42:05Z",
+    "title": "v0.9.0-alpha.1 · 完整世界统一工作台",
+    "version": "v0.9.0-alpha.1"
+  },
+  {
+    "notes": "# v0.8.0-alpha.6：修复门闸颜色\n\n上一版按模型系列整理素材时，混入了原版个别关卡的自定义染色：紫色朝上款使用了金色，绿色朝上款使用了蓝色，部分横向款色调也不同。本版修复颜色绑定。\n\n- 同一颜色组的四款外观统一使用组内原生染色参考，颜色参数随预设进入缩略图、放置虚像、连续放置、快捷槽与原生运行数据。\n- 切换朝上／朝下／横向、反转开合或R旋转，保留所选颜色；改变频道不换色。\n- 选中已有错色门闸，在属性开合方向区域点击“恢复素材颜色”。此操作只改原生染色字段，保留ID、位置、名称、频道、响应、开合方向及引用，可以撤销。颜色匹配时不显示额外按钮。\n- 不自动重写已有工程或历史配置的颜色；旧原版关卡中的自定义染色仍按原记录读取。\n- 属性栏当前配置预览显示物件实际染色；切换门闸外观时保留原频道。\n- 更新门闸缩略图缓存版本，保留其他素材缓存。\n\n![门闸四款外观与颜色对照](https://raw.githubusercontent.com/chenyehuan1234/sinking-star-editor/v0.8.0-alpha.6/docs/screenshots/gate-color-variants.png)\n\n## 检查结果\n\n- 类型检查通过。\n- 完整通用／原生读取、写回与构建回归277项通过；无原游戏环境182项通过，95项原生检查明确跳过。\n- 原生检查逐一比对23款门闸的预览颜色及写出重读后的染色值；已有错色门闸恢复后，所有非染色字段保持一致。\n- 独立Electron自动界面检查42项通过，包含六组颜色、23张真实模型缩略图、颜色恢复按钮及既有试玩、配置、快捷槽、方向和布局回归。覆盖1366×768、1920×1080及125%缩放。\n- 界面试玩使用模拟启动；没有进行本版游戏内机制或安装升级实测。正式存档和Steam原安装不参与测试操作。\n\n提供Windows x64安装程序、ZIP及SHA-256校验文件，程序未签名。保存工程并退出旧窗口后启动新版；查看素材库同色四款，重点核对紫色、绿色的朝上及横向款。已有错色对象可手动恢复颜色后保存、重开，再使用隔离试玩核对。\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-14T17:37:09Z",
+    "title": "v0.8.0-alpha.6 · 修复门闸颜色与已有物件染色恢复",
+    "version": "v0.8.0-alpha.6"
+  },
+  {
+    "notes": "# v0.8.0-alpha.5：门闸素材分类与四款外观\n\n门闸按类型、颜色整理，每个颜色独立保留，普通门闸排完各颜色后再排列怪物门闸。每色一张折叠卡，展开仅显示：\n\n1. 1格 · 外观朝下。\n2. 1格 · 外观朝上。\n3. 1.5格 · 外观朝下。\n4. 水平横向门。\n\n原版红色符文门缺少已验证的横向模型，因此该项直接隐藏。原生目录为6个颜色／类型分组、23款可用基础外观，不再为响应参数或细微色值差异增加素材卡。\n\n- 图卡、放置提示与属性配置改用中文类型、颜色及形态名称。折叠、展开、搜索、收藏及最近使用继续可用；旧原生预设键与工程记录不改写。\n- 展开箭头只负责折叠；卡片齿轮负责频道、高度及开合参数，互不抢占。每款形态分别记忆放置设置，并兼容读取上一版偏好。\n- 外观朝上／朝下由原生模型区分，开合反转只修改机制。六向箭头和R旋转保留，反转不再替换外观模型。\n- 门闸展开卡不再被短素材面板压扁，保留真实模型缩略图及两行形态名称。\n\n## 验证与限制\n\n类型检查通过。完整274项通用与原生读取／写回／构建回归通过；无原游戏环境179项通过、95项原生检查明确跳过。分类与外观修复的11项重点回归通过。另以32项独立Electron自动检查验证颜色排序、四款展开、收起重开、真实缩略图、选中高亮、频道参数、快捷槽、R旋转及两种工作区临时试玩；测试使用模拟启动，不运行原游戏。覆盖1366×768、1920×1080及125%缩放。\n\n提供Windows x64安装版、ZIP和SHA-256清单。游戏内开合动画、角色联动与安装体验仍由用户实测；不关闭现有窗口、不操作正式存档。\n\n## 用户检查\n\n保存工程后重启新版。素材库搜索门闸，检查普通门闸颜色顺序及其后的怪物门闸；展开任一颜色检查四款外观，收起再打开；点击图卡齿轮调整频道与反转，确认外观不被换掉。放置、保存重开后，在隔离试玩中对照方向。\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-14T17:06:06Z",
+    "title": "v0.8.0-alpha.5 · 门闸四款外观与素材折叠",
+    "version": "v0.8.0-alpha.5"
+  },
+  {
+    "notes": "# v0.8.0-alpha.4：直接试玩、门闸配置与原样复制\n\n- **临时试玩直接开始**：常规工作台及完整世界都不弹选档窗口，等待已提交修改后构建工程快照；检查、准备、构建、启动进度显示在状态栏，忙碌时防止重复点击。存档试玩仍保留选档窗口，临时进度继续使用专用隔离目录及退出清理。\n- **门闸按外观与类型分别整理**：各颜色、符文、普通／怪物类型继续分开，每组展示竖直高度1、竖直高度1.5、横向三种基础形态。没有已验证原生结构的形态禁用，不拼造模型。已有预设、收藏及最近记录仍可使用。\n- **素材卡片下拉预配置**：频道、高度、横向安装、反转开合、反向响应与初始打开状态立即作用于后续虚像。按游戏来源和外观记忆，连续放置、收藏、最近使用及新保存快捷槽携带完整配置。频道按有符号64位整数文本处理，不改变颜色或类型。\n- **六向开合显示**：竖向上 +Z／下 −Z；横向 +X／+Y／−X／−Y。原生向量按局部 −Z／−X、反转标记、物件四元数共同计算。属性按钮、场景箭头和虚像一致；R绕世界Z旋转，竖向门改变门面而保持上下开合。方向控件不是屏幕方向。\n- **默认隐藏白色环境图标**：editorUI_sky、sun、wind、fog 等归远景／辅助，两种工作区不再默认创建这些模型。环境原始记录仍完整保留，装饰及辅助开关控制显示。\n- **普通复制保留参数**：Ctrl+D、复制拖动、区域粘贴、分组和阵列默认保留名称、外观、尺寸、频道、响应、方向及同关角色控制身份；分配新物件ID，内部对象引用重映射。创建独立副本单独提供。跨关保留频道，清除外部对象引用并重分控制身份、提示关联影响。旧已保存操作及旧快捷槽不自动改写。\n\n## 自动验证\n\n- 类型检查通过。\n- 无原游戏：272项中177通过、95项原生测试明确跳过。\n- Steam Build 26466613 原生读取／写回／构建：272项全部通过。涵盖六向计算、带参数预设预览、64位频道、复制身份、同关与跨关引用、环境记录保留及既有工程回归。\n- 独立 Electron 自动界面检查25项通过：两种工作区临时试玩不弹窗、不增永久档；真实门闸缩略图；参数下拉、快捷槽保存重读、实际放置及R旋转；1366×768、1920×1080及125%缩放。试玩使用模拟启动，没有运行原游戏。\n- 快捷槽持久化修改后补跑9项相关测试通过；本轮UI亦实际检查快捷槽存入、读取及原生落地参数。\n- Windows x64安装程序、免安装ZIP和SHA-256清单一并提供；包审计核对分发ASAR与当前构建一致，不含工作区、存档或原生游戏包。程序未签名。\n\n## 用户实测步骤\n\n1. 保存工程并重启新版，在试玩下拉选择临时试玩。确认直接进入游戏、状态栏提示过程；同一关连续测试两次，退出后永久档列表不增加，全屏与声音保留。存档试玩仍可选档。\n2. 门闸素材按颜色、符文、普通／怪物类型分别查看三种形态。打开卡片下拉，设置频道、高度和响应；参数只影响后续放置。拖入、连续放置及快捷槽各放一次，保存重开比较。\n3. 竖向选上／下，横向选四方向，切换反转并按R，检查虚像和属性箭头；实机对照开合动画，撤销与重做后再保存重开。\n4. 对同频道门与开关、同步角色、带内部引用组合分别普通复制，确认参数保留。创建独立副本确认与原件分开；跨关粘贴查看外部引用提示。\n5. 新旧空白关默认无白色环境图标，开启远景／辅助可查看；原生天空、光照、风雾仍由游戏使用。\n\n本版未进行安装升级、人工操作手感或游戏内机制验收。门闸动画、跨层阻挡、角色联动和临时游戏退出清理体验由用户实测；此前验证记录不作为本版游戏内验收。不关闭用户窗口，不操作正式战役或Steam原安装。\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-14T16:36:31Z",
+    "title": "v0.8.0-alpha.4 · 直接试玩、门闸配置与原样复制",
+    "version": "v0.8.0-alpha.4"
+  },
+  {
+    "notes": "# v0.8.0-alpha.3\n\n新增临时试玩、按范围导出，并修复门闸与编辑器操作的一致性。\n\n- **临时试玩**：试玩右侧下拉选择；不要求命名或管理进度，不增加永久测试档，退出后清理临时目录，独立显示声音设置保留。\n- **导出**：撤销左侧图标，可选单关／关卡组／整个工程，并选择电脑位置；提供可编辑工程与原生运行数据文件夹。\n- **工程检查**：固定双行条目、虚拟滚动、搜索、范围和严重程度筛选、定位与完整详情。\n- **显示与属性**：简洁模式装饰图标、原版布景解锁、特殊云层辅助轮廓、装饰／非装饰过滤、双击切到属性。\n- **门闸**：原生默认高度修正为1，显式1.5／2／3保留；R、旋转工具、属性和组合旋转同步原生方向；世界轴方向高亮，开合方向与反向响应分别说明。\n\n## 下载与使用\n\nWindows x64：安装版 `Setup.exe` 或免安装 `x64.zip`。需要用户自己安装 Steam 原游戏；不附原生游戏资源、程序或存档。保存当前工程后退出旧编辑器，再启动新版。程序未签名。\n\n原生运行导出仍需完整基础 package；单关表示自定义内容范围，不代表文件只包含一关。请通过编辑器导入工程并独立试玩，不覆盖 Steam 原安装。\n\n## 验证范围\n\n- 类型检查通过。\n- 无原游戏环境：175项通过，93项原生检查跳过，0失败。\n- 本机原生读取、写回与构建回归：268项通过，0失败。\n- 独立 Electron 界面自动检查：19项通过，覆盖1366×768、1920×1080、125%缩放及1500条检查结果。\n- Windows 安装包与 ZIP 内容审计、ASAR一致性、SHA-256校验。\n- [本次 Windows 自动检查](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/43590070006)。公开运行环境没有原游戏，游戏集成和界面检查不在该环境执行。\n\n本版未执行安装升级或游戏内机制操作。临时游戏退出体验、门闸开合动画及跨层阻挡仍需用户实测；界面试玩自动检查使用模拟启动。未关闭用户窗口、未切换或恢复正式存档。\n\n[详细说明与验收步骤](https://github.com/chenyehuan1234/sinking-star-editor/blob/v0.8.0-alpha.3/docs/RELEASE-V08-ALPHA3.md)\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-14T11:37:55Z",
+    "title": "v0.8.0-alpha.3 · 临时试玩、单关导出与门闸修复",
+    "version": "v0.8.0-alpha.3"
+  },
+  {
+    "notes": "## 恢复独立试玩\r\n\r\n顶栏试玩现可选择：单关、临时关卡组、整个工程；v4 原版世界工作区支持当前小关与完整世界。\r\n\r\n- 默认复用兼容测试档。明确输入名称新建才增加存档；不兼容时可选择备份后重置旧档并保留ID和名称。\r\n- 使用独立存档目录，游戏载入列表只列所选测试档内的战役。Steam 原程序和正式存档路径保持原样；旧共享存档启动入口继续停用。\r\n- 当前已检查的游戏程序（Steam Build 26466613）开放启动；程序更新后若隔离路径尚未检查，会说明原因并继续阻止运行，不猜测偏移。\r\n- 不强制窗口化、分辨率或音量。独立设置跨测试档沿用，切换关卡或重置进度不会重置这份设置；也可选择每次沿用原版设置。\r\n- 原版或试玩运行时不能部署、重置或再次启动。首次准备显示空间估算，同版副本修复不重复复制整套游戏。\r\n\r\n实际验证：载入列表只有测试档；已通过编辑器服务进入新建16×16空白关，角色和出口正常显示。正式存档105个文件的哈希、修改时间和集合检查未发现变化。完整世界的循环、跨层、解锁与通关机制仍待用户验收；本次不把菜单观察和加载成功当作全部机制验证。\r\n\r\n[实现与验收范围](https://github.com/chenyehuan1234/sinking-star-editor/blob/main/docs/PLAYTEST-ISOLATION.md)\r\n\r\nWindows x64：安装版Setup.exe、完整免安装ZIP与SHA256SUMS.txt。无需Node.js，需要自己的Steam游戏安装。可执行文件未签名。请保存当前工作并重启编辑器后使用新入口。\r\n\r\n自动验证：本机262项原生／通用回归通过；无原游戏环境时171项通用通过、91项原生跳过。10项独立试玩界面检查通过；发布包源码产物、ZIP内ASAR、许可和禁入项审计通过，附件SHA-256与GitHub一致。\r\n\r\nGitHub Windows 检查：[版本标签](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/43564402016)、[主分支](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/43564395625)。公共运行器不包含原游戏，原生与游戏内验证为本机单独记录。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-14T06:06:51Z",
+    "title": "v0.8.0-alpha.2 · 恢复独立存档试玩",
+    "version": "v0.8.0-alpha.2"
+  },
+  {
+    "notes": "这是 **v0.8 的阶段测试版**，不是全部实机验收完成的正式版。\r\n\r\n**游戏试玩仍暂停。** 旧测试游戏与正式战役共用存档目录，存在覆盖大地图历史的风险。本版拒绝所有准备、部署、启动和旧共享进度重置入口。编辑、保存、原生校验和导出可以继续；不要手动运行旧试玩副本。\r\n\r\n### 本次可用\r\n\r\n- 原生中文区域目录，跨多个分屏合并；764个入口唯一归属、9个处于命名区域交界，147个仍待确认并保留坐标。\r\n- 完整三层 overworld：204,988 条记录、920 个入口、994 个场景；后台建立索引，当前及相邻分区按需显示，小关按需打开。\r\n- 原版物件解锁、变换、绑定配置、连续放置、半透明虚像、矩形地形添加／擦除、引用修改、撤销重做、v4保存重开与完整原生包导出。无修改工程逐字节保留原包。\r\n- 存储占用、保护原因、来源依赖和人工勾选清理；2GiB派生缓存。项目、存档、恢复备份与活动版本受保护。\r\n- 命名隔离测试档和兼容档选择、归档、备份后重置／删除，以及显示声音设置来源管理。尚未接入游戏运行，不代表已验证存档隔离。\r\n- 修正操纵柄与地形手势冲突、取消后补交、视口外释放和跨区入口目录未同步。引用候选改为延迟检索及虚拟列表。\r\n\r\n入口：**工程菜单 → 导入／编辑原版三层世界**；**工程菜单 → 存储空间与试玩管理**。完整世界顶栏“管理”也可进入维护页面。F1 / Ctrl+F 可查阅内置说明。\r\n\r\n### 检查范围\r\n\r\n- 本机类型检查、编译、255项原生与通用回归通过；无原游戏环境时165项通用通过、90项原生跳过。\r\n- 独立源码目录不含原游戏、个人工程或工作区，复用已安装开发依赖完成类型检查、构建与通用测试。\r\n- 40项完整世界／维护界面、12项目录、16项常规工作区检查通过；覆盖1366×768、1920×1080及Electron页面缩放，不等同于完整Windows多显示器DPI验收。\r\n- 真实原生模型的大型分区含2,164个可见对象；本机预热选择P95约27ms，拖动约18ms。冷加载与内存范围见性能记录，不保证所有机器达到同样结果。\r\n- 发布包已核对源码编译产物、ZIP内ASAR、许可和禁入项；不附带原游戏、个人文件或存档。\r\n\r\nGitHub Windows 自动检查：[版本标签通过](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/43539765684)、[主分支通过](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/43539760850)。公共运行器未安装原游戏，未执行原生集成、界面或游戏内验收。\r\n\r\n### 尚待完成\r\n\r\n运行时独立存档隔离、原生循环／跨层／解锁进度实测、安装卸载和用户手感仍待验收。完整世界首版的快捷槽、多选分组、水流笔刷及完整游戏相机编辑尚未迁入；这些单关功能继续在常规工作台使用。v4暂不自动恢复未保存的世界。\r\n\r\n[验收与操作步骤](https://github.com/chenyehuan1234/sinking-star-editor/blob/main/docs/V08-ACCEPTANCE.md) · [性能范围](https://github.com/chenyehuan1234/sinking-star-editor/blob/main/docs/PERFORMANCE.md)\r\n\r\n### Windows下载\r\n\r\n- `SinkingStarEditor-0.8.0-alpha.1-Setup.exe`：当前Windows用户安装。\r\n- `SinkingStarEditor-0.8.0-alpha.1-x64.zip`：完整解压后运行，不要只移动exe。\r\n- `SHA256SUMS.txt`：两个下载包的SHA-256。\r\n\r\n需要Steam版《沉星之序》，自动查找安装位置；找不到时选包含 `sinking_star.exe` 的文件夹。无需Node.js。可执行文件未签名，Windows可能显示未知发布者提示。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-14T01:23:39Z",
+    "title": "v0.8.0-alpha.1 · 原版三层世界分区编辑",
+    "version": "v0.8.0-alpha.1"
+  },
+  {
+    "notes": "本次为存档保护紧急修复版。**试玩启动暂时关闭**，请更新后继续编辑。\n\n旧版的游戏副本和 Steam 原版共用存档目录。在试玩游戏的载入菜单中打开正式战役，会把正式存档应用到已修改的大地图并可能写回，造成大地图重置而小关完成状态仍保留。专用测试战役并不等于存档隔离。\n\n- 主进程 IPC 与服务层同时封锁所有新旧试玩启动接口，在部署、战役切换和存档写入前返回暂停原因。\n- 移除对应的游戏进程启动代码；界面按钮禁用，命令搜索及内置指南显示原因。\n- 编辑、保存、重开、校验及导出继续可用。工程格式不变。\n- 尚未实现真正独立的试玩存档位置，完成实测前不会重开启动。请勿手动启动旧版试玩副本，也不要在试玩游戏里载入正式存档。\n- 本修复版不会自动回滚用户存档。若旧版已覆盖进度，先保留当前存档，再检查工作区 backups/saves-* 中的试玩前备份；恢复结果需从 Steam 原版检查，注意云同步冲突。\n\n验证范围：\n- 类型检查与构建通过。\n- 通用测试：152 通过、80 项需要原游戏的测试跳过。\n- 本机连接原游戏数据后：232 项测试全部通过；包括真实主进程 IPC 注册路径的启动拦截检查，未启动游戏。\n- 编辑器界面回归通过，覆盖 1920×1080、1366×768 与 125% 缩放。\n- 安装包与 ZIP 内容审计通过，均不含原游戏资源、个人工程或存档。\n- 未进行安装向导操作、游戏内恢复验收或真正的存档隔离实测。\n\n下载 Windows x64 安装版 Setup.exe 或完整免安装 ZIP，并核对 SHA256SUMS.txt。无需另装 Node.js，需要自己的 Steam 游戏资源。程序仍未签名。\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-13T15:56:31Z",
+    "title": "v0.7.15-beta.2 · 存档保护紧急修复：暂停试玩",
+    "version": "v0.7.15-beta.2"
+  },
+  {
+    "notes": "本测试版整合 v0.7.14 与 v0.7.15 的编辑体验改进。\r\n\r\n### 素材库\r\n- 全量原生素材按基础物件归组，角色、方块、滚石、飞石、开关、门闸、镜子、光束、衣柜等通过角落小箭头展开/收起。\r\n- 变体图卡直接显示在素材栏，无常驻下拉栏或弹窗；缩略图、放置外观和原生参数整套绑定。\r\n- 合并空材质尾槽造成的重复来源，保留原始预设键、收藏、最近使用与所选配置。\r\n- 搜索覆盖变体参数，展开状态和浏览位置记在本机；长列表继续虚拟化与按可见范围读取缩略图。\r\n\r\n### 地形、关卡与镜头\r\n- 地形各表面显示格线，独立于固定水平辅助网格。\r\n- 右击地形删除一格，右拖矩形擦除，空白处右拖旋转，保留中键取样。\r\n- 选中关卡行右侧增加复制与删除图标。\r\n- 实时倒角方向立方体支持六面、八角、十二棱对齐，镜头编辑中继续保留。\r\n- 标准三轴控制器沿轴移动镜头、围绕取景中心旋转，支持取消和一步撤销；两个控件已缩小约 30%。\r\n\r\n### 验证范围\r\n- 本机连接 Steam Build 26466613：229 项自动测试、66 项独立 Electron 界面检查通过。\r\n- 界面检查包含实际变体放置、外观能力绑定、展开/收起、收藏/最近记录、镜头拖动和多种窗口/缩放环境。\r\n- GitHub Windows 流水线仅执行通用测试与打包审核；不包含原游戏、界面操作、安装升级或游戏内试玩。\r\n- 原生字段构建成功不等于游戏内机制或通关验证，操作手感及实机取景仍待用户验收。\r\n\r\n### 下载与已知限制\r\n- Setup.exe 为 Windows x64 当前用户安装版；x64.zip 为免安装版，解压后运行编辑器。\r\n- 两种版本均无需另装 Node.js，但需要用户自己安装 Steam 版《沉星之序》并连接游戏目录；不附带游戏资源。\r\n- 提供 SHA256SUMS.txt；可执行文件未签名。\r\n- 原生相机仍受上方取景、南向分屏等规则限制，不支持的方向会禁用并说明。\r\n- Gate.height 仍是待核实的原生参数，不能将其视为已经验证的跨层阻挡高度。\r\n\r\n[详细验收步骤](https://github.com/chenyehuan1234/sinking-star-editor/blob/main/docs/V0715-ACCEPTANCE.md)\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-13T12:45:08Z",
+    "title": "v0.7.15-beta.1 · 素材归组与展开",
+    "version": "v0.7.15-beta.1"
+  },
+  {
+    "notes": "# v0.7.13-beta.2 — 地形直接操作与相机对齐\r\n\r\n本版恢复正常试玩，成就隔离按用户要求不处理。\r\n\r\n## 新功能\r\n- 地面／墙体进入素材栏；左拖矩形添加，命中地形右拖矩形擦除，空白处右拖旋转，中键单击取样。移除重复取样和地形按钮；按下 Alt 不再弹出 File 菜单。\r\n- 自动工作面按实际命中面判断，拖动后不跳面；空白处地形和普通物件都可从 Z=0 放置。\r\n- 方向立方体、点选地形面对齐、三轴角度旋转、正交／透视、返回上一视角；不改变原生游戏镜头。\r\n- 整体浅色主题、简洁模式及独立布局记忆；固定网格开关在导航栏，不恢复鼠标跟随大网格。\r\n- 联网检测更新、跳过版本、校验下载；安装版提供保存后覆盖安装入口，免安装版下载 ZIP 后解压替换。\r\n- 新工程保存原生结构与依赖指纹；较新版本依赖一致时适配为副本，并提供只读兼容报告。\r\n\r\n## 兼容与限制\r\n- 版本号递增不保证原生数据兼容。Build 26466613 已改变部分字段结构和模板；缺少依赖记录或依赖变化的旧工程不能直接改哈希迁移。原文件保留，组合和快捷槽继续按来源隔离。\r\n- 游戏镜头编辑中不开放正交、倒置或翻滚的自由对齐；此类视角仅用于编辑。\r\n- 真实覆盖安装及游戏内机制仍待验证。不关闭用户窗口、不切换原存档。\r\n\r\n## 验证\r\n- 本机类型检查、构建通过，自动测试 219/219 通过（包含原生数据测试）。\r\n- 22 项独立界面检查通过，包括撤销、取消、取样、相机导航、固定网格及两种分辨率／125% 缩放。\r\n- GitHub Windows 流程另行检查通用测试和打包；云端没有原游戏，不执行原生或游戏内测试。\r\n\r\n## 下载\r\nWindows x64：Setup.exe 为安装版，x64.zip 为完整免安装版，SHA256SUMS.txt 为校验值。程序未签名，不含原游戏资源、个人工程或存档；需自行安装 Steam 版沉星之序。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-13T10:33:41Z",
+    "title": "v0.7.13-beta.2 · 地形操作、相机对齐与简洁界面",
+    "version": "v0.7.13-beta.2"
+  },
+  {
+    "notes": "# v0.7.12-beta.3\r\n\r\n修复 Steam 更新后，新建关卡试玩仍被旧试玩副本登记拦截的问题；不是关卡设计数据错误。\r\n\r\n- 自动识别已登记副本的关卡包、程序和已记录 Build 版本变化。估算阶段只读，显示重新准备的空间；完成新副本校验后，旧副本和登记一起完整保留到 backups/test-copy-*。\r\n- 准备前后均检查游戏是否退出，目录切换失败可恢复旧副本；新副本已提升但登记写入中断时可按来源、程序及原登记指纹恢复。不会采用未登记或链接目录，不绕过当前测试包被外部改动的保护。\r\n- 准备副本不修改关卡工程或测试存档；战役停用延后到副本准备成功之后。旧版 version=1 登记和现有工程继续读取，新增来源 Build 和程序哈希用于后续检查。\r\n- 内置指南、README 和用户验收步骤同步更新。\r\n\r\n检查：类型检查、构建通过；17 项文件操作与副本更新测试通过，覆盖升级、仅程序更新、只读估算、空间不足、运行中拦截、外部改动、目录链接、切换回滚和中断恢复。完整回归 213 项通过；无原游戏环境 134 项通过、79 项跳过。对本机旧版工作区完成当前 Steam Build 26249670 副本重新准备和哈希校验，旧副本保留，测试战役登记未改，未启动游戏。此记录不代表游戏内关卡加载或通关通过。\r\n\r\nWindows x64 安装版、ZIP 和 SHA-256 校验一同提供，程序未签名。游戏内试玩及安装卸载仍由用户验收。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-07T12:22:51Z",
+    "title": "v0.7.12-beta.3 · 自动更新过期试玩副本",
+    "version": "v0.7.12-beta.3"
+  },
+  {
+    "notes": "# v0.7.12-beta.2\r\n\r\n修复原版水域坐标、水位和地形遮挡。上一测试版的读写检查未覆盖原生空间对应，导致流向显示在地面上、地下水显示到上层；本版增加原版坐标基准验证。\r\n\r\n- 正确应用水域局部格角、实体位置和原生朝向；水面使用实体高度及有效 sink，缺省按原生规则下沉 0.1 格。原版上下层和 180° 水域分别正确映射。\r\n- 整片底层水格及流向完整保留；地形只遮挡显示，不自动擦掉水格。箭头、放置虚像和水面不再穿过相交地形；高架桥不被当作下层水域孔洞。\r\n- 修复移动水域时重复位移、区域复制旋转时重复旋转，以及原生孔洞转换中的湿位处理；世界格绘制、范围调整与原生写回使用一致的坐标转换。\r\n- 面板及指南明确玩法高度、水面下沉和地形覆盖关系；工程格式仍为 v3，未修改的原版记录保持不变。\r\n\r\n检查：类型检查、构建通过；Steam Build 26249670 的 203 项测试通过，包括全部 1,038 个原生水域的空间映射检查。skipping_stones、skipping_near_beams_v2 和 clone_adjust_mirror 的原版坐标、低层水域及旋转水域检查通过。新增地形遮挡后的完整水格保留与箭头位置检查；水流操作 32 项、原版水域 18 项、旧界面回归 143 项，共 193 项界面自动检查通过。无原游戏环境 124 项通用测试通过、79 项原生测试跳过。公开示例、空白关和原版相机构建检查通过，原安装文件未修改。\r\n\r\n上述为静态原生数据、编辑器显示和自动界面检查；未启动原游戏验证漂流或通关，未关闭用户窗口或切换存档。三组原版截图检查中仍可出现既有 default_littleSpec 内置纹理回退提示，不影响本次水格坐标与遮挡检查。Windows 实际 DPI、安装卸载及游戏内机制仍待用户验收。提供未签名 Windows x64 安装版、ZIP 与 SHA-256 校验。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-07T10:45:05Z",
+    "title": "v0.7.12-beta.2 · 修正原版水域坐标与遮挡",
+    "version": "v0.7.12-beta.2"
+  },
+  {
+    "notes": "# v0.7.12-beta.1\r\n\r\n新增原生逐格水流编辑；工程继续兼容 v3。\r\n\r\n- 新增可停靠的“水域与水流”面板，工具栏、布局菜单、命令搜索及水域属性均可进入。空白关可创建普通静水，并调整整数位置、高度和范围；扩展后保留交集的水格及流向，新格为静水。\r\n- 支持原生东／北／西／南流向、静水、补水及水面孔洞，连续画线和拖动矩形共用改格结果。R／Shift+R 转向，右键单击退出，右键拖动仍旋转；每笔最多 4,096 格，一步撤销。\r\n- 绘制过程只更新本地实例化虚像和方向箭头，不请求后台预览。松手仅一次原生预览，成功后入历史；取消、失焦、切关及视口外松手不补交。隐藏／锁定的水域不可绘制。\r\n- 水域图卡默认合并为“普通水域／阻挡水域”，原有 26 项原生外观配置仍可展开；缩略图改为水面示意，不将外观数量表现为机制数量。阻挡类型不开放流向绘制。\r\n- 修复水域区域复制丢失显式流向，旋转时同步旋转四向编码；地形编辑不再改动水面孔洞记录。修复单材质选择代理被当成多材质导致的射线选择错误，以及范围调整后的选择边界更新。\r\n- 保存、重开及原生关卡构建使用原生 Ocean_Map 水格，保留无关编码。内置指南、改键命令、README 和用户验收说明已同步；旧布局保留，新面板可从布局打开。\r\n\r\n检查：类型检查、构建通过；无游戏环境 122 项通用测试通过、75 项原生测试跳过。Steam Build 26249670 的 197 项测试通过，公开示例／空白关／原版相机读取构建及源文件未修改检查通过。新增 29 项水流界面自动检查，既有界面、浏览记忆、放置、快捷槽地形取景、停靠检查分别 16／24／13／36／54 项通过，共 172 项。已查看 1366×768、1920×1080 及页面 150% 缩放截图；这不替代 Windows DPI 和用户手感验收。\r\n\r\nWindows x64 安装版、免安装 ZIP 与 SHA-256 校验一同提供，程序未签名。水面和箭头为编辑示意，传播、转弯与物件运动由原游戏结算。本轮未启动原游戏、部署试玩副本、关闭用户窗口或切换存档；游戏内机制与安装卸载仍待用户操作验收。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-07T06:35:37Z",
+    "title": "v0.7.12-beta.1 · 水域与水流编辑",
+    "version": "v0.7.12-beta.1"
+  },
+  {
+    "notes": "# v0.7.11-beta.1\n\n新增自由停靠工作区，工程格式继续兼容 v3。\n\n- 22 类面板可独立打开，包括关卡、场景物件、主画布、素材与快捷槽、属性、游戏镜头、原生区域、循环与边界、放置设置、分组、阵列、机关检查与关系、显示、区域复制、组合库、恢复、原版目录、工程检查、快捷键、工作区设置和指南。\n- 拖动标题到四边拆分、到中间合并标签，可重排标签；支持窗口内浮动、移动、缩放、重新停靠、最大化和关闭。标题过长时支持滚轮横向浏览，尺寸保护避免操作按钮挤掉标题。\n- 提供标准、地形编辑和机关设计预设，命名布局保存、布局锁定、默认恢复和重启恢复；关闭面板后保留原停靠位置及尺寸。Tab 默认最大化主画布／恢复，原有自定义键位优先。\n- 原版目录、操作设置和全局指南可从窗口右上角转为停靠页；目录筛选和指南检索得到保留。F1／Ctrl+F 仍打开完整全局指南，停靠阅读时不会误触场景删除。\n- 停靠复用原内容节点和 WebGL 画布，布局调整不进入工程和撤销历史，不发起整关原生预览。隐藏页面暂停跟随画布重复渲染，原版目录和操作设置复用稳定组件；素材、目录与属性滚动在隐藏、拆分、缩放后恢复。\n- 内置指南、命令搜索、操作设置与 README 已同步。布局数据仅存本机；浮动目前限编辑器窗口内部，不是独立系统窗口。\n\n检查：类型检查、通用测试和构建通过。无原游戏环境 117 项通过、72 项原生测试跳过；Steam Build 26249670 的 189 项测试通过。新增 53 项实际界面自动检查，既有 24 项浏览记忆、13 项放置手势、36 项快捷槽／地形／取景及 16 项界面回归通过，共 142 项。公开示例、空白关与原版相机读取构建检查通过，原游戏源包和程序保持不变。\n\n提供 Windows x64 安装版、免安装 ZIP 及 SHA-256 校验，程序未签名。自动界面检查和页面缩放不等同于人工手感、Windows DPI、安装卸载或游戏内验收；本轮未启动游戏、部署副本或处理用户存档。",
+    "prerelease": true,
+    "publishedAt": "2026-11-06T23:14:50Z",
+    "title": "v0.7.11-beta.1 · 自由停靠工作区",
+    "version": "v0.7.11-beta.1"
+  },
+  {
+    "notes": "# v0.7.10-beta.1\n\n新增八个快捷素材槽、精确地形矩形和单场景相机取景；工程格式继续兼容 v3。\n\n- 素材栏提供可折叠的 8 个槽位，1–8 启用、Ctrl+1–8 更新。保存单个玩法物件的完整原生配置，拖入只绑定；支持改名和清空。快照冻结，副本分配独立 ID、频道和角色身份，外部引用清除后提示重新关联。\n- 槽位保存在本机独立文件，按原生源包、程序与版本隔离，写入原子替换并保留备份。锁定高度按工程、关卡及槽位分别记忆；快速切换会刷新刚修改的摆放习惯。失败或损坏槽位显示原因。\n- 地形支持拖动矩形与固定尺寸，显示工作面、起点和长×宽×厚；三种平面可反向展开，厚度 1–128 层，单笔最多 4,096 格。整片预览与提交共用格子结果，一次撤销完整恢复。大地图仍限定 XY、一层地图格。\n- 自由视角可直接保存为单场景游戏镜头，保留原自由编辑视角并支持一步撤销。镜头编辑增加 16:9、4:3、21:9 和跟随视口的构图留边；留边不接受镜头操作，比例不改变游戏分辨率。分屏、总览、翻转与动态引用保留原生限制。\n- 新建空白关扩建出框时提供重新取景／忽略，不自动覆盖构图。框住范围保留隐藏玩法物件，排除背景与辅助物；新增命令同步到改键、命令检索与离线指南。\n\n检查：类型检查与构建通过；无游戏环境 109 项通过、72 项原生测试跳过；Steam Build 26249670 的 181 项测试全部通过。新增 36 项界面自动检查、既有 24 项浏览记忆、13 项放置手势及 16 项界面回归通过，共 89 项。六组公开示例、空白关和三组原版相机读取构建检查通过，原包与程序校验保持不变。\n\nWindows x64 安装版、免安装 ZIP 与 SHA-256 校验均提供，程序未签名。自动界面及页面缩放不等同于人工手感、Windows DPI、安装卸载或游戏内验收。本轮未启动游戏、部署副本或切换用户存档；原生机制、实际画幅与通关由用户在专用测试战役中检查。",
+    "prerelease": true,
+    "publishedAt": "2026-11-06T16:00:14Z",
+    "title": "v0.7.10-beta.1 · 快捷素材与精确取景",
+    "version": "v0.7.10-beta.1"
+  },
+  {
+    "notes": "# v0.7.9-beta.3\r\n\r\n补齐本机浏览记忆和上次编辑小关恢复；工程格式保持 v3。\r\n\r\n- 原版关卡目录保留搜索词、展开区域、辅助场景开关与滚动位置，添加后再打开原位返回；高亮上次添加项。目录记录按原生源包隔离。\r\n- 素材各分类、收藏与最近使用分别保留搜索、变体开关及位置；素材栏折叠和重启后恢复。按物件锚点定位，改变列数或缩略图大小时尽量保持原物件可见；主素材栏与属性配置图卡分别记录。\r\n- 重新打开工程回到上次小关；关卡已不存在时回到大地图。记录使用工程和关卡稳定 ID，不依赖列表顺序。\r\n- 滚动记录延迟合并写入，关闭面板／页面时刷新。浏览与切关记录只存本机，不修改工程数据、未保存状态和撤销历史，不触发原生预览。\r\n- 更新内置操作指南、README 和用户验收步骤。\r\n\r\n自动检查：类型检查通过；无游戏环境 100 项通过、70 项原生测试跳过；Steam Build 26249670 的 170 项测试全部通过。新增 24 项真实界面自动检查覆盖目录原位返回、分类隔离、面板隐藏恢复、完整页面重载、窗口变宽、150% 页面缩放和失效小关回退；既有 16 项界面回归及 13 项放置手势检查继续通过。\r\n\r\n提供 Windows x64 安装版、免安装 ZIP 与 SHA-256 校验；均未签名，仍需本机原游戏。界面自动检查及页面缩放不等同于人工手感、Windows DPI、安装卸载或游戏内验收。本轮未启动游戏、部署副本或处理用户存档。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-05T11:01:18Z",
+    "title": "v0.7.9-beta.3 · 浏览位置记忆",
+    "version": "v0.7.9-beta.3"
+  },
+  {
+    "notes": "# v0.7.9-beta.2\r\n\r\n修正地形与机关切换、中键取样、虚像材质和自动工作面；工程格式保持 v3。\r\n\r\n- 默认中键单击取样：物件进入连续放置，地形回到地形工具并记录高度；超过拖动阈值后只导航，松手不取样。鼠标设置可关闭单击取样；游戏镜头编辑的固定手势保留。\r\n- “地形／机关”直接切换工具并恢复各自上次配置，不再只改变吸附参数。相同物件的原生取样与预览复用缓存，快速换工具或切关时忽略过期结果。\r\n- 自动工作面始终按镜头朝向选择；俯视命中地形侧边也保持水平展开。手动 XY/XZ/YZ 保留指定方向，按下后固定整笔工作面。\r\n- 虚像保留原生材质的世界 UV、着色、配饰遮罩和透明裁切；透明度与裁切阈值同步，关闭透明预览深度写入并避免双面重复绘制。矩形模型更换后清理旧预览，实例化预览使用各自的世界坐标。\r\n- 更新离线指南、当前鼠标配置显示和用户验收步骤。\r\n\r\n自动检查：类型检查通过；无游戏环境 96 项通过、70 项原生测试跳过；Steam Build 26249670 的 166 项回归全部通过。实际编辑界面的 13 项放置手势检查及 16 项既有界面回归通过，覆盖中键单击／拖动、切换缓存、水平矩形、取消及过期取样；近景截图用于核对虚像。公开示例、空白关及原生区域相机读取和构建检查通过，原包与程序保持不变。\r\n\r\n已生成 Windows x64 安装版、免安装 ZIP 与 SHA-256 校验。自动界面及数据检查不等同于用户手感、Windows DPI、安装卸载或游戏内机制验收；本轮未启动游戏、部署测试副本或处理存档。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-05T08:03:18Z",
+    "title": "v0.7.9-beta.2 · 中键取样与放置修正",
+    "version": "v0.7.9-beta.2"
+  },
+  {
+    "notes": "# v0.7.9-beta.1\r\n\r\n操作效率与编辑可靠性升级；工程继续兼容版本 3。\r\n\r\n- 原生预览与重型校验移到后台线程，缓存解析模板；常规提交返回实体与地形块差量，旧修订不会覆盖新场景。\r\n- 拖动、地形笔画和微移仅做本地预览，提交后保留当前位置；取消、失焦及打开指南／命令窗口恢复未提交动作。属性提交去掉重复预览，保存和试玩等待已提交修改。\r\n- 物件级隐藏、锁定、隔离、重叠选择；场景、机关和分组列表虚拟化。编辑分组可保存、改名、增减成员、独立复制及撤销，不改变原生存在组、角色控制或构建修订。\r\n- 普通频道使用汇总节点、统一色标；有方向的对象引用标出字段及失效目标，可临时显示关联对象。保留 64 位频道精度，特殊开关与怪物门不纳入普通控制图。\r\n- 局部矩形／连续面拉伸：先选裸露面，再拖法线或输入正负层数；保留孔洞、4,096 格及 128 层限制。\r\n- 长按方向键微移：300ms 后每 80ms 重复，全部释放合为一步撤销；同类原版配置批量切换；玩法阵列最多新增 2,000 个物件，默认副本内部关联独立。\r\n- Ctrl+Shift+P 搜索执行命令，Ctrl+F 继续检索离线指南；保留旧自定义键位。更新指南、README 与格式说明。\r\n\r\n检查：从暂存源码导出的干净副本独立安装依赖，类型检查和构建通过；通用测试 93 通过、70 项原生测试明确跳过；连接 Steam Build 26249670 时 163 项自动测试全部通过。六组公开示例及三组原版区域相机读取、保存构建回归通过，未修改相机记录逐字节保留，原包及游戏程序校验未变化。\r\n\r\n独立界面脚本通过 16 项检查，覆盖分组保存／撤销、锁定、属性单次预览、命令检索及两种分辨率与 150% 页面缩放。100／1,000／5,000 个简化物件和原版多高度关的预热性能基准见 [性能记录](https://github.com/chenyehuan1234/sinking-star-editor/blob/v0.7.9-beta.1/docs/PERFORMANCE.md)，不将代理物件、自动界面或页面缩放当作全机型、人工手感、Windows DPI 或游戏内验收。\r\n\r\n安装版和 ZIP 均为 Windows x64，未签名，需要安装原游戏。未启动游戏、部署副本或切换用户存档。游戏内加载、机制操作与通关，以及安装／卸载仍由用户验收。完整循环大地图、多层世界与解锁进度留待 v0.8。\r\n\r\n\r\n下载 Setup.exe 安装版或 x64.zip 免安装版，SHA256SUMS.txt 用于核对下载文件。免安装版请完整解压，Source code 压缩包用于开发。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-04T11:16:18Z",
+    "title": "v0.7.9-beta.1 · 操作效率与编辑可靠性",
+    "version": "v0.7.9-beta.1"
+  },
+  {
+    "notes": "# v0.7.8-beta.1\r\n\r\n玩法放置优化；本版不包含完整 v0.8 世界编辑与解锁进度改造。\r\n\r\n- 统一地形笔刷和矩形的贴面坐标、竖直工作面与半透明预览；一笔松手只提交一步。\r\n- 新增连续裸露面的拉伸／削减，预览实际影响格，支持取消、负坐标和上限检查。旧版大地图基础地形暂不支持面拉伸。\r\n- 新增世界坐标整数格微移：方向键 X/Y，Shift+PageUp/PageDown 调整 Z；每次按键一步撤销，按住不重复提交。\r\n- 新增普通开关／门闸的点选频道关联（L），拒绝怪物门和特殊开关；目标点击不启动物件拖动，右键可取消。\r\n- 新命令纳入改键设置，保留占用新增默认键的旧自定义键位；更新离线指南。\r\n\r\n类型检查通过；当前 Steam Build 26249670 的 141 项自动测试全部通过。无游戏的干净源码检查中，74 项通过、67 项原生测试明确跳过，并完成构建。界面手势及游戏内行为仍需用户操作验收；未启动游戏或切换存档。\r\n\r\n\r\n下载 `Setup.exe` 或完整解压 `x64.zip`。需要安装 Steam 版原游戏，无需另装 Node.js；包内无原游戏资源。程序未签名，SHA-256 校验值见附件。\r\n\r\n- [本次 Windows 自动检查](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/41366392985)\r\n- [用户操作验收步骤](https://github.com/chenyehuan1234/sinking-star-editor/blob/main/docs/USER-TEST.md)\r\n\r\n新快捷键：方向键沿世界 X/Y 微移；Shift+PageUp/PageDown 沿 Z 微移；L 点选普通机关加入目标频道。面拉伸从画布工具栏开启，上拖添加、下拖削减，Esc／右键取消当前拖动。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-02T00:22:53Z",
+    "title": "v0.7.8-beta.1 · 玩法放置优化",
+    "version": "v0.7.8-beta.1"
+  },
+  {
+    "notes": "# v0.7.7-beta.1\r\n\r\n原生循环边界与角色同步控制，兼容版本 3 工程。\r\n\r\n- 关卡设置新增“循环与逻辑边界”：沿用模板或固定整数边界，使用原生 X/Y 循环，Z 不循环。自定义边界不随物件移动扩张；保留原版遮罩。\r\n- 角色属性新增“原生角色控制”：独立、加入现有控制组、多选同步、同步副本及组成员定位。\r\n- 控制以原生 `Guy.turn_order_id` 为依据；同外观可以独立。更换外观与能力预设保留控制身份。\r\n- 独立复制、区域粘贴及部分组成员复制保留副本内部关联；主动拆组同步处理变形石块中的控制身份。删除原锚角色不擅自改组。\r\n- 更新离线指南、搜索内容和用户验收步骤。\r\n\r\n本轮检查：类型检查通过；当前 Steam Build 26249670 的 133 项自动测试全部通过，无跳过。六组公开示例重新生成、读取并构建；原版循环关和显式同步关未修改时实体数据逐字节保留。检查前后原包和游戏程序未变化。\r\n\r\n干净源码在不连接原游戏的环境下完成类型检查、构建及通用测试（66 通过、67 项原生集成测试明确跳过）；未使用个人工作区。\r\n\r\n本轮没有启动游戏或完成界面、安装卸载及游戏内验收。循环边界穿越、同时行动、遇阻、衣柜／变形和存在状态等需用户在专用测试战役中确认。下载需要已安装原游戏；可执行文件未签名。\r\n\r\n\r\n下载 `Setup.exe` 或 `x64.zip`；ZIP 需完整解压，安装 Steam 版原游戏后使用。首次启动自动查找安装，也可手选包含 `sinking_star.exe` 的目录。包内不含原游戏资源，无需 Node.js。\r\n\r\n- [操作与实机验收步骤](https://github.com/chenyehuan1234/sinking-star-editor/blob/main/docs/USER-TEST.md)\r\n- [本次 Windows 自动检查](https://github.com/chenyehuan1234/sinking-star-editor/actions/runs/41322614866)\r\n\r\nSHA-256 校验值见本页 `SHA256SUMS.txt`。原安装只读，试玩使用专用战役；游戏运行中不部署副本。\r\n",
+    "prerelease": true,
+    "publishedAt": "2026-11-01T15:48:42Z",
+    "title": "v0.7.7-beta.1 · 原生循环与角色同步",
+    "version": "v0.7.7-beta.1"
+  },
+  {
+    "notes": "# v0.7.6-beta.1\n\n首次公开测试版：Windows x64 安装版与免安装 ZIP，MIT 开源。\n\n- 新增 Steam 默认库和额外游戏库发现、首次连接页、目录检查、手动选择与位置记忆。\n- 新增工作区位置设置、首次试玩副本空间估算与不足空间拦截。\n- 构建不再依赖个人工作区；示例通过设计描述从用户的本机原游戏生成。\n- 原生结构和游戏版本分开显示，旧工程来源不匹配时保留原文件并解释原因。\n- 保留 3D 编辑、图形素材库、最近使用、地形矩形、多选撤销、机关关联、主画布镜头编辑及离线指南。\n\n需要已安装 Steam 版原游戏，包内无原游戏素材。安装程序与 exe 未签名。下载 Setup.exe 或 x64.zip；GitHub 的 Source code 压缩包供开发者使用。\n\n自动检查针对 Build 26249670；检查结果见发布说明。未进行本次界面操作、安装卸载实测或游戏内机制／通关验收。区域导航候选不等同于原生最终镜头判定；不支持旧工程跨游戏版本自动迁移。\n\n## 本次检查\n\n- 类型检查通过。对本机当前原游戏执行 119 项自动测试，119 通过、0 失败、0 跳过。\n- 从 Git 暂存内容导出的干净源码完成依赖安装、类型检查和通用测试：62 通过、57 项原生测试明确跳过、0 失败；该副本未设置原游戏路径，也没有个人工作区。\n- 六组公开示例均可从当前游戏生成、保存读取并构建；三组原生区域相机在未修改时保持实体数据逐字节一致。\n- 空白关及五种原生相机对象可构建；代表性角色、哥布林、龙和地面网格解析通过；检查前后原游戏源包与程序哈希保持一致。\n",
+    "prerelease": true,
+    "publishedAt": "2026-10-31T17:03:05Z",
+    "title": "v0.7.6-beta.1 · 首次公开测试版",
+    "version": "v0.7.6-beta.1"
+  }
+]
