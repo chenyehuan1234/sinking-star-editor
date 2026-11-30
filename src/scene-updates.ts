@@ -4,12 +4,17 @@ export function optimisticPropertyDraft(level:LevelView|null,operations:EditOp[]
  const changes=new Map<number,Record<string,import('./catalog-types').NativeValue>>();for(const op of operations)if(op.kind==='properties')changes.set(op.id,{...changes.get(op.id),...op.values});
  if(!level||!changes.size)return level;return{...level,entities:level.entities.map(e=>{const values=changes.get(e.id);return values?{...e,nativeProperties:e.nativeProperties?.map(p=>Object.hasOwn(values,p.field.name)?{...p,value:values[p.field.name],defaulted:false}:p)}:e;})};
 }
-/** Keep committed transforms visible while the native preview is in flight. */
-export function optimisticTransforms(level:LevelView|null,operations:EditOp[]):LevelView|null{
+/** Reflect committed object edits while the native preview is in flight. */
+export function optimisticObjectEdits(level:LevelView|null,operations:EditOp[]):LevelView|null{
  if(!level||!operations.length)return level;
- const changes=new Map<number,Extract<EditOp,{kind:'transform'}>>();
- for(const op of operations)if(op.kind==='transform')changes.set(op.id,{...changes.get(op.id),...op});
- return{...level,entities:level.entities.map(e=>{const op=changes.get(e.id);return op?{...e,...(op.position?{position:op.position}:{}),...(op.rotation?{rotation:op.rotation,yaw:2*Math.atan2(op.rotation[2],op.rotation[3])*180/Math.PI}:{}),...(op.scale?{scale:op.scale}:{})}:e;})};
+ const changes=new Map<number,Extract<EditOp,{kind:'transform'}>>(),removed=new Set<number>();
+ for(const op of operations){
+   if(op.kind==='transform')changes.set(op.id,{...changes.get(op.id),...op});
+   if(op.kind==='delete')removed.add(op.id);
+ }
+ if(!changes.size&&!removed.size)return level;
+ const entities=removed.size?level.entities.filter(e=>!removed.has(e.id)):level.entities;
+ return{...level,entities:changes.size?entities.map(e=>{const op=changes.get(e.id);return op?{...e,...(op.position?{position:op.position}:{}),...(op.rotation?{rotation:op.rotation,yaw:2*Math.atan2(op.rotation[2],op.rotation[3])*180/Math.PI}:{}),...(op.scale?{scale:op.scale}:{})}:e;}):entities};
 }
 /** Native previews are IPC copies: retain unchanged heavy buffers to avoid rebuilding GPU terrain. */
 export function retainSceneBuffers(previous:LevelView|null,next:LevelView|null):LevelView|null{

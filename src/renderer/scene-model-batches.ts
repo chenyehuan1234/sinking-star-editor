@@ -19,6 +19,8 @@ type Batch = {
 type Candidate={group:T.Group;source:Mesh;paint:Materials;tint?:T.Color;remaining?:T.Material[]};
 
 const minimumSize = 4;
+// Sparse scenes can draw their original meshes without compiling an instance shader.
+const minimumSceneObjects = 48;
 const chunkSize = 32;
 const positiveScale = (scale: T.Vector3) => scale.x > 0 && scale.y > 0 && scale.z > 0;
 // The gate glow uses additive blending without depth writes, so its instances can share a pass.
@@ -44,7 +46,8 @@ export class SceneModelBatches {
   private rebuild() {
     this.dirty = false;
     const candidates = new Map<string, Candidate[]>();
-    for (const object of this.source.children) {
+    const dense = this.source.children.length >= minimumSceneObjects;
+    for (const object of dense ? this.source.children : []) {
       const group = object as T.Group, mesh = group.children[0] as Mesh | undefined;
       if (!group.userData.framingVisible || !group.visible || !positiveScale(group.scale) ||
           group.children.length !== 1 || !mesh?.isMesh || !mesh.visible || !positiveScale(mesh.scale) ||

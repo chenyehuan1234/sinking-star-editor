@@ -5,6 +5,16 @@ import {SceneModelBatches} from '../src/renderer/scene-model-batches';
 import {SelectionOutlines} from '../src/renderer/selection-outlines';
 import {nativeMaterialTints} from '../src/renderer/preview-materials';
 
+function populateDenseScene(root:T.Group,geometry:T.BufferGeometry,material:T.Material){
+  for(let i=1;i<=48;i++){
+    const group=new T.Group();
+    group.userData.framingVisible=true;
+    group.position.x=-64*i;
+    group.add(new T.Mesh(geometry,material));
+    root.add(group);
+  }
+}
+
 test('repeated meshes batch opaque surfaces and keep each transparent surface on its original mesh',()=>{
   const root=new T.Group();
   const geometry=new T.BoxGeometry(1,1,1);
@@ -22,6 +32,12 @@ test('repeated meshes batch opaque surfaces and keep each transparent surface on
     return {group,object,materials};
   });
   const matrix=new T.Matrix4();
+  models.render(()=>{
+    assert.equal(models.root.children.length,0);
+    assert.ok(records.every(({object,materials})=>object.visible&&object.material===materials));
+  });
+  populateDenseScene(root,geometry,solid);
+  models.refresh();
   try{
     models.render(()=>{
       assert.equal(models.root.children.length,1);
@@ -75,6 +91,7 @@ test('tinted mechanism parts share a batch while ordered transparent parts retai
     group.userData.framingVisible=true;group.position.x=i;group.add(mesh);root.add(group);
     return {mesh,tint,materials};
   });
+  populateDenseScene(root,geometry,frame);
   try{
     models.render(()=>{
       assert.equal(models.root.children.length,1);

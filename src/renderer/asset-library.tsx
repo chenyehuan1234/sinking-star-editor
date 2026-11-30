@@ -19,7 +19,12 @@ import{readPref,writePref}from'./local-preferences';
 export{readPref,writePref}from'./local-preferences';
 import{useLocalMemory}from'./use-local-memory';
 import{emptyAssetTab,readAssetBrowser,type AssetTab}from'../ui-memory';
-export function recordRecentPlacement(key:string){writePref('recent',recentPlacement(readPref<string[]>('recent',[]),key));window.dispatchEvent(new Event('sstar:recent-assets'));}
+export function recordRecentPlacement(key:string){
+ const recent=readPref<string[]>('recent',[]);
+ if(recent[0]===key)return;
+ writePref('recent',recentPlacement(recent,key));
+ window.dispatchEvent(new Event('sstar:recent-assets'));
+}
 const customGateId='Gate:custom-color',customSwitchId='Switch:custom-color';
 type Props={onTerrain?:(kind:TerrainPlacementKind)=>void;terrainColors?:TerrainCardColors;terrainActive?:string;catalog:ObjectCatalog|null;selected?:string;onChoose:(p:ObjectPreset,drag?:boolean)=>void;onDragEnd?:()=>void;filterType?:string;compact?:boolean;onLibrary?:()=>void};
 export function AssetLibrary(props:Props){return <AssetBrowser key={(props.catalog?.sourceHash??'loading')+':'+(props.filterType??'main')+':'+Boolean(props.compact)} {...props}/>;}

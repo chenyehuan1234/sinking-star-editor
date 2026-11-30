@@ -72,7 +72,7 @@ import{SetupScreen,WorkspaceSettings}from'./setup';
 import{mergeCameraChange}from'../camera-changes';
 import{cameraOwnedIds}from'../camera-regions';
 import{CameraRegionsPanel}from'./camera-regions-panel';import type{CameraObjectRequest}from'../shared';
-import{optimisticTransforms,optimisticPropertyDraft,retainSceneBuffers}from'../scene-updates';
+import{optimisticObjectEdits,optimisticPropertyDraft,retainSceneBuffers}from'../scene-updates';
 import{Guide}from'./guide';
 import{NativeLevelPicker}from'./native-level-picker';
 import{PROFILE_FIELDS}from'../profile-metadata';
@@ -141,8 +141,8 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
    let bundle:RegionBundle,type:string,name:string,key:string|undefined;if(preset){if(!preset.parsed||preset.placement!=='single'||!ordinarySlotType(preset.type))throw Error('此对象请使用专用工具或我的组合');type=preset.type;name=preset.label;key=preset.key;bundle=await api.regionCapture({format:'sinking-star-project',version:3,sourceHash:catalog!.sourceHash,sourceBuild:catalog!.build,template:preset.template,name:'quick_slot',operations:preset.placementValues?[{kind:'properties',id:preset.sourceId,values:preset.placementValues},{kind:'transform',id:preset.sourceId,yaw:preset.placementYaw??0}]:[]},{ids:[preset.sourceId],single:true,associations:'independent',...(preset.placementValues?{copyPolicy:'preserve' as const}:{})});}else if(placing?.bundle){bundle=clone(placing.bundle);if(bundle.records.length!==1||bundle.terrain.length)throw Error('多物件组合请使用我的组合');type=bundle.records[0].type;name=typeLabel(type);}else{if(selection.length!==1||!selectedLevel)throw Error('请先取样、选择一件物品，或启用地形工具');const e=level?.entities.find(e=>e.id===selection[0]);if(!e||!canModify(e,display,layer)||!ordinarySlotType(e.type)||protectedCameraIds.has(e.id))throw Error('此对象不能保存到普通快捷槽');type=e.type;name=String(e.nativeProperties?.find(p=>p.field.name==='entity_name')?.value||typeLabel(e.type));key=objects?.presets.find(p=>p.type===e.type&&p.mesh===e.mesh)?.key;bundle=await api.regionCapture(sourceProject??selectedLevel.project,{ids:[e.id],single:true,associations:'independent',copyPolicy:'preserve'});habits.yaw=0;}
    if(!ordinarySlotType(type))throw Error('此对象请使用专用工具');cancel();return{kind:'object',name,type,presetKey:key,bundle:{...bundle,copyPolicy:'preserve',origin:undefined},habits:{...habits,placement:{...habits.placement,profile:'mechanism',associations:'independent'}}};}
   const recoveryClock=useRef(Date.now()),dirtyRef=useRef(false),recoveryInFlight=useRef<Promise<void>|null>(null);dirtyRef.current=dirty;
-  const terrainPreset=useRef<string|null>(null);const sampleEpoch=useRef(0);const[cameraRegionId,setCameraRegionId]=useState(0),[cameraRegionsMode,setCameraRegionsMode]=useState(false),[cameraProbing,setCameraProbing]=useState(false),[cameraProbe,setCameraProbe]=useState<Vec3|null>(null);const parameterQueue=useRef(Promise.resolve());const [pendingTransforms,setPendingTransforms]=useState<EditOp[]>([]);const pendingRef=useRef<EditOp[]>([]);
-  function clearPending(){pendingRef.current=[];setPendingTransforms([]);}
+  const terrainPreset=useRef<string|null>(null);const sampleEpoch=useRef(0);const[cameraRegionId,setCameraRegionId]=useState(0),[cameraRegionsMode,setCameraRegionsMode]=useState(false),[cameraProbing,setCameraProbing]=useState(false),[cameraProbe,setCameraProbe]=useState<Vec3|null>(null);const parameterQueue=useRef(Promise.resolve());const [pendingEdits,setPendingEdits]=useState<EditOp[]>([]);const pendingRef=useRef<EditOp[]>([]);
+  function clearPending(){pendingRef.current=[];setPendingEdits([]);}
   const levelDrag=useRef<{id:string;x:number;y:number;moved:boolean}|null>(null);
   const current=useRef(world),currentView=useRef(view),saved=useRef(''),history=useRef<{undo:Frame[];redo:Frame[]}>({undo:[],redo:[]}),working=useRef(false),previewSeq=useRef(0),stroke=useRef<{before:WorldProject;worldDraft?:WorldProject;cells:Map<string,{x:number;y:number;z:number;solid:boolean}>}|null>(null);current.current=world;currentView.current=view;
   const protectedCameraIds=useMemo(()=>cameraOwnedIds(level),[level]);
@@ -191,7 +191,12 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       const e=knownEntities.get(id);
       return e&&objectLocked(e,display);
     }))){setError('操作涉及锁定对象，请先解锁');return false;}
-    const previewOps=ops.filter(op=>op.kind==='transform'||op.kind==='properties'&&('vertical_up' in op.values||'vertical_down' in op.values)),original=current.current;
+    const previewOps=ops.filter(op=>{
+      if(op.kind==='transform'||op.kind==='properties'&&('vertical_up' in op.values||'vertical_down' in op.values))return true;
+      if(op.kind!=='delete'||currentView.current==='world')return false;
+      const entity=knownEntities.get(op.id);
+      return entity&&!['Wall_Set','Ocean_Map','Level_Entry'].includes(entity.type);
+    }),original=current.current;
     let w:WorldProject;
     if(currentView.current==='world'){
       w={...original,map:clone(original.map)};
@@ -227,7 +232,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       levels[index]={...stage,project:{...project,operations:[...project.operations,...ops],editor:organizeOperations(project.editor,ops)}};
       w={...original,levels};
     }
-    if(previewOps.length){pendingRef.current=[...pendingRef.current,...previewOps];setPendingTransforms(pendingRef.current);}
+    if(previewOps.length){pendingRef.current=[...pendingRef.current,...previewOps];setPendingEdits(pendingRef.current);}
     setDraft([]);update(w,true,original);return true;
   }
   function applyParameters(ops:EditOp[]){if(currentView.current==='world'&&ops.some(op=>op.id===level?.managedSpawnId||entryKeysByEntity.has(op.id)))return Promise.resolve(append(ops));const inputGroup=currentInputGroup(),submittedDraft=draftRef.current;if(ops.some(op=>operationTargets(op).some(id=>{const e=level?.entities.find(e=>e.id===id);return e&&objectLocked(e,display);}))){setError('操作涉及锁定对象，请先解锁');return Promise.resolve(false);}let submitted=false;const target=currentView.current,epoch=editEpoch.current;parameterQueue.current=parameterQueue.current.then(async()=>{for(let attempt=0;attempt<3;attempt++){const before=current.current;if(!before||epoch!==editEpoch.current)return;const w=clone(before);if(target==='world'){w.map.objects??=[];w.map.objects.push(...ops);}else{const l=w.levels.find(l=>l.id===target);if(!l)return;l.project.operations.push(...ops);}try{const result=await previewSession.current.request(w.id+':'+target,target==='world'?{world:w}:{project:w.levels.find(l=>l.id===target)!.project});if(epoch!==editEpoch.current)return;if(current.current!==before)continue;preparedPreview.current.set(w,{view:target,level:result});if(currentView.current===target){previewSeq.current++;setLevel(result);setLoadedView(target);clearPending();}update(w,true,before,false,inputGroup);if(draftRef.current===submittedDraft)setDraft([]);submitted=true;return;}catch(e){setError(String(e).replace(/^Error: /,''));if(draftRef.current===submittedDraft)setDraft([]);return;}}setError('场景正在变化，请重新应用此项参数');}).catch(e=>setError(String(e)));return parameterQueue.current.then(()=>submitted);}
@@ -346,9 +351,9 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       const job=!nativeWorld&&cached?.view===view?Promise.resolve(cached.level):previewSession.current.request(world.id+':'+view,view==='world'?{world}:{project:selectedLevel!.project});
       void job.then(l=>{
         if(request!==previewSeq.current)return;
-        setLevel(l);pendingRef.current=pendingRef.current.slice(acknowledged);setPendingTransforms(pendingRef.current);setLoadedView(view);setDraft([]);setStreamLoading(false);
+        setLevel(l);pendingRef.current=pendingRef.current.slice(acknowledged);setPendingEdits(pendingRef.current);setLoadedView(view);setDraft([]);setStreamLoading(false);
         if(nativeWorld)setStatus((l.overview?'世界概览':'当前视野')+' · '+l.entities.length+' 个可视记录 · '+(l.terrain?.length??0)+' 个地形格');
-      }).catch(e=>{if(request===previewSeq.current){setStreamLoading(false);setError(String(e));}});
+      }).catch(e=>{if(request===previewSeq.current){clearPending();setStreamLoading(false);setError(String(e));}});
     },0);
     return()=>clearTimeout(timer);
   },[view,sceneRevision,catalog,rangeTick]);
@@ -513,8 +518,28 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   function copyOrganization(keys:ObjectKey[],policy:import('../shared').CopyPolicy='preserve',offset=1){if(keys.some(k=>!organizationAllowed(k))){setError('分组包含锁定或不能复制的物件');return;}const w=clone(current.current!),p=view==='world'?w.map:w.levels.find(l=>l.id===view)!.project;let id=nextId();const used=reservedIds();const copies=keys.filter(k=>k.startsWith('entity:')).map(k=>{while(used.has(id))id++;const newId=id++;used.add(newId);return{id:Number(k.slice(7)),newId};});const map=new Map<ObjectKey,ObjectKey>(copies.map(c=>[entityKey(c.id),entityKey(c.newId)]));if(copies.length){const op:EditOp={kind:'duplicate',id:copies[0].id,copies,offset:[offset,0,0],copyPolicy:policy};if(view==='world'){w.map.objects??=[];w.map.objects.push(op);}else w.levels.find(l=>l.id===view)!.project.operations.push(op);}for(const k of keys.filter(k=>k.startsWith('entry:'))){const old=w.map.entries.find(e=>entryKey(e.id)===k)!;if(!worldContains(w.map,old.x+offset,old.y)){setError('入口副本超出地图范围');return;}const next={...old,id:uid('entry'),x:old.x+offset};w.map.entries.push(next);map.set(k,entryKey(next.id));}p.editor??={groups:[]};p.editor.groups.push(...copyGroups(p.editor,map,uid('copy')));update(w);selectOrganization([...map.values()]);}
   function openArray(){if(!selected.length||selected.some(e=>!canModify(e,display,layer)||!designObject(e)||['Wall_Set','Ocean_Map','Level_Entry'].includes(e.type)||protectedCameraIds.has(e.id))){setError('先选择可复制的玩法物件');return;}window.dispatchEvent(new Event('sstar:cancel-gesture'));setPlacing(null);setTool('select');setWorkshop('array');}
   function commitArray(spec:ArraySpec){try{if(selected.some(e=>!canModify(e,display,layer)))throw Error('阵列涉及锁定物件');const ops=arrayOperations(selected,[...reservedIds()],nextId(),spec);append(ops);setArrayPreview([]);setWorkshop('');setStatus('阵列已提交，可一步撤销');}catch(e){setError(String(e));}}
-  function remove(ids=selection){if(selectedEntries.length&&ids.some(id=>selection.includes(id))){deleteArea(ids,selectedEntries);return;}if(ids.some(id=>{const e=level?.entities.find(e=>e.id===id);return e&&objectLocked(e,display);})){setError('操作包含锁定对象，请先解锁');return;}const valid=ids.filter(id=>level?.entities.some(e=>e.id===id&&e.cloneable&&canModify(e,display,layer)));if(!valid.length)return;append(valid.map(id=>({kind:'delete',id})));setSelection([]);setStatus(`已删除 ${valid.length} 个物件，可 Ctrl+Z 撤销`);}
-  function deleteArea(ids:number[],entries:string[]){entries=entries.filter(id=>!keyLocked(entryKey(id),display)&&keyVisible(entryKey(id),display));const valid=ids.filter(id=>level?.entities.some(e=>e.id===id&&e.cloneable&&canModify(e,display,layer)));if(!valid.length&&!entries.length)return;edit(w=>{if(view==='world'){w.map.objects??=[];w.map.objects.push(...valid.map(id=>({kind:'delete' as const,id})));w.map.entries=w.map.entries.filter(e=>!entries.includes(e.id));w.map.editor=removeMembers(w.map.editor,new Set([...valid.map(entityKey),...entries.map(entryKey)]));}else{const p=w.levels.find(l=>l.id===view)?.project;if(p){p.operations.push(...valid.map(id=>({kind:'delete' as const,id})));p.editor=removeMembers(p.editor,new Set(valid.map(entityKey)));}}});setSelection([]);setEntryId(null);setSelectedEntries([]);setStatus('已删除 '+(valid.length+entries.length)+' 项，可一步撤销');}
+  function deletable(id:number){const e=knownEntities.get(id);return e?.cloneable&&canModify(e,display,layer);}
+  function remove(ids=selection){
+    if(selectedEntries.length&&ids.some(id=>selection.includes(id))){deleteArea(ids,selectedEntries);return;}
+    if(ids.some(id=>{const e=knownEntities.get(id);return e&&objectLocked(e,display);})){setError('操作包含锁定对象，请先解锁');return;}
+    const valid=ids.filter(deletable);
+    if(!append(valid.map(id=>({kind:'delete',id}))))return;
+    setSelection([]);setStatus('已删除 '+valid.length+' 个物件，可 Ctrl+Z 撤销');
+  }
+  function deleteArea(ids:number[],entries:string[]){
+    const valid=ids.filter(deletable),ops=valid.map(id=>({kind:'delete' as const,id}));
+    const visibleEntries=view==='world'?entries.filter(id=>!keyLocked(entryKey(id),display)&&keyVisible(entryKey(id),display)):[];
+    if(visibleEntries.length){
+      const removed=new Set(visibleEntries);
+      edit(w=>{
+        (w.map.objects??=[]).push(...ops);
+        w.map.entries=w.map.entries.filter(e=>!removed.has(e.id));
+        w.map.editor=removeMembers(w.map.editor,new Set([...valid.map(entityKey),...visibleEntries.map(entryKey)]));
+      });
+    }else if(!append(ops))return;
+    setSelection([]);setEntryId(null);setSelectedEntries([]);
+    setStatus('已删除 '+(valid.length+visibleEntries.length)+' 项，可一步撤销');
+  }
   function duplicate(policy:import('../shared').CopyPolicy='preserve',inPlace=false){if(selectedEntries.length){copyOrganization(organizationSelection(),policy,inPlace?0:1);return;}if(inPlace&&(selected.length!==selection.length||selected.some(e=>!e.cloneable||!canModify(e,display,layer)||protectedCameraIds.has(e.id)||e.generatedSurface||['Wall_Set','Ocean_Map'].includes(e.type)))){setError('选中项包含不能复制的物件');return;}const entities=selected.filter(e=>e.cloneable);if(entities.some(e=>objectLocked(e,display))){setError('选中物件已锁定');return;}if(!entities.length)return;let next=nextId();const used=reservedIds(),copies=entities.map(e=>{while(used.has(next))next++;const newId=next++;used.add(newId);return{id:e.id,newId};});if(append([{kind:'duplicate',id:copies[0].id,copies,offset:[inPlace?0:1,0,0],copyPolicy:policy}]))setSelection(copies.map(p=>p.newId));}
   function cloneLinked(){const source=selected.length===1&&selected[0].type==='Guy'?selected[0]:undefined;if(!source)return;const newId=nextId();append([{kind:'duplicate',id:source.id,copies:[{id:source.id,newId}],offset:[1,0,0],copyPolicy:'preserve'},{kind:'control',id:newId,ids:[newId],targetId:source.id}]);setSelection([newId]);setStatus('已复制为原生同步角色，可一步撤销');}
   function cancel(){window.dispatchEvent(new Event('sstar:cancel-gesture'));if(workshop==='array')setWorkshop('');setArrayPreview([]);setOverlapMode(false);sampleEpoch.current++;setSampling(false);setPlacing(null);setPicking(null);setTool('select');setDraft([]);setRegionBox(null);setRegionPaste(null);setStatus('左键选择或移动 · 右键拖动旋转');}
@@ -689,7 +714,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   function stamp(positions:Vec3[]){const p=objects?.presets.find(p=>p.key===placing?.key);if(!p||!['Inanimate','Decal'].includes(p.type))return;let id=nextId(Math.max(1,positions.length));const ops:EditOp[]=positions.flatMap(position=>{const currentId=id++;return[{kind:'prefab' as const,id:currentId,template:p.template,sourceId:p.sourceId,position,standaloneFreezer:p.type==='Freezer'||undefined},{kind:'transform' as const,id:currentId,rotation:nativeQuaternion(placing?.yaw??0,['x','y','z','w'].map(a=>Number(p.values['orientation.'+a]??(a==='w'?1:0))))}];});append(ops);setSelection(ops.filter(o=>o.kind==='prefab').map(o=>o.id));recordRecentPlacement(p.key);setStatus('已铺设 '+positions.length+' 个物件，可一步撤销');if(!placementPrefs.continuous)setPlacing(null);}
   function paintRectangle(positions:Vec3[],voxel=false){if(!positions.length)return;if(display.categories.terrain.locked){setError('地形已锁定');return;}if(!['floor','wall','erase'].includes(tool)||!current.current)return;if(view==='world'&&!native){editWorldVoxels(positions,tool!=='erase');}else placeTerrainCells(positions.map(([x,y,z])=>({x,y,z:Math.round(z)-(voxel||tool==='wall'?0:1),solid:tool!=='erase'})),nextId());if(tool!=='erase'){recordRecentPlacement('terrain:'+tool);if(terrainPreset.current)recordRecentPlacement(terrainPreset.current);}if(!placementPrefs.continuous)setTool('select');}
   function endStroke(cancelled=false){const s=stroke.current;stroke.current=null;if(!s)return;setStrokeCells([]);if(cancelled)return;if(view==='world'&&!native){if(s.worldDraft)update(s.worldDraft,true,s.before);}else if(s.cells.size){placeTerrainCells([...s.cells.values()],nextId());if(tool!=='erase'){recordRecentPlacement('terrain:'+tool);if(terrainPreset.current)recordRecentPlacement(terrainPreset.current);}}if(!placementPrefs.continuous)setTool('select');}
-  const committedLevel=useMemo(()=>optimisticPropertyDraft(optimisticTransforms(level,pendingTransforms),pendingTransforms),[level,pendingTransforms]);
+  const committedLevel=useMemo(()=>optimisticPropertyDraft(optimisticObjectEdits(level,pendingEdits),pendingEdits),[level,pendingEdits]);
   const visualLevel=useMemo(()=>{const level=optimisticPropertyDraft(committedLevel,draft);if(!level||!strokeCells.length)return level;const cells=new Map((level.terrain??[]).map(p=>[`${p.x},${p.y},${p.z-1}`,p]));for(const p of strokeCells){const key=`${p.x},${p.y},${p.z}`;if(p.solid)cells.set(key,{x:p.x,y:p.y,z:p.z+1});else cells.delete(key);}return{...level,terrain:[...cells.values()]};},[committedLevel,strokeCells,draft]);
   function openProjectTab(action:import('../project-tabs').ProjectTabAction){
     const tabs=window.projectTabs;
