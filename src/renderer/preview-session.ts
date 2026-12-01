@@ -18,16 +18,19 @@ export class PreviewSession {
  private failure:unknown;private revision=0;private tail:Promise<unknown>=Promise.resolve();private scene='';private view:LevelView|null=null;private acknowledged:number|undefined;
  private project?:EditorProject;
  private pendingViewport?:{scene:string;world:WorldProject;superseded:boolean};
+ private pendingProject?:{scene:string;superseded:boolean};
  constructor(readonly api:Pick<EditorApi,'previewUpdate'>){}
- async flush(){this.pendingViewport=undefined;await this.tail;if(this.failure)throw this.failure;}
+ async flush(){this.pendingViewport=undefined;this.pendingProject=undefined;await this.tail;if(this.failure)throw this.failure;}
  request(scene:string,value:{project:EditorProject}|{world:WorldProject}):Promise<LevelView>{
   // An edit seals the viewport segment before it.
   this.pendingViewport=undefined;
+  this.pendingProject=undefined;
   const waiting=perf.begin();
   return this.enqueue(()=>this.update(scene,value,request=>this.api.previewUpdate(request),waiting));
  }
 
  requestViewport(scene:string,value:{world:WorldProject},send:EditorApi['previewUpdate']):Promise<LevelView|undefined>{
+  this.pendingProject=undefined;
   if(this.pendingViewport?.scene===scene&&this.pendingViewport.world===value.world)this.pendingViewport.superseded=true;
   const pending={scene,world:value.world,superseded:false};
   this.pendingViewport=pending;
@@ -36,6 +39,21 @@ export class PreviewSession {
    if(pending.superseded)return;
    if(this.pendingViewport===pending)this.pendingViewport=undefined;
    return this.update(scene,value,send,waiting);
+  });
+ }
+
+ // Auto-refresh snapshots already contain all committed edits and only the
+ // newest result is shown. Explicit parameter edits still use request().
+ requestLatestProject(scene:string,project:EditorProject):Promise<LevelView|undefined>{
+  this.pendingViewport=undefined;
+  if(this.pendingProject?.scene===scene)this.pendingProject.superseded=true;
+  const pending={scene,superseded:false};
+  this.pendingProject=pending;
+  const waiting=perf.begin();
+  return this.enqueue(()=>{
+   if(pending.superseded)return;
+   if(this.pendingProject===pending)this.pendingProject=undefined;
+   return this.update(scene,{project},request=>this.api.previewUpdate(request),waiting);
   });
  }
 

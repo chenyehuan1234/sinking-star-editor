@@ -8,6 +8,7 @@ import {UnifiedNativeWorldEngine as NativeWorldEngine} from '../core/native-worl
 import {sha256} from '../core/package';
 import {parentPort,workerData} from 'node:worker_threads';
 import fs from 'node:fs';
+import {serialize} from 'node:v8';
 import path from 'node:path';
 import {GamePackage} from '../core/package';
 import {ExeReflection} from '../core/reflection';
@@ -29,7 +30,16 @@ const materialPath=path.join(workerData.root,'data/materials.package');if(codec&
 const compiler=codec?new WorldCompiler(pkg,codec):undefined;
 import {compatiblePreview} from '../core/compatible-preview';
 const bases=new Map<string,EntityFile>();
-function base(p:EditorProject){const key=JSON.stringify([p.template,p.base]);let b=bases.get(key);if(!b){b=p.base?.kind==='blank'?blankFile(pkg,codec!,p.base.width,p.base.height):parseEntities(pkg.get(`data-common/${p.template}.entities`));bases.set(key,b);if(bases.size>16)bases.delete(bases.keys().next().value!);}return{...b,types:[...b.types],records:b.records.map(r=>({...r})),analysisWarnings:b.analysisWarnings?.map(w=>({...w}))};}
+function base(p:EditorProject,cache=bases){
+  const key=JSON.stringify([p.template,p.base]);
+  let b=bases.get(key)??cache.get(key);
+  if(!b){
+    b=p.base?.kind==='blank'?blankFile(pkg,codec!,p.base.width,p.base.height):parseEntities(pkg.get(`data-common/${p.template}.entities`));
+    cache.set(key,b);
+    if(cache.size>(cache===bases?16:2))cache.delete(cache.keys().next().value!);
+  }
+  return {...b,types:[...b.types],records:b.records.map(r=>({...r})),analysisWarnings:b.analysisWarnings?.map(w=>({...w}))};
+}
 type ReplaySnapshot={operations:string;state:ProjectReplayCheckpoint};
 const files=new Map<string,{value:EntityFile;replay?:ReplaySnapshot}>();
 const checkpoints=new Map<string,ReplaySnapshot>();
@@ -40,13 +50,20 @@ function rememberCheckpoint(context:string,replay:ReplaySnapshot){
   if(checkpoints.size>4)checkpoints.delete(checkpoints.keys().next().value!);
 }
 type PreparedReplay=ReturnType<typeof prepareProjectReplay>;
-function file(p:EditorProject,retainCheckpoint=false,operationText=JSON.stringify(p.operations),prepared?:PreparedReplay){
+type ReplayOptions={
+  retainCheckpoint?:boolean;
+  operationText?:string;
+  prepared?:PreparedReplay;
+  backgroundBases?:Map<string,EntityFile>;
+};
+function file(p:EditorProject,options:ReplayOptions={}){
+  const {retainCheckpoint=false,operationText=JSON.stringify(p.operations),prepared,backgroundBases}=options;
   const {operations,...design}=gameplayProject(p);
   const key=JSON.stringify([design,!!p.sourceEvidence?.history?.length])+'\n'+operationText;
   const context=contextFor(p);
   const cached=files.get(key);
   if(cached){
-    files.delete(key);files.set(key,cached);
+    if(!backgroundBases){files.delete(key);files.set(key,cached);}
     if(retainCheckpoint&&cached.replay)rememberCheckpoint(context,cached.replay);
     return cached.value;
   }
@@ -56,16 +73,18 @@ function file(p:EditorProject,retainCheckpoint=false,operationText=JSON.stringif
       operationText[previous.operations.length-1]===','&&operationText.startsWith(previous.operations.slice(0,-1))))?previous.state:undefined;
   let replay:ReplaySnapshot|undefined;
   const value=compatiblePreview(p,candidate=>{
-    if(candidate!==p)return applyProject(pkg,candidate,codec,base(candidate));
-    const source=from?undefined:base(p);
+    if(candidate!==p)return applyProject(pkg,candidate,codec,base(candidate,backgroundBases));
+    const source=from?undefined:base(p,backgroundBases);
     const reuse={from,cache:retainCheckpoint?(state:ProjectReplayCheckpoint)=>{
       replay={operations:operationText,state};
       rememberCheckpoint(context,replay);
     }:undefined};
     return prepared?prepared(pkg,codec,source,reuse):applyProject(pkg,p,codec,source,reuse);
   });
-  files.set(key,{value,replay});
-  if(files.size>16)files.delete(files.keys().next().value!);
+  if(!backgroundBases){
+    files.set(key,{value,replay});
+    if(files.size>16)files.delete(files.keys().next().value!);
+  }
   return value;
 }
 type PreviewProjectInput={project:EditorProject;operationText:string};
@@ -73,7 +92,7 @@ const sessions=new Map<string,{revision:number;view:LevelView;input?:PreviewProj
 const recentViews=new Map<string,{file:EntityFile;view:LevelView}>();
 const compiledViews=new Map<EntityFile,LevelView>();
 function preview(p:EditorProject,operationText?:string,prepared?:PreparedReplay){
-  const compiled=file(p,true,operationText,prepared),context=contextFor(p);
+  const compiled=file(p,{retainCheckpoint:true,operationText,prepared}),context=contextFor(p);
   let view=compiledViews.get(compiled);
   if(!view){
     view=levelView(pkg,p.template,compiled,codec,undefined,recentViews.get(context));
@@ -85,7 +104,97 @@ function preview(p:EditorProject,operationText?:string,prepared?:PreparedReplay)
   return view;
 }
 function worldPreview(w:WorldProject):LevelView{return levelView(pkg,'overworld',compiler!.previewMap(w),codec);}
-function validate(w:WorldProject,checkExits=false){const issues:WorldIssue[]=worldIssues(w),allowed=checkExits?runExitDependencies(w):undefined;if(w.map.objects?.length||w.map.entries.length||w.map.camera)try{const f=compiler!.previewMap(w);for(const message of [...f.replayIssues??[],...validateReferences(codec!,f)])issues.push({severity:'error',entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:'大地图：'+message});}catch(e){issues.push({severity:'error',message:'大地图：'+String(e)});}for(const l of w.levels){try{const f=file(l.project);if(allowed&&codec)issues.push(...outOfScopeExits(codec,f,l,allowed));for(const message of f.replayIssues??[])issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});if(codec)issues.push(...mechanismIssues(codec,f).map(i=>({...i,levelId:l.id,message:l.title+'：'+i.message})));if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少主角'});if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少出口'});if(codec)for(const error of validateReferences(codec,f))issues.push({severity:'error',levelId:l.id,entityId:Number(error.match(/#(\d+)/)?.[1])||undefined,message:l.title+'：'+error});}catch(e){issues.push({severity:'error',levelId:l.id,message:l.title+'：'+String(e)});}}return issues;}
+type CachedIssues={signature:string;issues:WorldIssue[]};
+const backgroundLevelIssues=new Map<string,CachedIssues>();
+const backgroundMapIssues=new Map<string,CachedIssues>();
+
+function readIssues(cache:Map<string,CachedIssues>,scope:string,signature:string){
+  const entry=cache.get(scope);
+  return entry?.signature===signature?entry.issues:undefined;
+}
+
+function rememberIssues(cache:Map<string,CachedIssues>,scope:string,signature:string,issues:WorldIssue[],limit:number){
+  // Bound both cardinality and entry size. Empty results are cache hits.
+  if(issues.length>128||JSON.stringify(issues).length>8192)return;
+  cache.delete(scope);
+  cache.set(scope,{signature,issues});
+  if(cache.size>limit)cache.delete(cache.keys().next().value!);
+}
+
+function mapDiagnostics(w:WorldProject,signature?:string):WorldIssue[]{
+  if(!w.map.objects?.length&&!w.map.entries.length&&!w.map.camera)return [];
+  try{
+    const file=compiler!.previewMap(w);
+    const issues=[...file.replayIssues??[],...validateReferences(codec!,file)].map((message):WorldIssue=>({
+      severity:'error',entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:'大地图：'+message,
+    }));
+    if(signature)rememberIssues(backgroundMapIssues,w.id,signature,issues,8);
+    return issues;
+  }catch(error){
+    return [{severity:'error',message:'大地图：'+String(error)}];
+  }
+}
+
+function levelDiagnostics(level:WorldProject['levels'][number],allowed?:ReadonlySet<string>,backgroundBases?:Map<string,EntityFile>,cache?:{scope:string;signature:string}){
+  const issues:WorldIssue[]=[];
+  try{
+    const compiled=file(level.project,{backgroundBases});
+    if(allowed&&codec)issues.push(...outOfScopeExits(codec,compiled,level,allowed));
+    for(const message of compiled.replayIssues??[]){
+      issues.push({severity:'error',levelId:level.id,message:level.title+'：'+message});
+    }
+    if(codec)issues.push(...mechanismIssues(codec,compiled).map(issue=>({...issue,levelId:level.id,message:level.title+'：'+issue.message})));
+    if(!compiled.records.some(record=>record.type==='Guy'))issues.push({severity:'error',levelId:level.id,message:level.title+'：缺少主角'});
+    if(level.project.base?.kind==='blank'&&!compiled.records.some(record=>record.type==='Door'))issues.push({severity:'error',levelId:level.id,message:level.title+'：缺少出口'});
+    if(codec)for(const message of validateReferences(codec,compiled)){
+      issues.push({severity:'error',levelId:level.id,entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:level.title+'：'+message});
+    }
+    if(cache)rememberIssues(backgroundLevelIssues,cache.scope,cache.signature,issues,512);
+  }catch(error){
+    issues.push({severity:'error',levelId:level.id,message:level.title+'：'+String(error)});
+  }
+  return issues;
+}
+
+function* validationSteps(w:WorldProject,checkExits:boolean,background=false):Generator<void,WorldIssue[]>{
+  yield;
+  // Validate the complete snapshot and its cross-level connections even on cache hits.
+  const issues=worldIssues(w);
+  const allowed=checkExits?runExitDependencies(w):undefined;
+  const backgroundBases=background?new Map<string,EntityFile>():undefined;
+  yield;
+  if(background){
+    // previewMap reads map data, world identity/version and source evidence. The
+    // structural checks above cover the separate level-directory dependencies.
+    const signature=sha256(serialize([w.version,w.sourceHash,w.sourceBuild,w.sourceEvidence,w.map]));
+    for(const issue of readIssues(backgroundMapIssues,w.id,signature)??mapDiagnostics(w,signature))issues.push(issue);
+  }else for(const issue of mapDiagnostics(w))issues.push(issue);
+  for(const level of w.levels){
+    yield;
+    if(!backgroundBases){
+      for(const issue of levelDiagnostics(level,allowed))issues.push(issue);
+      continue;
+    }
+    // Local diagnostics depend on this level alone. Run-scope exit checks
+    // never use this cache. Worker restart drops everything on source changes.
+    const scope=w.id+':'+level.id,signature=sha256(serialize([level.title,level.project]));
+    const local=readIssues(backgroundLevelIssues,scope,signature)??levelDiagnostics(level,undefined,backgroundBases,{scope,signature});
+    for(const issue of local)issues.push(issue);
+  }
+  return issues;
+}
+function validate(w:WorldProject,checkExits=false){
+  const steps=validationSteps(w,checkExits);
+  for(let step=steps.next();;step=steps.next())if(step.done)return step.value;
+}
+async function validateInBackground(w:WorldProject){
+  const steps=validationSteps(w,false,true);
+  for(let step=steps.next();;step=steps.next()){
+    if(step.done)return step.value;
+    // Leave time for incoming previews between levels on the same Worker.
+    await new Promise<void>(resolve=>setImmediate(resolve));
+  }
+}
 function updatePreview(view:LevelView,request:Pick<PreviewRequest,'scene'|'baseRevision'|'revision'>,started:number,key=request.scene,input?:PreviewProjectInput){
   const previous=sessions.get(key);
   const delta=diffPreview(previous?.revision===request.baseRevision?previous?.view??null:null,view,request);
@@ -116,7 +225,12 @@ function updateProjectPreview(request:PreviewRequest&{previewOwner?:string},star
 
 let native:NativeWorldEngine|undefined;
 function nativeEngine(meta:any){return native??=new NativeWorldEngine(pkg,codec!,sha256(pkg.buffer),meta.build,fs.readFileSync(path.join(workerData.root,'data/strings/s-cn.localization'),'utf8'));}
-parentPort!.on('message',({id,method,value})=>{try{const start=performance.now();const progress=(phase?:string)=>{if(value.signal&&Atomics.load(new Int32Array(value.signal),0))throw Error('已取消区域操作');if(phase)parentPort!.postMessage({id,progress:phase});};let result:unknown;if(method==='native-associations')result=nativeEngine(value).associations(value.project);else if(method==='view-giver-link')result=linkViewGiver(pkg,codec!,value.project,value.request);else if(method==='capture')result=captureRegion(codec!,file(value.project),value.project,value.selection,projectSources(value.project));else if(method==='world-region-capture'){const{world,scene,selection}=value as {world:WorldProject;scene:string;selection:import('../shared').RegionSelection};progress('读取源工程');if(scene==='world'&&world.native)result=nativeEngine(value).captureRegion(nativeDocument(world),world,selection,progress);else{const project:EditorProject=scene==='world'?{format:'sinking-star-project',version:3,template:'overworld',name:'overworld',sourceHash:world.sourceHash,sourceBuild:world.sourceBuild,operations:world.map.objects??[]}:world.levels.find(level=>level.id===scene)!.project;const source=scene==='world'?compiler!.previewMap(world):file(project);result=captureWorldRegion(codec!,source,world,scene,project,selection,projectSources(project),file,progress);}}else if(method==='world-region-paste'){
+parentPort!.on('message',({id,method,value})=>{
+  if(method==='validate-background'){
+    void validateInBackground(value).then(result=>parentPort!.postMessage({id,value:result}),error=>parentPort!.postMessage({id,error:String(error)}));
+    return;
+  }
+  try{const start=performance.now();const progress=(phase?:string)=>{if(value.signal&&Atomics.load(new Int32Array(value.signal),0))throw Error('已取消区域操作');if(phase)parentPort!.postMessage({id,progress:phase});};let result:unknown;if(method==='native-associations')result=nativeEngine(value).associations(value.project);else if(method==='view-giver-link')result=linkViewGiver(pkg,codec!,value.project,value.request);else if(method==='capture')result=captureRegion(codec!,file(value.project),value.project,value.selection,projectSources(value.project));else if(method==='world-region-capture'){const{world,scene,selection}=value as {world:WorldProject;scene:string;selection:import('../shared').RegionSelection};progress('读取源工程');if(scene==='world'&&world.native)result=nativeEngine(value).captureRegion(nativeDocument(world),world,selection,progress);else{const project:EditorProject=scene==='world'?{format:'sinking-star-project',version:3,template:'overworld',name:'overworld',sourceHash:world.sourceHash,sourceBuild:world.sourceBuild,operations:world.map.objects??[]}:world.levels.find(level=>level.id===scene)!.project;const source=scene==='world'?compiler!.previewMap(world):file(project);result=captureWorldRegion(codec!,source,world,scene,project,selection,projectSources(project),file,progress);}}else if(method==='world-region-paste'){
  progress('读取目标工程');
  const request=value as import('../shared').RegionPasteRequest&{build:string},w=request.world;
  const target=w.levels.find(l=>l.id===request.scene)?.project;

@@ -577,7 +577,14 @@ export class EditorService {
   async worldStudioExample(){return this.exampleFile('studio-v07');}
   async worldRecreations(){return this.exampleFile('native-replicas');}
   async worldPrefabs(){await this.unchanged();if(!this.codec)throw new Error('机关库需要反射信息');return prefabs(this.pkg,this.codec);}
-  async worldValidate(w:WorldProject,checkExits=false):Promise<WorldIssue[]>{if(w.native)return this.nativeValidate(nativeDocument(w));
+  async worldValidate(w:WorldProject,checkExits=false,background=false):Promise<WorldIssue[]>{if(w.native)return this.nativeValidate(nativeDocument(w));
+    if(background&&!checkExits){
+      await this.unchanged();
+      if(!this.compiler||!this.codec)throw Error('当前游戏缺少已验证的类型信息');
+      const worker=await this.previewWorker();
+      // The Worker checks the complete project before collecting issues.
+      if(worker)return worker.request<WorldIssue[]>('validate-background',w);
+    }
     await this.checkWorld(w);const worker=await this.previewWorker();if(worker)return worker.request<WorldIssue[]>(checkExits?'validate-run-scope':'validate',w);const issues=worldIssues(w),allowed=checkExits?runExitDependencies(w):undefined;
     if(w.map.objects?.length||w.map.entries.length||w.map.camera)try{const f=this.compiler!.previewMap(w);for(const message of [...f.replayIssues??[],...validateReferences(this.codec!,f)])issues.push({severity:'error',entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:'大地图：'+message});}catch(e){issues.push({severity:'error',message:'大地图：'+String(e)});}
     for(const l of w.levels){try{const f=compatiblePreview(l.project,p=>applyProject(this.pkg,p,this.codec));if(allowed)issues.push(...outOfScopeExits(this.codec!,f,l,allowed));for(const message of f.replayIssues??[])issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});issues.push(...mechanismIssues(this.codec!,f).map(i=>({...i,levelId:l.id,message:l.title+'：'+i.message})));if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少主角`});if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少出口`});for(const error of validateReferences(this.codec!,f))issues.push({severity:'error',levelId:l.id,entityId:Number(error.match(/#(\d+)/)?.[1])||undefined,message:`${l.title}：${error}`});}catch(e){issues.push({severity:'error',levelId:l.id,message:`${l.title}：${String(e)}`});}}

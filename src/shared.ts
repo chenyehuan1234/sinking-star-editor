@@ -144,7 +144,7 @@ export interface EditorApi {
   worldStudioExample():Promise<WorldProject>;
   worldRecreations():Promise<WorldProject>;
   worldCreate():Promise<WorldProject>;
-  worldValidate(w:WorldProject):Promise<WorldIssue[]>;
+  worldValidate(w:WorldProject,background?:boolean):Promise<WorldIssue[]>;
   worldSave(w:WorldProject,saveAs?:boolean):Promise<{path:string;title?:string}|null>;
   worldStartup():Promise<WorldProject|null>;
   worldLoad():Promise<WorldProject|null>;

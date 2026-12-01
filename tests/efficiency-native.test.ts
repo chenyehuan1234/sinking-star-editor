@@ -3,7 +3,7 @@ import {PreviewSession} from '../src/renderer/preview-session';
 import {createWorkbenchApi} from '../src/renderer/native-session';
 import {nativeWorkbench} from '../src/native-project';
 import type {NativeViewportPreviewRequest,NativeWorldIndex,NativeWorldProject} from '../src/v08-types';
-import type {EditorApi,LevelView,Vec3} from '../src/shared';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
+import type {EditorApi,LevelView,Vec3,WorldIssue} from '../src/shared';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {createBlank,blankHeroId} from '../src/core/blank';
 import {scopedWorld} from '../src/core/runs';
 import type {ProjectReplayCheckpoint} from '../src/core/project';
@@ -133,5 +133,82 @@ test('native: 原版窗口合并后与同一范围的全量预览一致',{skip:!
       const expected:unknown=key==='terrain'?byCell(full.full.terrain):key==='entities'?byId(full.full.entities):full.full[key];
       assert.equal(sha256(stable(actual)??''),sha256(stable(expected)??''),key);
     }
+  }finally{await worker.dispose();}
+});
+
+test('native: 后台整工程检查让出预览线程，报告与同步校验一致',{skip:!available||!fs.existsSync('dist/main/preview-worker.cjs')},async()=>{
+  const worker=new PreviewWorker(game,path.resolve('dist/main/preview-worker.cjs'));
+  try{
+    const world=exampleFixture('studio-v05',pkg,c),source=world.levels[0].project;
+    for(let i=0;i<24;i++){
+      const id='validation_'+i;
+      world.levels.push({id,title:id,project:{...source,name:id}});
+    }
+    const first=await worker.request<PreviewDelta>('update',{scene:'before-check',revision:1,project:source});
+    assert.ok(first.full);
+    const order:string[]=[];
+    const background=worker.request<WorldIssue[]>('validate-background',world).then(issues=>{order.push('checked');return issues;});
+    const preview=worker.request<PreviewDelta>('update',{scene:'foreground',revision:1,project:source})
+      .then(delta=>{order.push('preview');return delta;});
+    const [issues,next]=await Promise.all([background,preview]);
+    assert.ok(next.full);
+    assert.deepEqual(order,['preview','checked']);
+    assert.deepEqual(issues,await worker.request<WorldIssue[]>('validate',world));
+    const broken={...world,levels:[{...world.levels[0],project:{...source,format:'invalid'}}]};
+    await assert.rejects(worker.request('validate-background',broken),/编辑工程/);
+  }finally{await worker.dispose();}
+});
+
+test('native: 工程后台诊断缓存随关卡内容、名称和地图入口更新，严格作用域独立',{skip:!available||!fs.existsSync('dist/main/preview-worker.cjs')},async()=>{
+  const worker=new PreviewWorker(game,path.resolve('dist/main/preview-worker.cjs'));
+  try{
+    const world=exampleFixture('studio-v05',pkg,c),source=world.levels[0].project;
+    const blank=createBlank(sha256(pkg!.buffer),world.sourceBuild,8,8);
+    const firstId='p13_first',secondId='p13_second';
+    for(let i=0;i<17;i++){
+      const id=i===0?firstId:i===1?secondId:'p13_scene_'+i;
+      const project=i<2?{...blank,name:id}:{...source,name:id};
+      world.levels.push({id,title:id,project});
+    }
+    const background=(snapshot=world)=>worker.request<WorldIssue[]>('validate-background',snapshot);
+    const strict=()=>worker.request<WorldIssue[]>('validate',world);
+    const differential=async()=>{const result=await background();assert.deepEqual(result,await strict());return result;};
+    const scene='p13-hot-preview';
+    await worker.request<PreviewDelta>('update',{scene,revision:1,project:source});
+    const original=await background();
+    const hot=await worker.request<PreviewDelta>('update',{scene,revision:2,baseRevision:1,project:source});
+    // Reusing the exact LevelView takes the identity path, even after scanning 17 other levels.
+    assert.equal(hot.full,undefined);
+    assert.equal(hot.entities,undefined);
+    assert.deepEqual(original,await strict());
+    assert.deepEqual(await background(),original);
+    const first=world.levels.find(level=>level.id===firstId)!;
+    const second=world.levels.find(level=>level.id===secondId)!;
+    assert.ok(original.some(issue=>issue.levelId===secondId&&issue.message.includes('缺少出口')));
+    first.title='复核后的第一关';
+    first.project={...first.project,operations:[{kind:'terrain',id:0,cells:[{x:3,y:3,z:0,solid:true}]},{kind:'delete',id:blankHeroId}]};
+    const edited=await differential();
+    assert.ok(edited.some(issue=>issue.levelId===firstId&&issue.message==='复核后的第一关：缺少主角'));
+    assert.deepEqual(edited.filter(i=>i.levelId===secondId),original.filter(i=>i.levelId===secondId));
+    const snapshot=structuredClone(world);
+    const sourceExit=applyProject(pkg!,source,c!).records.find(record=>record.type==='Door');
+    assert.ok(sourceExit);
+    const scope=world.levels[0].project;
+    world.levels[0].project={...scope,operations:[...scope.operations,{kind:'properties',id:sourceExit.id,values:{target_level:'p13_outside'}}]};
+    const strictScope=await worker.request<WorldIssue[]>('validate-run-scope',world);
+    assert.ok(strictScope.some(issue=>issue.entityId===sourceExit.id&&issue.message.includes('出口依赖范围外关卡 p13_outside')));
+    assert.ok(!(await differential()).some(issue=>issue.message.includes('出口依赖范围外关卡 p13_outside')));
+    const entry=world.map.entries[0];
+    assert.ok(entry);
+    entry.levelId=firstId;
+    world.levels=world.levels.filter(level=>level!==first).reverse();
+    const removed=await differential();
+    assert.ok(removed.some(issue=>issue.entryId===entry.id&&issue.message.includes('尚未关联有效关卡')));
+    assert.ok(!removed.some(issue=>issue.levelId===firstId));
+    assert.deepEqual(await background(snapshot),edited);
+    const invalid=structuredClone(snapshot);
+    invalid.levels[1].id=invalid.levels[0].id;
+    await assert.rejects(background(invalid),/重复/);
+    assert.equal(second.title,secondId);
   }finally{await worker.dispose();}
 });

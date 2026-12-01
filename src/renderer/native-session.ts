@@ -18,7 +18,7 @@ export function createWorkbenchApi(base:EditorApi) {
   worldSave:async(w,a)=>{if(!w.native)return base.worldSave(w,a);const file=await base.nativeSave(nativeDocument(w),a);return file?{path:file}:null;},
   exportDesign:r=>base.exportDesign({...r,project:r.project.format==='sinking-star-world'&&r.project.native?nativeDocument(r.project):r.project}),
   previewUpdate:r=>previewUpdate(r),
-  worldValidate:w=>w.native?base.nativeValidate(nativeDocument(w)):base.worldValidate(w),
+  worldValidate:(w,background)=>w.native?base.nativeValidate(nativeDocument(w)):base.worldValidate(w,background),
   runValidate:(w,r)=>w.native&&r.mode==='world'?base.nativeValidate(nativeDocument(w)):base.runValidate(ordinary(w,r),r),
   runPlan:(w,r)=>w.native&&r.mode==='world'?base.nativeRunPlan(nativeDocument(w),r):base.runPlan(ordinary(w,r),r),
   runLaunch:(w,r,c)=>w.native&&r.mode==='world'?base.nativeRunLaunch(nativeDocument(w),r,c):base.runLaunch(ordinary(w,r),r,c),

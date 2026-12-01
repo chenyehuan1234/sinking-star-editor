@@ -73,14 +73,16 @@ export function worldIssues(w:WorldProject):WorldIssue[]{
       if(floor(neighbor)&&!reached.has(cellKey(neighbor)))queue.push(neighbor);
     }
   }
-  const entryIds=new Set(m.entries.map(e=>e.id)),occupied=new Set<string>();
+  const entryIds=new Set(m.entries.map(e=>e.id)),levelIds=new Set(w.levels.map(level=>level.id));
+  const occupied=new Set<string>(),entered=new Set<string>();
   for(const e of m.entries){const point:Vec3=[e.x,e.y,e.z??0],loc=cellKey(point);if(occupied.has(loc))issues.push({severity:'error',message:`入口「${e.title}」与其他入口重叠`,entryId:e.id});occupied.add(loc);
-    if(!w.levels.some(l=>l.id===e.levelId))issues.push({severity:'error',message:`入口「${e.title}」尚未关联有效关卡`,entryId:e.id});
+    entered.add(e.levelId);
+    if(!levelIds.has(e.levelId))issues.push({severity:'error',message:`入口「${e.title}」尚未关联有效关卡`,entryId:e.id});
     if(!floor(point))issues.push({severity:'error',message:`入口「${e.title}」必须位于地面`,entryId:e.id});
     else if(!reached.has(loc))issues.push({severity:'warning',message:`从出生点沿同层地面无法到达「${e.title}」`,entryId:e.id});
     if(e.unlocks?.some(id=>id&&!entryIds.has(id)))issues.push({severity:'error',message:`入口「${e.title}」有失效的解锁条件`,entryId:e.id});
   }
-  for(const l of w.levels)if(!m.entries.some(e=>e.levelId===l.id))issues.push({severity:'warning',message:`「${l.title}」没有地图入口`,levelId:l.id});
+  for(const l of w.levels)if(!entered.has(l.id))issues.push({severity:'warning',message:`「${l.title}」没有地图入口`,levelId:l.id});
   return issues;
 }
 export class WorldCompiler {

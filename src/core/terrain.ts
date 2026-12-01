@@ -63,10 +63,44 @@ export function addRegionTerrain(pkg:GamePackage,c:PropertyCodec,file:EntityFile
   appendVoxelTerrain(c,file,[...pending.values()],template,next);
 }
 
+type TerrainWall={size:Vec3;origin:Vec3;slots:bigint[];volume:number;integerBounds:boolean};
+const terrainWalls=new WeakMap<PropertyCodec,WeakMap<Buffer,TerrainWall|null>>();
+function terrainWall(codec:PropertyCodec,record:EntityRecord){
+  let cache=terrainWalls.get(codec);
+  if(!cache)terrainWalls.set(codec,cache=new WeakMap());
+  const found=cache.get(record.diff);
+  if(found!==undefined)return found;
+  const {complete,fields}=codec.parse(record);
+  const field=(name:string)=>fields.find(f=>f.schema.name===name)?.value;
+  const number=(name:string)=>Number(field(name)??0);
+  if(!complete||number('kind')!==0){cache.set(record.diff,null);return null;}
+  const size=['x','y','z'].map(a=>number('wall_data.dimensions.'+a)) as Vec3;
+  const volume=size[0]*size[1]*size[2];
+  if(volume>1_000_000)throw new Error('地形体积过大');
+  const origin=['x','y','z'].map(a=>number('position.'+a)+number('wall_data.corner.'+a)) as Vec3;
+  const slots=((field('wall_data.bits.slots')??[]) as string[]).map(BigInt);
+  const integerBounds=size.every(n=>Number.isSafeInteger(n)&&n>0)&&origin.every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=1e9);
+  const decoded={size,origin,slots,volume,integerBounds};
+  cache.set(record.diff,decoded);
+  return decoded;
+}
+
+const terrainTemplates=new WeakMap<GamePackage,WeakMap<PropertyCodec,EntityRecord>>();
+function terrainTemplate(pkg:GamePackage,codec:PropertyCodec){
+  let byCodec=terrainTemplates.get(pkg);
+  if(!byCodec)terrainTemplates.set(pkg,byCodec=new WeakMap());
+  let found=byCodec.get(codec);
+  if(!found){
+    found=parseEntities(pkg.get('data-common/3d_intro_heroes.entities')).records.find(r=>r.type==='Wall_Set'&&Number(codec.get(r,'wall_data.bits.count'))===1);
+    if(found)byCodec.set(codec,found);
+  }
+  return found!;
+}
+
 export function applyTerrain(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:TerrainOp){
   const cells=new Map(op.cells.map(p=>[`${p.x},${p.y},${p.z}`,p]));
   function editBounds(){
-    if(cells.size<=4)return;
+    if(!cells.size)return;
     const min:Vec3=[Infinity,Infinity,Infinity],max:Vec3=[-Infinity,-Infinity,-Infinity];
     for(const {x,y,z} of cells.values()){
       if(![x,y,z].every(n=>Number.isSafeInteger(n)&&Math.abs(n)<10000))return;
@@ -76,27 +110,30 @@ export function applyTerrain(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:Ter
     return {min,max};
   }
   const bounds=editBounds();
+  const removes=(r:EntityRecord)=>{
+    if(!r.diff.includes('editor_voxel_'))return false;
+    const name=String(c.get(r,'entity_name',''));
+    return name.startsWith('editor_voxel_')&&cells.has(name.slice('editor_voxel_'.length));
+  };
   for(let j=0;j<f.records.length;j++){
     const r=f.records[j];
     if(r.type!=='Wall_Set')continue;
-    const {complete,fields}=c.parse(r);
-    if(!complete)continue;
-    const field=(name:string)=>fields.find(f=>f.schema.name===name)?.value;
-    const number=(name:string)=>Number(field(name)??0);
-    if(number('kind')!==0)continue;
-    const sx=number('wall_data.dimensions.x'),sy=number('wall_data.dimensions.y'),sz=number('wall_data.dimensions.z'),volume=sx*sy*sz;
-    if(volume>1_000_000)throw new Error('地形体积过大');
-    const origin=['x','y','z'].map(a=>number('position.'+a)+number('wall_data.corner.'+a));
-    const slots=((field('wall_data.bits.slots')??[]) as string[]).map(BigInt);
-    let changed=false;
-    const bounded=bounds&&[sx,sy,sz].every(n=>Number.isSafeInteger(n)&&n>0)&&origin.every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=1e9)?bounds:undefined;
-    if(bounded&&[sx,sy,sz].some((size,axis)=>origin[axis]>bounded.max[axis]||origin[axis]+size-1<bounded.min[axis]))continue;
+    const data=terrainWall(c,r);
+    if(!data||removes(r))continue;
+    const {size,origin,volume,slots:originalSlots}=data,[sx,sy,sz]=size;
+    const bounded=data.integerBounds?bounds:undefined;
+    if(bounded&&size.some((extent,axis)=>origin[axis]>bounded.max[axis]||origin[axis]+extent-1<bounded.min[axis]))continue;
+    let slots=originalSlots;
+    function clear(slot:number,bit:bigint){
+      if(slots===originalSlots)slots=slots.slice();
+      slots[slot]&=~bit;
+    }
     if(bounded&&volume<=256&&volume<cells.size){
       for(let i=0;i<volume;i++){
         const slot=i>>6,bit=1n<<BigInt(i%64);
         if(slots[slot]===undefined||(slots[slot]&bit)===0n)continue;
         const x=origin[0]+i%sx,y=origin[1]+Math.floor(i/sx)%sy,z=origin[2]+Math.floor(i/(sx*sy));
-        if(cells.has(`${x},${y},${z}`)){slots[slot]&=~bit;changed=true;}
+        if(cells.has(`${x},${y},${z}`))clear(slot,bit);
       }
     }else{
       for(const p of cells.values()){
@@ -105,16 +142,18 @@ export function applyTerrain(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:Ter
         const i=ix+iy*sx+iz*sx*sy,slot=i>>6;
         if(slots[slot]===undefined)continue;
         const bit=1n<<BigInt(i%64);
-        if((slots[slot]&bit)!==0n){slots[slot]&=~bit;changed=true;}
+        if((slots[slot]&bit)!==0n)clear(slot,bit);
       }
     }
-    if(changed)f.records[j]=c.patch(r,{'wall_data.bits.slots':slots.map(String)});
+    if(slots!==originalSlots)f.records[j]=c.patch(r,{'wall_data.bits.slots':slots.map(String)});
   }
-  f.records=f.records.filter(r=>{const name=String(c.get(r,'entity_name',''));return!name.startsWith('editor_voxel_')||!cells.has(name.slice('editor_voxel_'.length));});
-  const proto=parseEntities(pkg.get('data-common/3d_intro_heroes.entities')).records.find(r=>r.type==='Wall_Set'&&Number(c.get(r,'wall_data.bits.count'))===1)!;
+  f.records=f.records.filter(r=>!removes(r));
+  const proto=terrainTemplate(pkg,c);
+  const placed=[...cells.values()].filter(cell=>cell.solid);
+  if(!placed.length)return;
   const ids=new Set(f.records.map(r=>r.id));let serial=899*0x100000+1;const next=()=>{while(ids.has(serial))serial++;ids.add(serial);return serial++;};
   const bare=(type:string):EntityRecord=>({id:next(),type,typeIndex:f.types.indexOf(type),diff:Buffer.from([0xfd])});
-  for(const p of cells.values()){if(!p.solid)continue;const name=`editor_voxel_${p.x},${p.y},${p.z}`;
+  for(const p of placed){const name=`editor_voxel_${p.x},${p.y},${p.z}`;
     const wall=c.patch(proto,{entity_name:name,group_id:0,'position.x':p.x,'position.y':p.y,'position.z':p.z,'visual_position.x':p.x,'visual_position.y':p.y,'visual_position.z':p.z,'wall_data.corner.x':0,'wall_data.corner.y':0,'wall_data.corner.z':0,'wall_data.dimensions.x':1,'wall_data.dimensions.y':1,'wall_data.dimensions.z':1,'wall_data.bits.slots':['1'],'wall_data.bits.count':1});f.records.push({...wall,id:next(),typeIndex:f.types.indexOf('Wall_Set')});
     const common={entity_name:name,mesh:'Shape_Plane_Square_1',materials:[plainTerrainMaterial],'tint_color_a.x':.6,'tint_color_a.y':.65,'tint_color_a.z':.58};
     f.records.push(c.patch(bare('Inanimate'),{...common,'position.x':p.x,'position.y':p.y,'position.z':p.z+1}));

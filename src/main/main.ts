@@ -347,7 +347,7 @@ if(lock)app.whenReady().then(async()=>{
   handle('worldCreate',async()=>{
     const world=await service.worldCreate();
     return {...world,name:projectWindows.text(world.name)};
-  });handle('worldValidate',w=>service.worldValidate(w));handle('worldPrefabs',()=>service.worldPrefabs());
+  });handle('worldValidate',(w,background)=>service.worldValidate(w,false,background===true));handle('worldPrefabs',()=>service.worldPrefabs());
   handle('worldSave',async(w:WorldProject,saveAs=false)=>{
     if(tab().singleLevel)return saveStandalone(w,saveAs);
     const key=pathKey(w.id);

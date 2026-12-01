@@ -1,3 +1,23 @@
+# v0.14.8 · 工程地形编辑与试玩性能优化
+
+## 中文
+
+- **工程内小关编辑。** 优化框选铺地、框选删除后连续放置或删除单格地板、墙壁的响应。当前关卡的预览优先处理，后台诊断分批检查，只重新计算内容有变化的关卡，同时继续检查工程结构、入口关联及可达性。
+- **原版地形与大地图。** 批量擦除碎片化地形时先按范围筛选相关地块。复用未变化的地形分块和物件显示数据，减少切换原版地图视野、移动物件和移动鼠标时的重复计算。
+- **连续编辑与自动恢复。** 自动检查和连续视野变化只保留最新的待处理请求。减少追加编辑日志的重复校验，以及发送自动恢复数据时的重复复制。显式校验、存档、导出和试玩继续使用原有完整检查。
+- **隔离试玩启动。** 加快原版关卡包的完整哈希校验和条目查找。复用同一试玩副本，优化前后各实际启动三次，检测到游戏窗口的中位用时从 **5.40 秒降至 5.22 秒**。这是复用副本的启动对照，时间截止到检测到窗口。
+- **工程内编辑对照。** 在 100 关测试工程中，框放、框删 32×32 地形后，后台校验期间的单格预览 Worker 往返 P95 从 **74.4 ms 降至 5.6 ms**。该结果来自独立 Worker 测量，不包含画布绘制；不同电脑和关卡的体验会有差异。
+
+## English
+
+- **Editing levels inside projects.** Placing or deleting individual floor and wall tiles is more responsive after drawing and erasing a large area. The preview worker prioritizes the active level and processes background diagnostics in batches, reusing diagnostics for unchanged levels while still checking project structure, entrances, and reachability.
+- **Native terrain and overworld views.** Bulk erasing filters fragmented terrain by edit bounds. The editor reuses unchanged terrain chunks and object display data, reducing repeated work when navigating native maps, moving objects, or hovering over the viewport.
+- **Rapid edits and recovery saves.** Background checks and viewport updates keep the newest pending request. Incremental previews avoid repeated validation, and recovery records avoid an extra renderer-side copy. Explicit validation, saving, exporting, and playtesting retain their full checks.
+- **Isolated playtest startup.** Full package hashing and entry lookup are faster. Across three launches per version using the same existing playtest copy, median time to detect the game window decreased from **5.40 s to 5.22 s**.
+- **Project editing benchmark.** In a 100-level project, following bulk placement and deletion of 32×32 terrain, the single-tile preview worker round-trip P95 fell from **74.4 ms to 5.6 ms** while background validation was running. This measures the worker round trip. Viewport drawing and hardware differences affect perceived latency.
+
+---
+
 # v0.14.7 · 社区建议与试玩恢复
 
 ## 中文

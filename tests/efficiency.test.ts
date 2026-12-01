@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {removeWorldLevel,reservedEntityIds,operationTargets,entityKey,entryKey,organizeOperations,copyGroups,removeMembers,validateEditor,gameplayWorld,type EditorMetadata} from '../src/editor-organization';
 import {diffPreview,mergePreview,missingPreviewProject,terrainChunk,type PreviewRequest} from '../src/preview-delta';
 import {PreviewSession} from '../src/renderer/preview-session';
+import {optimisticTerrainEdits} from '../src/scene-updates';
 import {LatestValidation} from '../src/renderer/latest-validation';
 import {LatestPointerFrame} from '../src/renderer/latest-pointer-frame';
 import {arrayOperations,arrayOffsets} from '../src/batch-edit';
@@ -173,4 +174,49 @@ test('视野合并保留在途、编辑以及 flush 的顺序，修订连续',as
  const newSnapshot=session.requestViewport('world',{world:{} as WorldProject},send('new-snapshot'));
  assert.equal((await previousSnapshot)?.name,'previous-snapshot');
  assert.equal((await newSnapshot)?.name,'new-snapshot');
+});
+
+test('连续地形视图只提交最新等待快照，保留全部追加操作和显式请求',async()=>{
+ let release!:()=>void;
+ const blocked=new Promise<void>(resolve=>{release=resolve;});
+ const requests:PreviewRequest[]=[];
+ const session=new PreviewSession({previewUpdate:async request=>{
+   requests.push(request);
+   if(request.revision===1)await blocked;
+   return diffPreview(null,view(),request);
+ }});
+ const first=session.request('terrain',{project:p});
+ await Promise.resolve();
+ const add={kind:'terrain' as const,id:0,cells:[{x:0,y:0,z:-1,solid:true}]};
+ const erase={kind:'terrain' as const,id:0,cells:[{x:0,y:0,z:-1,solid:false}]};
+ const laid={...p,operations:[add]},cleared={...p,operations:[add,erase]};
+ const pending=session.requestLatestProject('terrain',laid);
+ const latest=session.requestLatestProject('terrain',cleared);
+ const explicit=session.request('terrain',{project:laid});
+ const final=session.requestLatestProject('terrain',cleared);
+ release();
+ await session.flush();
+ assert.equal(await pending,undefined);
+ assert.ok(await first);
+ assert.ok(await latest);
+ assert.ok(await explicit);
+ assert.ok(await final);
+ assert.deepEqual(requests.map(r=>[r.revision,r.baseRevision,r.append??r.project?.operations]),[
+   [1,undefined,[]],[2,1,[add,erase]],[3,2,[add]],[4,3,[erase]],
+ ]);
+});
+
+test('单格地形立即预览按顶部坐标映射，只动触及的格子，保留原生编号和基线',()=>{
+ const old=view(),initial=old.terrain!.slice();
+ const existing={x:-1,y:0,z:-1};
+ const fresh={x:1,y:0,z:2};
+ const terrain=(cells:import('../src/shared').TerrainOp['cells'])=>({kind:'terrain' as const,id:0,cells});
+ const added=optimisticTerrainEdits(old,[terrain([{...fresh,solid:true}])])!;
+ assert.equal(added.entities,old.entities);
+ assert.equal(added.terrain![0],initial[0]);
+ assert.deepEqual(added.terrain!.at(-1),{x:1,y:0,z:3,paintable:true});
+ const removed=optimisticTerrainEdits(old,[terrain([{...existing,solid:false},{...fresh,solid:true}]),terrain([{...fresh,solid:false}])])!;
+ assert.deepEqual(removed.terrain,[initial[1]]);
+ assert.deepEqual(old.terrain,initial);
+ assert.equal(optimisticTerrainEdits(old,[terrain([{...existing,solid:true}])]),old);
 });

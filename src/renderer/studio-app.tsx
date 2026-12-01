@@ -73,7 +73,7 @@ import{SetupScreen,WorkspaceSettings}from'./setup';
 import{mergeCameraChange}from'../camera-changes';
 import{cameraOwnedIds}from'../camera-regions';
 import{CameraRegionsPanel}from'./camera-regions-panel';import type{CameraObjectRequest}from'../shared';
-import{optimisticObjectEdits,optimisticPropertyDraft,retainSceneBuffers}from'../scene-updates';
+import{optimisticObjectEdits,optimisticPropertyDraft,optimisticTerrainEdits,retainSceneBuffers}from'../scene-updates';
 import{Guide}from'./guide';
 import{NativeLevelPicker}from'./native-level-picker';
 import{PROFILE_FIELDS}from'../profile-metadata';
@@ -194,6 +194,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       return e&&objectLocked(e,display);
     }))){setError('操作涉及锁定对象，请先解锁');return false;}
     const previewOps=ops.filter(op=>{
+      if(op.kind==='terrain')return ops.length===1&&op.cells.length===1&&currentView.current!=='world'&&design&&!hasTerrainPaint&&!level?.overview;
       if(op.kind==='transform'||op.kind==='properties'&&('vertical_up' in op.values||'vertical_down' in op.values))return true;
       if(op.kind!=='delete'||currentView.current==='world')return false;
       const entity=knownEntities.get(op.id);
@@ -234,6 +235,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       levels[index]={...stage,project:{...project,operations:[...project.operations,...ops],editor:organizeOperations(project.editor,ops)}};
       w={...original,levels};
     }
+    if(currentView.current!=='world'&&ops.some(op=>op.kind==='terrain'))terrainPreviewSnapshots.current.add(w);
     if(previewOps.length){pendingRef.current=[...pendingRef.current,...previewOps];setPendingEdits(pendingRef.current);}
     setDraft([]);update(w,true,original);return true;
   }
@@ -345,6 +347,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   useEffect(()=>{if(!world)return;setRunIds([]);void api.assemblyList().then(setAssemblies).catch(e=>setError(String(e)));void api.recoveryList(world).then(rows=>{setRecoveries(rows);if(rows.some(r=>r.kind==='auto'&&r.recoverable))setDialog('recoverStartup');}).catch(e=>setError(String(e)));},[world?.id]);
   useEffect(()=>{if(world)setDisplay((()=>{const d=readPref('display06:'+world.id+':'+view,defaultDisplay());return restoreSceneDisplay(d,readPref<SceneryVisibility>('sceneryVisibility091',defaultSceneryVisibility()));})());setRunMode(view==='world'?'world':'single');setRegionBox(null);setAllCopyHeights(false);setRegionPaste(null);setCopyRange([0,0]);},[world?.id,view]);
   const levelIdsKey=world?.levels.map(l=>l.id).join(',')??'';useEffect(()=>{const valid=new Set(current.current?.levels.map(l=>l.id));setRunIds(ids=>ids.every(id=>valid.has(id))?ids:ids.filter(id=>valid.has(id)));},[levelIdsKey]);
+  const terrainPreviewSnapshots=useRef(new WeakSet<WorldProject>());
   const previewTrigger=useRef<{world:WorldProject|null;view:string;sceneRevision:number;catalog:Catalog|null;rangeTick:number}|null>(null);
   const automaticValidation=useRef<LatestValidation<WorldIssue[]>|null>(null);
   automaticValidation.current??=new LatestValidation();
@@ -359,7 +362,9 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       const scene=world.id+':'+view;
       const session=previewSession.current;
       const job=viewportOnly?session.requestViewport(scene,{world},bridge.viewportRequest()):
-        !nativeWorld&&cached?.view===view?Promise.resolve(cached.level):session.request(scene,view==='world'?{world}:{project:selectedLevel!.project});
+        !nativeWorld&&cached?.view===view?Promise.resolve(cached.level):
+        view!=='world'&&terrainPreviewSnapshots.current.has(world)?session.requestLatestProject(scene,selectedLevel!.project):
+        session.request(scene,view==='world'?{world}:{project:selectedLevel!.project});
       void job.then(l=>{
         if(!l||request!==previewSeq.current)return;
         setLevel(l);pendingRef.current=pendingRef.current.slice(acknowledged);setPendingEdits(pendingRef.current);setLoadedView(view);setDraft([]);setStreamLoading(false);
@@ -374,7 +379,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
     const queue=automaticValidation.current!;
     setValidationState('checking');
     const timer=setTimeout(()=>{
-      void queue.submit(()=>singleLevel?api.runValidate(world,{mode:'single',levelIds:[world.levels[0].id]}):api.worldValidate(world))
+      void queue.submit(()=>singleLevel?api.runValidate(world,{mode:'single',levelIds:[world.levels[0].id]}):api.worldValidate(world,true))
         .then(list=>{if(!cancelled&&list){setIssues(list);setValidationState('ready');}})
         .catch(e=>{if(!cancelled){setError(String(e));setValidationState('failed');}});
     },700);
@@ -663,6 +668,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
     return Object.fromEntries((['floor','wall'] as const).filter(key=>validTerrainColor(stored[key])).map(key=>[key,stored[key]]));
   });
   const sceneOperations=view==='world'?world?.map.objects:selectedLevel?.project.operations;
+  const hasTerrainPaint=useMemo(()=>sceneOperations?.some(op=>op.kind==='terrainPaint'||op.kind==='stamp'&&!!op.bundle.terrainPaint?.length)??false,[sceneOperations]);
   const ruleOverrides:LevelSettings=Object.assign({},...(sceneOperations??[]).flatMap(op=>op.kind==='levelSettings'?[op.values]:[]));
   const palette=sceneOperations?.filter(op=>op.kind==='terrainPaint').filter(op=>op.defaults!==undefined).at(-1)?.defaults??{};
   const terrainColorIssue=loadedView!==view||!level?'等待场景载入':level.overview?'请先进入分区编辑地形':view==='world'&&!native&&world?.version!==4?'旧版二维大地图请先升级为三维工程':display.categories.terrain.locked?'地形已锁定':'';
@@ -737,7 +743,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   function paintRectangle(positions:Vec3[],voxel=false){if(!positions.length)return;if(display.categories.terrain.locked){setError('地形已锁定');return;}if(!['floor','wall','erase'].includes(tool)||!current.current)return;if(view==='world'&&!native){editWorldVoxels(positions,tool!=='erase');}else placeTerrainCells(positions.map(([x,y,z])=>({x,y,z:Math.round(z)-(voxel||tool==='wall'?0:1),solid:tool!=='erase'})),nextId());if(tool!=='erase'){recordRecentPlacement('terrain:'+tool);if(terrainPreset.current)recordRecentPlacement(terrainPreset.current);}if(!placementPrefs.continuous)setTool('select');}
   function endStroke(cancelled=false){const s=stroke.current;stroke.current=null;if(!s)return;setStrokeCells([]);if(cancelled)return;if(view==='world'&&!native){if(s.worldDraft)update(s.worldDraft,true,s.before);}else if(s.cells.size){placeTerrainCells([...s.cells.values()],nextId());if(tool!=='erase'){recordRecentPlacement('terrain:'+tool);if(terrainPreset.current)recordRecentPlacement(terrainPreset.current);}}if(!placementPrefs.continuous)setTool('select');}
   const committedLevel=useMemo(()=>optimisticPropertyDraft(optimisticObjectEdits(level,pendingEdits),pendingEdits),[level,pendingEdits]);
-  const visualLevel=useMemo(()=>{const level=optimisticPropertyDraft(committedLevel,draft);if(!level||!strokeCells.length)return level;const cells=new Map((level.terrain??[]).map(p=>[`${p.x},${p.y},${p.z-1}`,p]));for(const p of strokeCells){const key=`${p.x},${p.y},${p.z}`;if(p.solid)cells.set(key,{x:p.x,y:p.y,z:p.z+1});else cells.delete(key);}return{...level,terrain:[...cells.values()]};},[committedLevel,strokeCells,draft]);
+  const visualLevel=useMemo(()=>{const level=optimisticPropertyDraft(design?optimisticTerrainEdits(committedLevel,pendingEdits):committedLevel,draft);if(!level||!strokeCells.length)return level;const cells=new Map((level.terrain??[]).map(p=>[`${p.x},${p.y},${p.z-1}`,p]));for(const p of strokeCells){const key=`${p.x},${p.y},${p.z}`;if(p.solid)cells.set(key,{x:p.x,y:p.y,z:p.z+1});else cells.delete(key);}return{...level,terrain:[...cells.values()]};},[committedLevel,strokeCells,draft,design,pendingEdits]);
   function openProjectTab(action:import('../project-tabs').ProjectTabAction){
     const tabs=window.projectTabs;
     if(!tabs)return false;
