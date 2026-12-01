@@ -239,7 +239,12 @@ export class EditorService {
   }
 
   async checkProject(p:EditorProject){validateProject(p);await this.unchanged();}
-  async verifySourceHash(){await this.unchanged();if(sha256(await fs.readFile(path.join(this.gamePath,'data/levels.package')))!==this.sourceHash)throw new Error('游戏源包哈希发生变化，操作已停止');}
+  async verifySourceHash(){
+    await this.unchanged();
+    const file=path.join(this.gamePath,'data/levels.package');
+    if(await fileHash(file,true)!==this.sourceHash)throw new Error('游戏源包哈希发生变化，操作已停止');
+    await this.unchanged();
+  }
   async openLevel(name:string){await this.unchanged();return levelView(this.pkg,name,undefined,this.codec);}
   async preview(input:EditorProject){const p=await this.adaptProject(input),worker=await this.previewWorker();return worker?worker.request<import('../shared').LevelView>('preview',p):levelView(this.pkg,p.template,compatiblePreview(p,candidate=>applyProject(this.pkg,candidate,this.codec)),this.codec);}
   async previewUpdate(r:PreviewRequest,previewOwner?:string):Promise<PreviewDelta>{

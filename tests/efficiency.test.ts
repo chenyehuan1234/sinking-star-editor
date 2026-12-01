@@ -18,6 +18,48 @@ test('编辑分组校验单一成员归属、复制重映射、删除可由原�
 test('编辑元数据不进入游戏数据与构建修订输入',()=>{const w={map:{width:4,editor:{groups:[]}},levels:[{id:'a',project:{...p,editor:{groups:[]}}}]}as unknown as WorldProject;const out=gameplayWorld(w);assert.equal(out.map.editor,undefined);assert.equal(out.levels[0].project.editor,undefined);assert.ok(w.map.editor);});
 test('差量只改变涉及实体和地形块，保持未变对象身份',()=>{const old=view(),next=structuredClone(old);next.entities[0].position=[8,0,0];next.terrain!.push({x:21,y:0,z:0});const delta=diffPreview(old,next,{scene:'test',revision:2,baseRevision:1,project:p});assert.equal(delta.entities!.length,1);assert.equal(delta.chunks!.length,1);const merged=mergePreview(old,delta,1);assert.deepEqual(merged,next);assert.equal(merged.entities[1],old.entities[1]);assert.equal(merged.terrain![0],old.terrain![0]);assert.throws(()=>mergePreview(old,delta,0));assert.equal(terrainChunk({x:-1,y:-16,z:-17}),'-1,-1,-2');});
 test('预览删除物件、清空地形及移除相机保持正确',()=>{const old=view();old.camera={perScreen:false,screenSize:[16,16],origin:[0,0],margins:[0,0],controls:[],regions:[]};const next={...view(),entities:[],terrain:[],camera:undefined};assert.deepEqual(mergePreview(old,diffPreview(old,next,{scene:'a',revision:2,baseRevision:1,project:p}),1),next);});
+test('纯地形或元数据差量保留实体数组，并继续检查修订号',()=>{
+  const old=view(),delta={scene:'a',revision:2,baseRevision:1,milliseconds:0};
+  const cases=[
+    {...delta,fields:{partial:true}},
+    {...delta,chunks:[['-1,0,0',[]]]} satisfies import('../src/preview-delta').PreviewDelta,
+    {...delta,fields:{overview:true},removed:[],entities:[]},
+  ];
+  for(const change of cases){
+    const merged=mergePreview(old,change,1);
+    assert.equal(merged.entities,old.entities);
+    assert.notEqual(merged,old);
+    assert.throws(()=>mergePreview(old,change,0),/修订/);
+  }
+  assert.equal(mergePreview(old,delta,1),old);
+  assert.equal(mergePreview(null,{...delta,full:old}),old);
+});
+test('地形缓存命中保留网格，高度、各面颜色、水域遮挡和清理仍正确',()=>{
+  const root=new T.Group(),renderer=new TerrainChunks(root),display=defaultDisplay();
+  display.mode='current';
+  const cell={x:-1,y:-16,z:0,colors:{4:'#ff0000'}},high={...cell,z:2},water={id:30,x:-1,y:-16,z:-.5,width:1,height:1,cells:[1],gridZ:0};
+  const level={...view(),terrain:[cell,high],waters:[water]};
+  renderer.update(level,display,0,true,false);
+  const meshes=root.children.slice() as T.InstancedMesh[];
+  assert.equal(meshes.length,2);
+  assert.ok(meshes.some(mesh=>mesh.userData.faded));
+  assert.ok(meshes.every(mesh=>mesh.geometry.getAttribute('terrainFaceTint4')));
+  renderer.update({...level,terrain:[cell,high]},display,0,true,false);
+  assert.deepEqual(root.children,meshes);
+  const matrix=new T.Matrix4(),point=new T.Vector3();
+  meshes[0].getMatrixAt(0,matrix);
+  assert.deepEqual(point.setFromMatrixPosition(matrix).toArray(),[-1,-16,-.5]);
+  let disposals=0;
+  meshes.forEach(mesh=>mesh.geometry.addEventListener('dispose',()=>disposals++));
+  renderer.update({...level,terrain:[]},display,0,true,false);
+  assert.equal(disposals,2);
+  assert.equal(root.children.length,1);
+  assert.equal((root.children[0] as T.InstancedMesh).geometry.type,'PlaneGeometry');
+  renderer.update({...level,overview:true,waters:[]},display,0,true,false);
+  assert.equal((root.children[0] as T.InstancedMesh<T.BoxGeometry>).geometry.parameters.width,4);
+  renderer.dispose();
+  assert.equal(root.children.length,0);
+});
 test('预览会话顺序确认、切关重置，不错误套用其他场景差量',async()=>{let calls=0;const session=new PreviewSession({previewUpdate:async r=>{calls++;const v=view();v.name=r.scene;return diffPreview(null,v,r);}});const [a,b]=await Promise.all([session.request('a',{project:p}),session.request('b',{project:p})]);assert.equal(a.name,'a');assert.equal(b.name,'b');assert.equal(calls,2);const bad=new PreviewSession({previewUpdate:async r=>({...diffPreview(null,view(),r),scene:'wrong'})});await assert.rejects(()=>bad.request('a',{project:p}));});
 test('连续编辑只发送追加操作，重开、改写历史和后台丢失基线时可重同步',async()=>{
  const add={kind:'clone',id:1,newId:3,position:[3,0,0]} satisfies import('../src/shared').EditOp;

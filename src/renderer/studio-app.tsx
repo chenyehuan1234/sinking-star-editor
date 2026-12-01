@@ -168,7 +168,8 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       try{
         await parameterQueue.current;
         if(working.current||!dirtyRef.current||!current.current)return;
-        await api.recoveryWrite(clone(current.current));
+        // The preload bridge snapshots the arguments synchronously before IPC.
+        await api.recoveryWrite(current.current);
         recoveryClock.current=Date.now();
       }catch(error){setError('自动恢复保存失败：'+String(error));}
       finally{recoveryInFlight.current=null;}

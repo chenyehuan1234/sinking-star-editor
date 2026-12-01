@@ -27,7 +27,12 @@ export function mergePreview(previous:LevelView|null,delta:PreviewDelta,baseRevi
  if(delta.full)return delta.full;
  if(!previous||delta.baseRevision!==baseRevision)throw Error('预览修订不一致，请重新读取');
  if(!delta.entities?.length&&!delta.removed?.length&&!delta.chunks?.length&&!Object.keys(delta.fields??{}).length)return previous;
- const changes=new Map(delta.entities?.map(e=>[e.id,e])),removed=new Set(delta.removed);const entities=previous.entities.filter(e=>!removed.has(e.id)).map(e=>{const v=changes.get(e.id);changes.delete(e.id);return v??e;});entities.push(...changes.values());
+ let entities=previous.entities;
+ if(delta.entities?.length||delta.removed?.length){
+  const changes=new Map(delta.entities?.map(e=>[e.id,e])),removed=new Set(delta.removed);
+  entities=previous.entities.filter(e=>!removed.has(e.id)).map(e=>{const v=changes.get(e.id);changes.delete(e.id);return v??e;});
+  entities.push(...changes.values());
+ }
  let terrain=previous.terrain;if(delta.chunks?.length){const chunks=chunkTerrain(terrain??[]);for(const[k,cells]of delta.chunks)cells.length?chunks.set(k,cells):chunks.delete(k);terrain=[...chunks.values()].flat();}
  return{...previous,...delta.fields,entities,terrain};
 }

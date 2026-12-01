@@ -4,7 +4,7 @@ import type {NativeWorldProject,NativeWorldIndex,NativeRegionRequest,NativeRegio
 import {nativeOperations,nativeScene} from '../native-project';
 import {NativeWorldEngine,validateNativeWorld} from './native-world';
 import {sha256} from './package';
-import {parseEntities,position,type EntityFile} from './entities';
+import {parseEntities,position,type EntityFile,type EntityRecord} from './entities';
 import {writeRuntimeEntities} from './runtime-views';
 import {applyProject,levelView,projectSources} from './project';
 import {validateReferences} from './mechanisms';
@@ -18,6 +18,7 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
  private snapshots=new Map<string,EntityFile>();
  private windows=new Map<string,NativeRegionResult>();
  private associationCache=new WeakMap<EntityFile,IndexedAssociation[]>();
+ private windowGroups=new WeakMap<EntityFile,Map<number,EntityRecord>>();
  private originalReferenceIssues?:Set<string>;
  private changedWorldReferences(file:EntityFile){
   this.originalReferenceIssues??=new Set(validateReferences(this.codec,this.file,{transient:true,nativeWorld:true}));
@@ -70,8 +71,15 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
   const file=this.snapshot(r.project),inside=(p:Vec3,padding=0)=>p.every((v,i)=>v>=bounds.min[i]-padding&&v<=bounds.max[i]+padding);
   const scenery=new Set(['Inanimate','Decal','Animating','Procedurally_Animating','Particle_Source']);
   let records=file.records.filter(e=>r.overview?e.type==='Level_Entry'&&inside(position(e)??[0,0,0]):(!scenery.has(e.type)||r.includeBackground||(e.id>>>20)>=899)&&(['Settings','Camera_Control','Camera_Marker','Wall_Set','Ocean_Map','Group'].includes(e.type)||inside(position(e)??[0,0,0],2)));
-  const cameraTargets=new Set(records.filter(e=>e.type==='Camera_Control').flatMap(e=>['position_id','look_at_id'].map(k=>Number(this.codec.get(e,k,0)))).filter(Boolean));for(const e of file.records)if(cameraTargets.has(e.id)&&!records.includes(e))records.push(e);
-  const ids=new Set(records.map(e=>e.id)),groups=new Map(file.records.filter(e=>e.type==='Group').map(e=>[e.id,e]));
+  const cameraTargets=new Set(records.filter(e=>e.type==='Camera_Control').flatMap(e=>['position_id','look_at_id'].map(k=>Number(this.codec.get(e,k,0)))).filter(Boolean));
+  let groups=this.windowGroups.get(file);
+  if(!groups){
+   groups=new Map();
+   for(const record of file.records)if(record.type==='Group')groups.set(record.id,record);
+   this.windowGroups.set(file,groups);
+  }
+  if(cameraTargets.size)for(const record of file.records)if(cameraTargets.has(record.id)&&!records.includes(record))records.push(record);
+  const ids=new Set(records.map(e=>e.id));
   for(let i=0;i<records.length;i++){const group=groups.get(Number(this.codec.get(records[i],'group_id',0)));if(group&&!ids.has(group.id)){ids.add(group.id);records.push(group);}}
   let view:LevelView;
   if(r.overview){view={name:'overworld',entities:levelView(this.pkg,'overworld',{...this.file,records},this.codec).entities.map(e=>({...e,mesh:''})),typeCount:this.file.types.length,manifest:'',topology:this.index(r.project).topology,terrain:[]};const terrain=levelView(this.pkg,'overworld',{...this.file,records:file.records.filter(e=>e.type==='Wall_Set')},this.codec,bounds).terrain??[],coarse=new Map<string,{x:number;y:number;z:number}>();for(const c of terrain){const x=Math.floor(c.x/4)*4+1.5,y=Math.floor(c.y/4)*4+1.5,key=x+','+y+','+Math.floor(c.z/4),old=coarse.get(key);if(!old||old.z<c.z)coarse.set(key,{x,y,z:c.z});}view.terrain=[...coarse.values()];view.overview=true;}

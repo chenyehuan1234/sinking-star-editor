@@ -14,13 +14,13 @@ export interface PlaytestBuild {
   assets: PlaytestAsset[];
 }
 
-export async function fileHash(file:string):Promise<string|null>{
+export async function fileHash(file:string,required=false):Promise<string|null>{
   const hash=createHash('sha256');
   try{
-    for await(const data of createReadStream(file))hash.update(data);
+    for await(const data of createReadStream(file,required?{highWaterMark:1024*1024}:undefined))hash.update(data);
     return hash.digest('hex');
   }catch(error){
-    if((error as NodeJS.ErrnoException).code==='ENOENT')return null;
+    if(!required&&(error as NodeJS.ErrnoException).code==='ENOENT')return null;
     throw error;
   }
 }

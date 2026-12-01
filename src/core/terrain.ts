@@ -65,10 +65,49 @@ export function addRegionTerrain(pkg:GamePackage,c:PropertyCodec,file:EntityFile
 
 export function applyTerrain(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:TerrainOp){
   const cells=new Map(op.cells.map(p=>[`${p.x},${p.y},${p.z}`,p]));
-  for(let j=0;j<f.records.length;j++){const r=f.records[j];if(r.type!=='Wall_Set'||!c.parse(r).complete||Number(c.get(r,'kind'))!==0)continue;
-    const get=(n:string,d=0)=>Number(c.get(r,n,d)),sx=get('wall_data.dimensions.x'),sy=get('wall_data.dimensions.y'),sz=get('wall_data.dimensions.z');if(sx*sy*sz>1_000_000)throw new Error('地形体积过大');
-    const origin=['x','y','z'].map(a=>get('position.'+a)+get('wall_data.corner.'+a)),slots=(c.get(r,'wall_data.bits.slots',[])as string[]).map(BigInt);let changed=false;
-    for(const p of cells.values()){const ix=p.x-origin[0],iy=p.y-origin[1],iz=p.z-origin[2];if(![ix,iy,iz].every(Number.isInteger)||ix<0||iy<0||iz<0||ix>=sx||iy>=sy||iz>=sz)continue;const i=ix+iy*sx+iz*sx*sy;if(slots[i>>6]!==undefined&&(slots[i>>6]&(1n<<BigInt(i%64)))!==0n){slots[i>>6]&=~(1n<<BigInt(i%64));changed=true;}}
+  function editBounds(){
+    if(cells.size<=4)return;
+    const min:Vec3=[Infinity,Infinity,Infinity],max:Vec3=[-Infinity,-Infinity,-Infinity];
+    for(const {x,y,z} of cells.values()){
+      if(![x,y,z].every(n=>Number.isSafeInteger(n)&&Math.abs(n)<10000))return;
+      min[0]=Math.min(min[0],x);min[1]=Math.min(min[1],y);min[2]=Math.min(min[2],z);
+      max[0]=Math.max(max[0],x);max[1]=Math.max(max[1],y);max[2]=Math.max(max[2],z);
+    }
+    return {min,max};
+  }
+  const bounds=editBounds();
+  for(let j=0;j<f.records.length;j++){
+    const r=f.records[j];
+    if(r.type!=='Wall_Set')continue;
+    const {complete,fields}=c.parse(r);
+    if(!complete)continue;
+    const field=(name:string)=>fields.find(f=>f.schema.name===name)?.value;
+    const number=(name:string)=>Number(field(name)??0);
+    if(number('kind')!==0)continue;
+    const sx=number('wall_data.dimensions.x'),sy=number('wall_data.dimensions.y'),sz=number('wall_data.dimensions.z'),volume=sx*sy*sz;
+    if(volume>1_000_000)throw new Error('地形体积过大');
+    const origin=['x','y','z'].map(a=>number('position.'+a)+number('wall_data.corner.'+a));
+    const slots=((field('wall_data.bits.slots')??[]) as string[]).map(BigInt);
+    let changed=false;
+    const bounded=bounds&&[sx,sy,sz].every(n=>Number.isSafeInteger(n)&&n>0)&&origin.every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=1e9)?bounds:undefined;
+    if(bounded&&[sx,sy,sz].some((size,axis)=>origin[axis]>bounded.max[axis]||origin[axis]+size-1<bounded.min[axis]))continue;
+    if(bounded&&volume<=256&&volume<cells.size){
+      for(let i=0;i<volume;i++){
+        const slot=i>>6,bit=1n<<BigInt(i%64);
+        if(slots[slot]===undefined||(slots[slot]&bit)===0n)continue;
+        const x=origin[0]+i%sx,y=origin[1]+Math.floor(i/sx)%sy,z=origin[2]+Math.floor(i/(sx*sy));
+        if(cells.has(`${x},${y},${z}`)){slots[slot]&=~bit;changed=true;}
+      }
+    }else{
+      for(const p of cells.values()){
+        const ix=p.x-origin[0],iy=p.y-origin[1],iz=p.z-origin[2];
+        if(!Number.isInteger(ix)||!Number.isInteger(iy)||!Number.isInteger(iz)||ix<0||iy<0||iz<0||ix>=sx||iy>=sy||iz>=sz)continue;
+        const i=ix+iy*sx+iz*sx*sy,slot=i>>6;
+        if(slots[slot]===undefined)continue;
+        const bit=1n<<BigInt(i%64);
+        if((slots[slot]&bit)!==0n){slots[slot]&=~bit;changed=true;}
+      }
+    }
     if(changed)f.records[j]=c.patch(r,{'wall_data.bits.slots':slots.map(String)});
   }
   f.records=f.records.filter(r=>{const name=String(c.get(r,'entity_name',''));return!name.startsWith('editor_voxel_')||!cells.has(name.slice('editor_voxel_'.length));});

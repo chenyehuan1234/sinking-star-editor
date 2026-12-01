@@ -43,6 +43,20 @@ async function setup(){
   const p:EditorProject={format:'sinking-star-project',version:1,sourceHash:c.sourceHash,sourceBuild:c.build,template:'mirror_1',name:'mirror_1',operations:[{kind:'transform',id:1048577,position:[10,0,0]}]};
   return {dir,source,workspace,s,p};
 }
+test('流式源包核验仍检查全部内容，并拒绝已移除的源包',async()=>{
+  const {dir,source,s}=await setup(),file=path.join(source,'data/levels.package');
+  try{
+    await s.verifySourceHash();
+    const original=await fs.readFile(file);
+    const changed=Buffer.from(original);changed[65]^=1;
+    await fs.writeFile(file,changed);
+    // Bypass only the timestamp precheck to model a same-size replacement.
+    s.unchanged=async()=>{};
+    await assert.rejects(()=>s.verifySourceHash(),/游戏源包哈希发生变化/);
+    await fs.unlink(file);
+    await assert.rejects(()=>s.verifySourceHash(),{code:'ENOENT'});
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
 test('部署、恢复只写测试副本，源文件哈希始终不变',async()=>{
   const {dir,source,s,p}=await setup();try{
     const initial=await fs.readFile(path.join(source,'data/levels.package'));
