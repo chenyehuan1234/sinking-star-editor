@@ -3,7 +3,7 @@ import {appearancePurpose,rememberEntityPurpose} from '../src/render-purpose';
 import {categoryOf,defaultDisplay,visibility} from '../src/renderer/scene-display';
 import {GamePackage,sha256} from '../src/core/package';import {parseEntities,writeEntities} from '../src/core/entities';
 import {PropertyCodec} from '../src/core/properties';import {ExeReflection} from '../src/core/reflection';
-import {applyProject,buildChanges,levelView} from '../src/core/project';import {createBlank} from '../src/core/blank';
+import {applyProject,buildChanges,levelView,prepareProjectReplay,type ProjectReplayCheckpoint} from '../src/core/project';import {createBlank} from '../src/core/blank';
 import {cameraEditConfig,newCameraClone,sourceCamera} from '../src/core/camera-objects';
 import {linkViewGiver} from '../src/core/view-giver';import {cameraViewGivers} from '../src/camera-switching';
 import {validateReferences} from '../src/core/mechanisms';
@@ -172,4 +172,27 @@ test('先改名再把旧名称给另一镜头，新的下拉关联按稳定 ID �
  const raw=structuredClone(final.project);raw.operations.push({kind:'properties',id,values:{viewpoint_name:'manual'}});assert.equal(cameraViewGivers(view(raw))[0].name,'manual');
  const cleared=link(final.project,0);cleared.project.camera=cameraEditConfig(cleared.project.camera,{kind:'delete',ids:[other]});assert.doesNotThrow(()=>applyProject(pkg!,cleared.project,c!));
  const deleted=structuredClone(final.project);deleted.operations.push({kind:'delete',id});assert.doesNotThrow(()=>applyProject(pkg!,deleted,c!));
+});
+
+test('追加检查点与完整回放的卷轴改名、清除、重连和删除原生字节一致',{skip:!available},()=>{
+ const p=fixture(),linked=link(p,view(p).camera!.controls[0].id);
+ let checkpoint:ProjectReplayCheckpoint|undefined;
+ const compile=(project:EditorProject)=>{
+   const next=prepareProjectReplay(project)(pkg!,c!,undefined,{from:checkpoint,cache:result=>{checkpoint=result;}});
+   assert.deepEqual(writeEntities(next),writeEntities(applyProject(pkg!,project,c!)));
+   return next;
+ };
+ const initial=compile(linked.project);
+ const renamed={...linked.project,camera:cameraEditConfig(linked.project.camera,{kind:'patch',id:linked.cameraId,values:{entity_name:'audit rename'}})};
+ const renameFile=compile(renamed);
+ assert.notDeepEqual(writeEntities(initial),writeEntities(renameFile));
+ const cleared=link(renamed,0).project;
+ compile(cleared);
+ const relinked=link(cleared,linked.cameraId).project;
+ compile(relinked);
+ const deleted=compile({...relinked,operations:[...relinked.operations,{kind:'delete',id}]});
+ assert.ok(!deleted.records.some(record=>record.id===id));
+ const invalid={...relinked,operations:[...relinked.operations,{kind:'transform' as const,id,position:[Infinity,0,0] as [number,number,number]}]};
+ assert.throws(()=>prepareProjectReplay(invalid),/坐标无效/);
+ assert.throws(()=>applyProject(pkg!,invalid,c!),/坐标无效/);
 });

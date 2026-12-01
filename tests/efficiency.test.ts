@@ -2,6 +2,8 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {removeWorldLevel,reservedEntityIds,operationTargets,entityKey,entryKey,organizeOperations,copyGroups,removeMembers,validateEditor,gameplayWorld,type EditorMetadata} from '../src/editor-organization';
 import {diffPreview,mergePreview,missingPreviewProject,terrainChunk,type PreviewRequest} from '../src/preview-delta';
 import {PreviewSession} from '../src/renderer/preview-session';
+import {LatestValidation} from '../src/renderer/latest-validation';
+import {LatestPointerFrame} from '../src/renderer/latest-pointer-frame';
 import {arrayOperations,arrayOffsets} from '../src/batch-edit';
 import {HeldNudge} from '../src/held-nudge';
 import {VoxelIndex} from '../src/terrain-edit';
@@ -101,3 +103,74 @@ test('当前频道扩展到其他成员引用，但控制身份不是失效对�
 test('地形擦除与拉伸也检查物件级锁定，使用脚下体素坐标',()=>{const level={...view(),entities:[entity(1,'Wall_Set')],terrain:[{id:1,x:-2,y:3,z:5}]},d=defaultDisplay();d.objects={'entity:1':{locked:true}};assert.ok(terrainTouchesLocked(level,d,[{x:-2,y:3,z:4}]));assert.equal(terrainTouchesLocked(level,d,[{x:-2,y:3,z:5}]),false);});
 
 test('删除关卡同步清理关联入口分组，原快照完整保留；连续复制保留所有在途 ID',()=>{const w={map:{entries:[{id:'a',levelId:'one'},{id:'b',levelId:'two'}],editor:{groups:[{id:'g',name:'地图入口',members:[entryKey('a'),entryKey('b')]}]}},levels:[{id:'one'},{id:'two'}]}as WorldProject,before=structuredClone(w);assert.equal(removeWorldLevel(w,'one'),1);assert.deepEqual(w.map.editor!.groups[0].members,['entry:b']);assert.equal(before.map.entries.length,2);const reserved=reservedEntityIds([{kind:'duplicate',id:1,copies:[{id:1,newId:10}],offset:[0,0,0]},{kind:'prefab',id:20,template:'mirror_1',sourceId:1,position:[0,0,0],assembly:true}],[3]);assert.ok(reserved.has(10)&&reserved.has(21)&&reserved.has(276)&&reserved.has(3));});
+
+test('自动校验只替换等待项，失败、清理和下一个检查仍可处理',async()=>{
+ let release!:()=>void;
+ const blocked=new Promise<void>(resolve=>{release=resolve;});
+ const calls:string[]=[];
+ const q=new LatestValidation<string>();
+ const first=q.submit(async()=>{calls.push('first');await blocked;return 'first';});
+ const obsolete=q.submit(async()=>{calls.push('obsolete');return 'obsolete';});
+ const last=q.submit(async()=>{calls.push('last');return 'last';});
+ assert.equal(await obsolete,undefined);
+ assert.deepEqual(calls,['first']);
+ release();
+ assert.deepEqual(await Promise.all([first,last]),['first','last']);
+ assert.deepEqual(calls,['first','last']);
+ const failure=q.submit(async()=>{throw Error('validation');});
+ const removed=q.submit(async()=>{throw Error('cleared');});
+ q.clear();
+ await assert.rejects(failure,/validation/);
+ assert.equal(await removed,undefined);
+ assert.equal(await q.submit(async()=>'next'),'next');
+});
+
+test('空闲指针每帧只命中最后一个位置，离开后丢弃等待中位置',()=>{
+ let id=0;
+ const scheduled=new Map<number,FrameRequestCallback>(),hits:number[]=[];
+ const hover=new LatestPointerFrame<number>(value=>hits.push(value),cb=>{scheduled.set(id,cb);return id++;},key=>scheduled.delete(key));
+ const tick=()=>{const callbacks=[...scheduled.values()];scheduled.clear();callbacks.forEach(cb=>cb(0));};
+ hover.push(0);hover.push(1);hover.push(2);
+ assert.equal(scheduled.size,1);
+ tick();
+ hover.push(3);hover.cancel();tick();
+ hover.push(4);tick();
+ assert.deepEqual(hits,[2,4]);
+});
+
+test('视野合并保留在途、编辑以及 flush 的顺序，修订连续',async()=>{
+ let release!:()=>void;
+ const blocked=new Promise<void>(resolve=>{release=resolve;});
+ const calls:{name:string;revision:number;base?:number}[]=[];
+ const send=(name:string)=>async(r:PreviewRequest)=>{
+   calls.push({name,revision:r.revision,base:r.baseRevision});
+   if(name==='running')await blocked;
+   return diffPreview(null,{...view(),name},r);
+ };
+ const session=new PreviewSession({previewUpdate:send('edit')});
+ const payload={world:{} as WorldProject};
+ const running=session.requestViewport('world',payload,send('running'));
+ await Promise.resolve();
+ const skipped=session.requestViewport('world',payload,send('obsolete'));
+ const beforeEdit=session.requestViewport('world',payload,send('before-edit'));
+ const edit=session.request('world',payload);
+ const beforeFlush=session.requestViewport('world',payload,send('before-flush'));
+ const flush=session.flush();
+ const afterFlush=session.requestViewport('world',payload,send('after-flush'));
+ release();
+ await flush;
+ assert.equal((await running)?.name,'running');
+ assert.equal(await skipped,undefined);
+ assert.equal((await beforeEdit)?.name,'before-edit');
+ assert.equal((await edit).name,'edit');
+ assert.equal((await beforeFlush)?.name,'before-flush');
+ assert.equal((await afterFlush)?.name,'after-flush');
+ assert.deepEqual(calls,[
+   {name:'running',revision:1,base:undefined},{name:'before-edit',revision:2,base:1},
+   {name:'edit',revision:3,base:2},{name:'before-flush',revision:4,base:3},{name:'after-flush',revision:5,base:4},
+ ]);
+ const previousSnapshot=session.requestViewport('world',payload,send('previous-snapshot'));
+ const newSnapshot=session.requestViewport('world',{world:{} as WorldProject},send('new-snapshot'));
+ assert.equal((await previousSnapshot)?.name,'previous-snapshot');
+ assert.equal((await newSnapshot)?.name,'new-snapshot');
+});

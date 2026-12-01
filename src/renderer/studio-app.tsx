@@ -56,6 +56,7 @@ import{adoptionReason}from'../camera-framing';
 import{useQuickSlots}from'./use-quick-slots';import{QuickBar}from'./quick-bar';import{ordinarySlotType,type QuickSlot,type SlotHabits}from'../quick-slots';import{defaultTerrainPreferences,validateTerrainPreferences,type TerrainPreferences}from'../terrain-edit';
 import{rememberedView}from'../ui-memory';
 import {PreviewSession} from './preview-session';
+import {LatestValidation} from './latest-validation';
 import {VirtualList} from './virtual-list';
 import {OrganizationPanel} from './organization-panel';
 import {ArrayPanel} from './array-panel';
@@ -344,21 +345,41 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   useEffect(()=>{if(!world)return;setRunIds([]);void api.assemblyList().then(setAssemblies).catch(e=>setError(String(e)));void api.recoveryList(world).then(rows=>{setRecoveries(rows);if(rows.some(r=>r.kind==='auto'&&r.recoverable))setDialog('recoverStartup');}).catch(e=>setError(String(e)));},[world?.id]);
   useEffect(()=>{if(world)setDisplay((()=>{const d=readPref('display06:'+world.id+':'+view,defaultDisplay());return restoreSceneDisplay(d,readPref<SceneryVisibility>('sceneryVisibility091',defaultSceneryVisibility()));})());setRunMode(view==='world'?'world':'single');setRegionBox(null);setAllCopyHeights(false);setRegionPaste(null);setCopyRange([0,0]);},[world?.id,view]);
   const levelIdsKey=world?.levels.map(l=>l.id).join(',')??'';useEffect(()=>{const valid=new Set(current.current?.levels.map(l=>l.id));setRunIds(ids=>ids.every(id=>valid.has(id))?ids:ids.filter(id=>valid.has(id)));},[levelIdsKey]);
+  const previewTrigger=useRef<{world:WorldProject|null;view:string;sceneRevision:number;catalog:Catalog|null;rangeTick:number}|null>(null);
+  const automaticValidation=useRef<LatestValidation<WorldIssue[]>|null>(null);
+  automaticValidation.current??=new LatestValidation();
   useEffect(()=>{
+    const previous=previewTrigger.current;
+    previewTrigger.current={world,view,sceneRevision,catalog,rangeTick};
+    const viewportOnly=nativeWorld&&previous?.world===world&&previous.view===view&&previous.sceneRevision===sceneRevision&&previous.catalog===catalog&&previous.rangeTick!==rangeTick;
     const request=++previewSeq.current;if(!world)return;
     const timer=setTimeout(()=>{
       if(nativeWorld){setStreamLoading(true);setStatus('正在按视野和高度读取世界范围…');}
       const acknowledged=pendingRef.current.length,cached=preparedPreview.current.get(world);
-      const job=!nativeWorld&&cached?.view===view?Promise.resolve(cached.level):previewSession.current.request(world.id+':'+view,view==='world'?{world}:{project:selectedLevel!.project});
+      const scene=world.id+':'+view;
+      const session=previewSession.current;
+      const job=viewportOnly?session.requestViewport(scene,{world},bridge.viewportRequest()):
+        !nativeWorld&&cached?.view===view?Promise.resolve(cached.level):session.request(scene,view==='world'?{world}:{project:selectedLevel!.project});
       void job.then(l=>{
-        if(request!==previewSeq.current)return;
+        if(!l||request!==previewSeq.current)return;
         setLevel(l);pendingRef.current=pendingRef.current.slice(acknowledged);setPendingEdits(pendingRef.current);setLoadedView(view);setDraft([]);setStreamLoading(false);
         if(nativeWorld)setStatus((l.overview?'世界概览':'当前视野')+' · '+l.entities.length+' 个可视记录 · '+(l.terrain?.length??0)+' 个地形格');
       }).catch(e=>{if(request===previewSeq.current){clearPending();setStreamLoading(false);setError(String(e));}});
     },0);
     return()=>clearTimeout(timer);
   },[view,sceneRevision,catalog,rangeTick]);
-  useEffect(()=>{if(!world)return;let cancelled=false;setValidationState('checking');const timer=setTimeout(()=>{const check=singleLevel?api.runValidate(world,{mode:'single',levelIds:[world.levels[0].id]}):api.worldValidate(world);void check.then(list=>{if(!cancelled){setIssues(list);setValidationState('ready');}}).catch(e=>{if(!cancelled){setError(String(e));setValidationState('failed');}});},700);return()=>{cancelled=true;clearTimeout(timer);};},[sceneRevision]);
+  useEffect(()=>{
+    if(!world)return;
+    let cancelled=false;
+    const queue=automaticValidation.current!;
+    setValidationState('checking');
+    const timer=setTimeout(()=>{
+      void queue.submit(()=>singleLevel?api.runValidate(world,{mode:'single',levelIds:[world.levels[0].id]}):api.worldValidate(world))
+        .then(list=>{if(!cancelled&&list){setIssues(list);setValidationState('ready');}})
+        .catch(e=>{if(!cancelled){setError(String(e));setValidationState('failed');}});
+    },700);
+    return()=>{cancelled=true;clearTimeout(timer);queue.clear();};
+  },[sceneRevision]);
   useEffect(()=>{if(placementMemory.current.mechanism?.placing?.gatePair)delete placementMemory.current.mechanism;setSelectedEntries([]);setArrayPreview([]);setOverlapMode(false);sampleEpoch.current++;clearPending();temporaryDisplay.current=null;setCameraRegionId(0);setCameraProbing(false);setCameraProbe(null);setCameraId(0);setCameraDraft(null);setCameraLayoutDraft(undefined);setCameraEdit(false);setSampling(false);setLevel(null);setSelection([]);setEntryId(null);setPlacing(null);setPicking(null);setDraft([]);setLayer(0);setTool('select');setStrokeCells([]);stroke.current=null;},[view]);
   useEffect(()=>{if(world&&(view==='world'||world.levels.some(l=>l.id===view)))writePref('lastView:'+world.id,view);},[world?.id,view]);
   async function linkScroll(request:import('../shared').ViewGiverLinkRequest){const target=currentView.current,epoch=editEpoch.current;if(request.ids.some(id=>{const e=level?.entities.find(e=>e.id===id);return !e||objectLocked(e,display);})){setError('卷轴已锁定或未加载');return;}await task(async()=>{await parameterQueue.current;const before=current.current;if(!before||epoch!==editEpoch.current||target!==currentView.current)return;const p=sceneProject(before,target);if(!p)return;const result=await api.viewGiverLink(target==='world'&&!before.native?before:p,request);if(epoch!==editEpoch.current||target!==currentView.current)return;if(current.current!==before)throw Error('场景已变化，请重新选择卷轴镜头');const next=clone(before);if(target==='world'){next.map.objects=result.project.operations;if(next.native)next.native.camera=result.project.camera;else next.map.camera=result.project.camera;}else next.levels.find(l=>l.id===target)!.project=result.project;update(next);setCameraDraft(null);setCameraLayoutDraft(undefined);setStatus(result.copied?'已复制主镜头为辅助视角并关联卷轴，可一步撤销':'卷轴镜头关联已更新，可一步撤销');});}

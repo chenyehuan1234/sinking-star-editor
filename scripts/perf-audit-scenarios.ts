@@ -1,7 +1,7 @@
 import {strict as assert} from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import {Group,InstancedMesh} from 'three';
+import {BoxGeometry,Group,InstancedMesh,Mesh,MeshBasicMaterial,Ray,Vector3} from 'three';
 import {GamePackage,sha256} from '../src/core/package';
 import {ExeReflection} from '../src/core/reflection';
 import {PropertyCodec} from '../src/core/properties';
@@ -10,14 +10,24 @@ import {applyTerrain} from '../src/core/terrain';
 import {UnifiedNativeWorldEngine} from '../src/core/native-world-v5';
 import {nativeDocument,nativeWorkbench} from '../src/native-project';
 import type {NativeWorldProject} from '../src/v08-types';
-import {mergePreview,type PreviewDelta} from '../src/preview-delta';
+import {diffPreview,mergePreview,type PreviewDelta,type PreviewRequest} from '../src/preview-delta';
 import {TerrainChunks} from '../src/renderer/terrain-chunks';
 import {defaultDisplay} from '../src/renderer/scene-display';
 import {EditorService} from '../src/main/service';
-import type {LevelView,TerrainOp,Vec3} from '../src/shared';
+import type {EditOp,LevelView,TerrainOp,Vec3,WorldProject} from '../src/shared';
+import {setTimeout as wait} from 'node:timers/promises';
+import {LatestValidation} from '../src/renderer/latest-validation';
+import {LatestPointerFrame} from '../src/renderer/latest-pointer-frame';
+import {PreviewSession} from '../src/renderer/preview-session';
+import {SceneModelBatches} from '../src/renderer/scene-model-batches';
+import {VoxelIndex} from '../src/terrain-edit';
+import {createBlank} from '../src/core/blank';
+import * as replay from '../src/core/project';
+import type {ProjectReplayCheckpoint} from '../src/core/project';
 
 const root=process.env.SINKING_STAR_GAME;
 if(!root)throw Error('Set SINKING_STAR_GAME to the Steam installation');
+const baseline=process.env.SSTAR_AUDIT_VARIANT==='before';
 const selection=process.argv.slice(2),results:object[]=[];
 const wants=(id:string)=>!selection.length||selection.includes(id);
 const packagePath=path.join(root,'data/levels.package');
@@ -117,6 +127,99 @@ if(wants('P12')){
   const middle=names[Math.floor(names.length/2)];
   const changes=new Map([[middle,pkg.get(middle)],['data-common/perf-audit-new.txt',Buffer.from('read-only test')]]);
   await sample('P12 rebuild, one replacement and one addition',5,()=>pkg.rebuild(changes),sha256,{prepare:()=>global.gc?.()});
+}
+
+
+if(wants('P03')){
+  const count=12;
+  await sample('P03 synthetic slow FIFO validator, 12 checks to latest applied result',9,async()=>{
+    let calls=0,tail:Promise<unknown>=Promise.resolve();
+    const run=(index:number)=>{
+      calls++;
+      const done=tail.then(async()=>{await wait(8);return index;});
+      tail=done;
+      return done;
+    };
+    const queue=new LatestValidation<number>();
+    const jobs=Array.from({length:count},(_,i)=>baseline?run(i):queue.submit(()=>run(i)));
+    const value=await jobs.at(-1);
+    assert.equal(calls,baseline?count:2);
+    return value;
+  },resultHash);
+}
+
+if(wants('P04')){
+  const count=12,payload={world:{} as WorldProject};
+  await sample('P04 synthetic slow preview backend, 12 windows to latest ACK',9,async()=>{
+    let calls=0;
+    const send=(name:string)=>async(request:PreviewRequest)=>{
+      calls++;
+      await wait(8);
+      return diffPreview(null,fixture({name}),request);
+    };
+    // The pre-optimization code reads the last range when each queued job starts.
+    const session=new PreviewSession({previewUpdate:send('window '+(count-1))});
+    const first=session.request('overworld',payload);
+    const rest=Array.from({length:count-1},(_,i)=>baseline?session.request('overworld',payload):
+      session.requestViewport('overworld',payload,send('window '+(i+1))));
+    const latest=await rest.at(-1);
+    await first;
+    assert.equal(calls,baseline?count:2);
+    return latest;
+  },resultHash);
+}
+
+if(wants('P05')){
+  const terrain=new VoxelIndex(Array.from({length:80*80},(_,i)=>({x:i%80,y:Math.floor(i/80),z:0})));
+  const ray=new Ray(new Vector3(),new Vector3(0,0,-1));
+  await sample('P05 passive pointer, 16 events across one frame, terrain ray work',101,()=>{
+    let calls=0,hit:Vec3|undefined,tick:FrameRequestCallback|undefined;
+    const read=(at:number)=>{
+      calls++;
+      ray.origin.set(at%80,Math.floor(at/80),10);
+      hit=terrain.hit(ray)?.cell;
+    };
+    const queue=new LatestPointerFrame(read,callback=>{tick=callback;return 1;},()=>{tick=undefined;});
+    for(let i=0;i<16;i++)if(baseline)read(2*80+i);else queue.push(2*80+i);
+    tick?.(0);
+    assert.equal(calls,baseline?16:1);
+    return hit;
+  },resultHash);
+}
+
+if(wants('P06')){
+  const source=new Group(),models=new SceneModelBatches(source),geometry=new BoxGeometry(),material=new MeshBasicMaterial();
+  for(let i=0;i<10000;i++){
+    const group=new Group();
+    group.userData.framingVisible=true;
+    group.position.set(i%100,Math.floor(i/100),0);
+    group.add(new Mesh(geometry,material));
+    source.add(group);
+  }
+  const draw=()=>{assert.equal(source.children[0].children[0].visible,false);};
+  models.render(draw);
+  const matrices=()=>resultHash(models.root.children.map(mesh=>Array.from((mesh as InstancedMesh).instanceMatrix.array)));
+  await sample('P06 Three.js batches, 10k models, stable frame CPU',101,()=>{models.render(draw);},matrices);
+  await sample('P06 Three.js batches, 10k models, one moving object frame CPU',101,i=>{
+    source.children[0].position.x=i/110;
+    models.render(draw);
+  },matrices);
+  models.dispose();geometry.dispose();material.dispose();
+}
+
+if(wants('P08')){
+  const blank=createBlank(sourceHash,'benchmark');
+  const project={...blank,operations:Array.from({length:9999},(_,i):EditOp=>({kind:'levelSettings',id:0,values:{fallingRate:1+i%10/20}}))};
+  let checkpoint:ProjectReplayCheckpoint|undefined;
+  replay.applyProject(pkg,project,codec,undefined,{cache:c=>{checkpoint=c;}});
+  const next={...project,operations:[...project.operations,{kind:'levelSettings',id:0,values:{fallingRate:1}} as EditOp]};
+  await sample('P08 append, validation and replay with 9999 history operations',151,
+    ()=>{
+      const reuse={from:checkpoint};
+      if(baseline){replay.validateProject(next);return replay.applyProject(pkg,next,codec,undefined,reuse);}
+      const prepare:typeof replay.prepareProjectReplay=Reflect.get(replay,'prepareProjectReplay');
+      return prepare(next)(pkg,codec,undefined,reuse);
+    },f=>sha256(writeEntities(f)));
 }
 
 console.log(JSON.stringify(results));

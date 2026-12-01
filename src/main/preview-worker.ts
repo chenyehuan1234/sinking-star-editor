@@ -14,7 +14,7 @@ import {ExeReflection} from '../core/reflection';
 import {PropertyCodec} from '../core/properties';
 import {blankFile} from '../core/blank';
 import {parseEntities,type EntityFile} from '../core/entities';
-import {applyProject,levelView,projectSources,validateProject,type ProjectReplayCheckpoint} from '../core/project';
+import {applyProject,levelView,projectSources,prepareProjectReplay,type ProjectReplayCheckpoint} from '../core/project';
 import {WorldCompiler,worldIssues} from '../core/world';
 import {validateReferences} from '../core/mechanisms';
 import {outOfScopeExits,runExitDependencies} from '../core/runs';
@@ -39,7 +39,8 @@ function rememberCheckpoint(context:string,replay:ReplaySnapshot){
   checkpoints.set(context,replay);
   if(checkpoints.size>4)checkpoints.delete(checkpoints.keys().next().value!);
 }
-function file(p:EditorProject,retainCheckpoint=false,operationText=JSON.stringify(p.operations)){
+type PreparedReplay=ReturnType<typeof prepareProjectReplay>;
+function file(p:EditorProject,retainCheckpoint=false,operationText=JSON.stringify(p.operations),prepared?:PreparedReplay){
   const {operations,...design}=gameplayProject(p);
   const key=JSON.stringify([design,!!p.sourceEvidence?.history?.length])+'\n'+operationText;
   const context=contextFor(p);
@@ -56,10 +57,12 @@ function file(p:EditorProject,retainCheckpoint=false,operationText=JSON.stringif
   let replay:ReplaySnapshot|undefined;
   const value=compatiblePreview(p,candidate=>{
     if(candidate!==p)return applyProject(pkg,candidate,codec,base(candidate));
-    return applyProject(pkg,p,codec,from?undefined:base(p),{from,cache:retainCheckpoint?state=>{
+    const source=from?undefined:base(p);
+    const reuse={from,cache:retainCheckpoint?(state:ProjectReplayCheckpoint)=>{
       replay={operations:operationText,state};
       rememberCheckpoint(context,replay);
-    }:undefined});
+    }:undefined};
+    return prepared?prepared(pkg,codec,source,reuse):applyProject(pkg,p,codec,source,reuse);
   });
   files.set(key,{value,replay});
   if(files.size>16)files.delete(files.keys().next().value!);
@@ -69,8 +72,8 @@ type PreviewProjectInput={project:EditorProject;operationText:string};
 const sessions=new Map<string,{revision:number;view:LevelView;input?:PreviewProjectInput}>();
 const recentViews=new Map<string,{file:EntityFile;view:LevelView}>();
 const compiledViews=new Map<EntityFile,LevelView>();
-function preview(p:EditorProject,operationText?:string){
-  const compiled=file(p,true,operationText),context=contextFor(p);
+function preview(p:EditorProject,operationText?:string,prepared?:PreparedReplay){
+  const compiled=file(p,true,operationText,prepared),context=contextFor(p);
   let view=compiledViews.get(compiled);
   if(!view){
     view=levelView(pkg,p.template,compiled,codec,undefined,recentViews.get(context));
@@ -97,18 +100,18 @@ function updateProjectPreview(request:PreviewRequest&{previewOwner?:string},star
   const key=(request.previewOwner??'')+':'+request.scene;
   if(request.world)return updatePreview(worldPreview(request.world),request,started,key);
   const {project,append}=request;
-  let input:PreviewProjectInput;
+  let input:PreviewProjectInput,prepared:PreparedReplay|undefined;
   if(project)input={project,operationText:JSON.stringify(project.operations)};
   else {
     const previous=sessions.get(key);
     if(!append?.length||previous?.revision!==request.baseRevision||!previous?.input)return missingPreviewProject(request);
     const {project,operationText}=previous.input;
     const next={...project,operations:[...project.operations,...append]};
-    validateProject(next);
+    prepared=prepareProjectReplay(next);
     // The old prefix is already serialized. Only encode the new operations.
     input={project:next,operationText:operationText.slice(0,-1)+(project.operations.length?',':'')+JSON.stringify(append).slice(1)};
   }
-  return updatePreview(preview(input.project,input.operationText),request,started,key,input);
+  return updatePreview(preview(input.project,input.operationText,prepared),request,started,key,input);
 }
 
 let native:NativeWorldEngine|undefined;

@@ -114,8 +114,8 @@ export class SceneModelBatches {
 
     for (const {mesh, members} of this.batches.values()) {
       let changed = false;
-      for (const [index, item] of members.entries()) {
-        const {group, source, position, rotation, scale} = item;
+      for (let index = 0; index < members.length; index++) {
+        const {group, source, position, rotation, scale} = members[index];
         if (!position.equals(group.position) || !rotation.equals(group.quaternion) || !scale.equals(group.scale)) {
           position.copy(group.position);
           rotation.copy(group.quaternion);

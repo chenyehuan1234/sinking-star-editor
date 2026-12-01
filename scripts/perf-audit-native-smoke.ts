@@ -15,7 +15,15 @@ const installed=process.env.SINKING_STAR_GAME;
 if(!installed||process.platform!=='win32')throw Error('Set SINKING_STAR_GAME on Windows');
 const base=path.resolve('workspace/perf-audit');
 await fs.mkdir(base,{recursive:true});
-const scratch=await fs.mkdtemp(path.join(base,'native-smoke-'));
+const existing=process.env.SSTAR_AUDIT_WORKSPACE;
+const actualBase=await fs.realpath(base);
+const scratch=existing?await fs.realpath(path.join(base,path.basename(existing))):await fs.mkdtemp(path.join(base,'native-smoke-'));
+if(existing&&(path.dirname(scratch)!==actualBase||!/^native-smoke-[a-z0-9]+$/i.test(path.basename(scratch))))throw Error('Invalid audit workspace');
+if(existing){
+  const initial=JSON.parse(await fs.readFile(path.join(scratch,'results.json'),'utf8'));
+  assert.equal(initial.openedWindow,true,'Run a fresh native smoke check first');
+  assert.equal(initial.originalUnchanged,true);
+}
 const service=new EditorService(scratch);
 await service.assertStopped();
 const originalSave=path.join(await savedGamesDirectory(),'Order of the Sinking Star');
@@ -72,6 +80,7 @@ try{
     if(state!=='starting')break;
     await delay(300);
   }
+  result.requestToWindowObservedMs=performance.now()-started;
   result.openedWindow=state==='window';
   assert.equal(state,'window','The native game did not open a window');
   await processState(true);
@@ -91,7 +100,7 @@ try{
   await service.assets?.dispose();
   const after=await originalState();
   result.originalUnchanged=JSON.stringify(before)===JSON.stringify(after);
-  await fs.writeFile(path.join(scratch,'results.json'),JSON.stringify(result,null,2));
+  if(!existing)await fs.writeFile(path.join(scratch,'results.json'),JSON.stringify(result,null,2));
   console.log(JSON.stringify({directory:path.basename(scratch),...result,before:undefined}));
   assert.deepEqual(after,before);
 }

@@ -67,6 +67,17 @@ export type ProjectReplayCheckpoint={
 type ProjectReplayReuse={from?:ProjectReplayCheckpoint;cache?:(checkpoint:ProjectReplayCheckpoint)=>void};
 export function applyProject(pkg:GamePackage,project:EditorProject,codec?:PropertyCodec,base?:EntityFile,reuse?:ProjectReplayReuse):EntityFile {
   validateProject(project);
+  return applyValidatedProject(pkg,project,codec,base,reuse);
+}
+
+// An appended preview must validate before cache lookup or encoding its
+// suffix. Replay the very same worker-owned snapshot without a second pass.
+export function prepareProjectReplay(project:EditorProject){
+  validateProject(project);
+  return (pkg:GamePackage,codec?:PropertyCodec,base?:EntityFile,reuse?:ProjectReplayReuse)=>
+    applyValidatedProject(pkg,project,codec,base,reuse);
+}
+function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:PropertyCodec,base?:EntityFile,reuse?:ProjectReplayReuse):EntityFile {
   const prior=reuse?.from;
   const f=prior?copyReplayBase(prior.file):base??(project.base?.kind==='blank'?(codec?blankFile(pkg,codec,project.base.width,project.base.height):(()=>{throw new Error('空白场景需要游戏类型信息');})()):parseEntities(pkg.get(`data-common/${project.template}.entities`)));
   const settings:LevelSettings={...prior?.settings};

@@ -1,4 +1,9 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
+import {test} from 'node:test';
+import {PreviewSession} from '../src/renderer/preview-session';
+import {createWorkbenchApi} from '../src/renderer/native-session';
+import {nativeWorkbench} from '../src/native-project';
+import type {NativeViewportPreviewRequest,NativeWorldIndex,NativeWorldProject} from '../src/v08-types';
+import type {EditorApi,LevelView,Vec3} from '../src/shared';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';
 import {createBlank,blankHeroId} from '../src/core/blank';
 import {scopedWorld} from '../src/core/runs';
 import type {ProjectReplayCheckpoint} from '../src/core/project';
@@ -86,4 +91,47 @@ test('native: 连续编辑复用操作前缀后，地形配色与原生记录仍
     assert.deepEqual(writeEntities(updated),writeEntities(replayed),operation.kind);
     assert.deepEqual(updated.terrainColors,replayed.terrainColors,operation.kind);
   }
+});
+
+test('native: 原版窗口合并后与同一范围的全量预览一致',{skip:!available||!fs.existsSync('dist/main/preview-worker.cjs')},async()=>{
+  const worker=new PreviewWorker(game,path.resolve('dist/main/preview-worker.cjs'));
+  try{
+    const legacy:NativeWorldProject={format:'sinking-star-native-world',version:4,id:'0123456789ab',name:'audit',
+      sourceHash:sha256(pkg!.buffer),sourceBuild:'native-test',base:'overworld',edits:{},levelEdits:{},assignments:[]};
+    const build=legacy.sourceBuild;
+    const index=await worker.request<NativeWorldIndex>('native-index',{project:legacy,build});
+    const world=nativeWorkbench(legacy,index),scene=world.id+':world';
+    const requests:NativeViewportPreviewRequest[]=[];
+    const bridge=createWorkbenchApi({nativePreviewUpdate:(request:NativeViewportPreviewRequest)=>{
+      requests.push(request);
+      return worker.request<PreviewDelta>('native-preview-update',{...request,build});
+    }} as EditorApi);
+    const session=new PreviewSession(bridge.api);
+    const range=(x:number)=>({min:[x,10,-8] as Vec3,max:[x+25,35,5] as Vec3,overview:false});
+    bridge.setRange(range(0));
+    const first=session.request(scene,{world});
+    await Promise.resolve();
+    bridge.setRange(range(10));
+    const obsolete=session.requestViewport(scene,{world},bridge.viewportRequest());
+    const finalRange=range(25);
+    bridge.setRange(finalRange);
+    const last=session.requestViewport(scene,{world},bridge.viewportRequest());
+    await first;
+    assert.equal(await obsolete,undefined);
+    const merged=await last;
+    assert.deepEqual(requests.map(r=>[r.revision,r.baseRevision,r.bounds?.min[0]]),[[1,undefined,0],[2,1,25]]);
+    const full=await worker.request<PreviewDelta>('native-preview-update',{...requests.at(-1),scene:'reference-window',baseRevision:undefined,build});
+    assert.ok(full.full);
+    const stable=(value:unknown)=>JSON.stringify(value,(_key,member)=>
+      member&&typeof member==='object'&&!Array.isArray(member)?
+        Object.fromEntries(Object.keys(member).sort().map(key=>[key,member[key]])):member);
+    assert.ok(merged);
+    const byCell=(cells:LevelView['terrain'])=>cells?.slice().sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x);
+    const byId=(entities:LevelView['entities'])=>entities.slice().sort((a,b)=>a.id-b.id);
+    for(const key of Object.keys(full.full) as (keyof LevelView)[]){
+      const actual:unknown=key==='terrain'?byCell(merged.terrain):key==='entities'?byId(merged.entities):merged[key];
+      const expected:unknown=key==='terrain'?byCell(full.full.terrain):key==='entities'?byId(full.full.entities):full.full[key];
+      assert.equal(sha256(stable(actual)??''),sha256(stable(expected)??''),key);
+    }
+  }finally{await worker.dispose();}
 });
