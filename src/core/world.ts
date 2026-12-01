@@ -12,7 +12,7 @@ import {waterLayout} from './water';
 import {appendVoxelTerrain} from './terrain';
 import {writeRuntimeEntities} from './runtime-views';
 import {plainTerrainMaterial} from '../terrain-paint';
-import {terrainFaceInset} from './terrain-paint';
+import {terrainMaterialTextures} from './terrain-paint';
 export type{WorldProject,WorldIssue}from'../shared';
 export interface WorldBuild {changes:Map<string,Buffer>;resources:{source:string;target:string}[];sceneData:Map<string,Buffer>;issues:WorldIssue[];levelNames:Record<string,string>;revision:number}
 import {mergeManifests} from './manifests';
@@ -130,7 +130,7 @@ export class WorldCompiler {
     }
     for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++)if(m.tiles[y*m.width+x]){
       const z=m.tiles[y*m.width+x]===2?1:0;
-      const tile=c.patch(this.move(this.bare('Inanimate',id()),[x,y,z]),{mesh:'Shape_Plane_Square_1',materials:[plainTerrainMaterial],...!preview&&terrainFaceInset,'tint_color_a.x':z?.28:.62,'tint_color_a.y':z?.35:.67,'tint_color_a.z':z?.39:.58,'orientation.x':0,'orientation.w':1});
+      const tile=c.patch(this.move(this.bare('Inanimate',id()),[x,y,z]),{mesh:'Shape_Plane_Square_1',materials:[plainTerrainMaterial],'tint_color_a.x':z?.28:.62,'tint_color_a.y':z?.35:.67,'tint_color_a.z':z?.39:.58,'orientation.x':0,'orientation.w':1});
       records.push(tile);
       if(z===1){
         for(const[dx,dy,qx,qy]of[[1,0,0,Math.SQRT1_2],[-1,0,0,-Math.SQRT1_2],[0,1,-Math.SQRT1_2,0],[0,-1,Math.SQRT1_2,0]]){
@@ -216,7 +216,7 @@ export class WorldCompiler {
       emptySceneData(name);
       const hub=this.mapFile(w,name,revision,spawn),refs=validateReferences(this.codec,hub);if(refs.length)throw new Error('大地图：'+refs.join('；'));
       changes.set(`data-common/${name}.entities`,writeRuntimeEntities(hub,this.codec));
-      changes.set(`data-common/${name}.level_manifest`,mergeManifests(['mirror_1','3d_intro_heroes',...(w.map.entries.some(e=>e.appearance)?['overworld']:[]),...w.map.entries.flatMap(e=>e.prototype?[e.prototype.template]:[]),...projectSources(mapProject(w))].map(t=>this.pkg.get(`data-common/${t}.level_manifest`).toString()),['Shape_Plane_Square_1','GAME_OVER_Entry_Locked_A','queen']));
+      changes.set(`data-common/${name}.level_manifest`,mergeManifests(['mirror_1','3d_intro_heroes',...(w.map.entries.some(e=>e.appearance)?['overworld']:[]),...w.map.entries.flatMap(e=>e.prototype?[e.prototype.template]:[]),...projectSources(mapProject(w))].map(t=>this.pkg.get(`data-common/${t}.level_manifest`).toString()),['Shape_Plane_Square_1','GAME_OVER_Entry_Locked_A','queen'],terrainMaterialTextures(hub)));
     }
     return{changes,resources,sceneData,issues,levelNames,revision};
   }

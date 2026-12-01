@@ -1,4 +1,4 @@
-import {faceKey,faceNormals,paletteColor,terrainTint,type TerrainFaceColors,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
+import {faceKey,faceNormals,floorFace,paletteColor,plainTerrainMaterial,terrainMaterialOptions,terrainTint,type TerrainFaceColors,type TerrainFaceMaterial,type TerrainFaceMaterials,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import type {Vec3} from '../shared';
 import {position,type EntityFile,type EntityRecord} from './entities';
 import type {PropertyCodec} from './properties';
@@ -42,40 +42,94 @@ function forEachSolid(codec:PropertyCodec,record:EntityRecord,visit:(cell:Vec3)=
 
 const neighborKey=(cell:Vec3,normal:Vec3)=>cell.map((n,i)=>n+normal[i]).join(',');
 
-// Keep a thin native seam around the overlay, including on high-contrast paint.
-export const terrainFaceInset={'scale.x':.99,'scale.y':.99};
 const paintedSurfaceFlags=524800;
 // White deliberately ignores entity colors. This native material multiplies
 // entity tint by a white texture, so painted surfaces remain untextured.
 export const paintSurfaceMaterial='BasicTint_A';
 
-export function runtimeTerrainFaces(codec:PropertyCodec,records:EntityRecord[]):EntityRecord[] {
-  const faces=new Map<EntityRecord,{neighbor:string;nativeSide:boolean}>();
+function surfaceFields(cell:Vec3,face:number,offset:number) {
+  const normal=faceNormals[face];
+  const [x,y,z]=cell.map((n,i)=>n+normal[i]*offset+(i===2?.5:0));
+  return {'position.x':x,'position.y':y,'position.z':z,'visual_position.x':x,'visual_position.y':y,'visual_position.z':z};
+}
+
+function newTerrainSurface(codec:PropertyCodec,typeIndex:number,id:number,cell:Vec3,face:number,offset:number,material:string) {
+  const rotation=new Quaternion().setFromUnitVectors(new Vector3(0,0,1),new Vector3(...faceNormals[face]));
+  return codec.patch({id,type:'Inanimate',typeIndex,diff:Buffer.from([0xfd])},{
+    entity_name:'editor_voxel_'+cell.join(','),mesh:'Shape_Plane_Square_1',materials:[material],
+    'orientation.x':rotation.x,'orientation.y':rotation.y,'orientation.z':rotation.z,'orientation.w':rotation.w,
+    ...surfaceFields(cell,face,offset)
+  });
+}
+
+function terrainSurfaceIds(records:EntityRecord[]) {
+  const used=new Set(records.map(r=>r.id));
+  let serial=paintIdNamespace*0x100000+1;
+  return ()=>{
+    while(used.has(serial))serial++;
+    if(serial>=(paintIdNamespace+1)*0x100000)throw Error('地形材质超过原生实体编号容量');
+    return serial++;
+  };
+}
+
+export function runtimeTerrainFaces(codec:PropertyCodec,file:EntityFile):EntityRecord[] {
+  const {records}=file;
+  const faces=new Map<EntityRecord,{cell:Vec3;face:number;neighbor:string;nativeSide:boolean}>();
   for(const record of records){
     if(record.type!=='Inanimate'||!record.diff.includes('editor_voxel_'))continue;
     const face=generatedFace(codec,record);
     if(!face||codec.get(record,'mesh','')!=='Shape_Plane_Square_1')continue;
     const nativeSide=face.face<4&&Number(codec.get(record,'entity_flags',0))!==paintedSurfaceFlags;
-    faces.set(record,{neighbor:neighborKey(face.cell,faceNormals[face.face]),nativeSide});
+    faces.set(record,{...face,neighbor:neighborKey(face.cell,faceNormals[face.face]),nativeSide});
   }
-  if(!faces.size)return records;
-
-  const neighbors=new Set([...faces.values()].map(face=>face.neighbor)),covered=new Set<string>();
-  for(const record of records){
-    if(record.type!=='Wall_Set')continue;
+  const walls=records.filter(record=>record.type==='Wall_Set');
+  const chunks=new Set(walls.filter(record=>record.diff.includes('editor_voxel_chunk')&&codec.get(record,'entity_name','')==='editor_voxel_chunk'));
+  if(!faces.size&&!chunks.size)return records;
+  const occupied=new Set<string>(),chunkCells:Vec3[]=[],wanted=new Set<string>();
+  for(const {cell,neighbor} of faces.values()){
+    wanted.add(cell.join(','));
+    wanted.add(neighbor);
+  }
+  for(const chunk of chunks)forEachSolid(codec,chunk,cell=>{
+    chunkCells.push(cell);
+    wanted.add(neighborKey(cell,faceNormals[floorFace]));
+    wanted.add(neighborKey(cell,faceNormals[5]));
+  });
+  for(const record of walls){
     forEachSolid(codec,record,cell=>{
       const key=cell.join(',');
-      if(neighbors.delete(key))covered.add(key);
+      if(wanted.delete(key))occupied.add(key);
     });
-    if(!neighbors.size)break;
+    if(!wanted.size)break;
   }
-  return records.flatMap(record=>{
+  const seen=new Set<string>();
+  const rendered=records.flatMap(record=>{
     const face=faces.get(record);
     if(!face)return [record];
     // Wall_Set already draws the unpainted sides and their native grid lines.
-    if(face.nativeSide||covered.has(face.neighbor))return [];
-    return [codec.patch(record,terrainFaceInset)];
+    const key=faceKey(face.cell,face.face);
+    if(face.nativeSide||!occupied.has(face.cell.join(','))||occupied.has(face.neighbor)||seen.has(key))return [];
+    seen.add(key);
+    return [record];
   });
+  const typeIndex=file.types.indexOf('Inanimate');
+  let next:(()=>number)|undefined;
+  // A chunk may have omitted a cap before an adjacent voxel was erased.
+  // Restore the cap in the runtime copy without changing replay record IDs.
+  for(const cell of chunkCells)for(const face of [floorFace,5]){
+    const key=faceKey(cell,face);
+    if(seen.has(key)||occupied.has(neighborKey(cell,faceNormals[face])))continue;
+    next??=terrainSurfaceIds(records);
+    rendered.push(newTerrainSurface(codec,typeIndex,next(),cell,face,.5,plainTerrainMaterial));
+    seen.add(key);
+  }
+  return rendered;
+}
+
+export function terrainMaterialTextures(file:EntityFile):string[] {
+  if(!file.terrainMaterials?.length)return [];
+  const used=new Set(file.terrainMaterials.map(row=>row.material));
+  return terrainMaterialOptions.filter(option=>used.has(option.material)).flatMap(option=>option.textures);
 }
 
 export interface TerrainPaintReplay {
@@ -84,12 +138,14 @@ export interface TerrainPaintReplay {
   added:EntityRecord[];
   colors:Map<string,TerrainFaceColors>;
   transfers:TerrainFacePaint[];
+  materials:Map<string,TerrainFaceMaterials>;
+  materialTransfers:TerrainFaceMaterial[];
 }
 
 /** Apply colours to the visual mesh after all geometry edits. Collision stays in Wall_Set. */
-export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:TerrainPalette,changes:Map<string,TerrainFacePaint>,previous?:TerrainPaintReplay,retain=false):TerrainPaintReplay|undefined {
+export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:TerrainPalette,changes:Map<string,TerrainFacePaint>,materials:Map<string,TerrainFaceMaterial>,previous?:TerrainPaintReplay,retain=false):TerrainPaintReplay|undefined {
   const paintAll=Object.keys(palette).length>0;
-  if(!paintAll&&!changes.size)return;
+  if(!paintAll&&!changes.size&&!materials.size)return;
   const sources=retain||previous?file.records.filter(record=>record.type==='Wall_Set'||record.type==='Inanimate'||(record.id>>>20)===paintIdNamespace):undefined;
   // Walls and the unpainted mesh determine the result. Other records using the
   // paint namespace also matter because they can change the allocation order.
@@ -98,11 +154,13 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
     for(const record of previous.added)file.records.push(record);
     file.terrainColors=previous.colors;
     file.terrainPaint=previous.transfers;
+    file.terrainFaceMaterials=previous.materials;
+    file.terrainMaterials=previous.materialTransfers;
     return previous;
   }
   const patched=retain?new Map<EntityRecord,EntityRecord>():undefined;
   const originalCount=file.records.length;
-  const chosen=new Set([...changes.values()].map(item=>item.cell.join(',')));
+  const chosen=new Set([...changes.values(),...materials.values()].map(item=>item.cell.join(',')));
   const occupied=new Set<string>(),editable=new Map<string,Vec3>(),art=new Map<string,number[]>();
   file.records.forEach((record,index)=>{
     if(record.type==='Wall_Set'){
@@ -120,29 +178,24 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
       art.set(key,rows);
     }
   });
-  const used=new Set(file.records.map(r=>r.id));
-  let serial=paintIdNamespace*0x100000+1;
-  const next=()=>{
-    while(used.has(serial))serial++;
-    if(serial>=(paintIdNamespace+1)*0x100000)throw Error('地形材质超过原生实体编号容量');
-    return serial++;
-  };
+  const next=terrainSurfaceIds(file.records);
   const typeIndex=file.types.indexOf('Inanimate');
   const faces=new Map<string,TerrainFaceColors>();
   const transfers:TerrainFacePaint[]=[];
+  const materialTransfers:TerrainFaceMaterial[]=[];
+  const faceMaterials=new Map<string,TerrainFaceMaterials>();
   for(const [key,cell] of editable){
     faceNormals.forEach((normal,face)=>{
       const id=faceKey(cell,face);
       const color=changes.get(id)?.color??paletteColor(palette,face);
-      if(!color||occupied.has(neighborKey(cell,normal)))return;
-      const [red,green,blue]=terrainTint(color);
+      const material=materials.get(id)?.material;
+      if((!color&&!material)||occupied.has(neighborKey(cell,normal)))return;
+      const [red,green,blue]=color?terrainTint(color):[1,1,1];
       // Place the static visual surface above the voxel's own surface. The
       // visual transform also needs to be saved for Inanimate records.
-      const [x,y,z]=cell.map((n,i)=>n+normal[i]*.51+(i===2?.5:0));
       const tint={
-        entity_flags:paintedSurfaceFlags,materials:[paintSurfaceMaterial],
-        'position.x':x,'position.y':y,'position.z':z,
-        'visual_position.x':x,'visual_position.y':y,'visual_position.z':z,
+        entity_flags:paintedSurfaceFlags,materials:[material??paintSurfaceMaterial],
+        ...surfaceFields(cell,face,.51),
         'tint_color_a.x':red,'tint_color_a.y':green,'tint_color_a.z':blue,
         'tint_color_b.x':red,'tint_color_b.y':green,'tint_color_b.z':blue,
       };
@@ -153,21 +206,24 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
           file.records[index]=painted;
           patched?.set(original,painted);
         }
-      }else{
-        const rotation=new Quaternion().setFromUnitVectors(new Vector3(0,0,1),new Vector3(...normal));
-        file.records.push(codec.patch({id:next(),type:'Inanimate',typeIndex,diff:Buffer.from([0xfd])},{
-          entity_name:'editor_voxel_'+key,mesh:'Shape_Plane_Square_1',
-          'orientation.x':rotation.x,'orientation.y':rotation.y,'orientation.z':rotation.z,'orientation.w':rotation.w,
-          ...tint
-        }));
+      }else file.records.push(codec.patch(newTerrainSurface(codec,typeIndex,next(),cell,face,.51,material??paintSurfaceMaterial),tint));
+      if(color){
+        let colors=faces.get(key);
+        if(!colors){colors={};faces.set(key,colors);}
+        colors[face]=color;
+        transfers.push({cell,face,color});
       }
-      let colors=faces.get(key);
-      if(!colors){colors={};faces.set(key,colors);}
-      colors[face]=color;
-      transfers.push({cell,face,color});
+      if(material){
+        let surfaces=faceMaterials.get(key);
+        if(!surfaces){surfaces={};faceMaterials.set(key,surfaces);}
+        surfaces[face]=material;
+        materialTransfers.push({cell,face,material});
+      }
     });
   }
   file.terrainColors=faces;
   file.terrainPaint=transfers;
-  if(patched&&sources)return {sources,patched,added:file.records.slice(originalCount),colors:faces,transfers};
+  file.terrainMaterials=materialTransfers;
+  file.terrainFaceMaterials=faceMaterials;
+  if(patched&&sources)return {sources,patched,added:file.records.slice(originalCount),colors:faces,transfers,materials:faceMaterials,materialTransfers};
 }

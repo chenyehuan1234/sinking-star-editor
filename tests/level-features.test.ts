@@ -8,7 +8,9 @@ import {parseEntities,position,writeEntities} from '../src/core/entities';
 import {ExeReflection} from '../src/core/reflection';
 import {PropertyCodec} from '../src/core/properties';
 import {applyProject,buildChanges,levelView,validateProject} from '../src/core/project';
-import {captureRegion,stampPaint,validateBundle} from '../src/core/regions';
+import {captureRegion,stampMaterials,stampPaint,validateBundle} from '../src/core/regions';
+import {appendVoxelTerrain,applyTerrain} from '../src/core/terrain';
+import {runtimeTerrainFaces} from '../src/core/terrain-paint';
 import {createBlank} from '../src/core/blank';
 import {configureCameraLayers} from '../src/core/camera';
 import {cameraFrame,patchPoseParameters} from '../src/camera-math';
@@ -18,7 +20,7 @@ import {singleWorld} from '../src/core/share';
 import {upgradeSpatialWorld} from '../src/world-space';
 import {levelSettingsFields} from '../src/level-settings';
 import {withPrismColors} from '../src/prism-settings';
-import {terrainPlacementFaces,terrainTint} from '../src/terrain-paint';
+import {terrainMaterialOptions,terrainPlacementFaces,terrainTint} from '../src/terrain-paint';
 import {changedPowerRooms,roomBoundaryOpacity,roomPowerObjects,roomPowerPreviewZ} from '../src/room-power';
 import {diffPreview} from '../src/preview-delta';
 import type {EditorProject,EditOp,Vec3} from '../src/shared';
@@ -38,6 +40,7 @@ test('验证时序字段与地形色，三棱镜保留非波段标志',()=>{
   assert.throws(()=>validateProject({...draft,operations:[{kind:'levelSettings',id:0,values:{lilyInterval:0}}]}),/超出范围/);
   assert.throws(()=>validateProject({...draft,operations:[{kind:'levelSettings',id:0,values:{per_screen_camera:1}}]}),/未知的关卡设置/);
   assert.throws(()=>validateProject({...draft,operations:[{kind:'terrainPaint',id:0,faces:[{cell:[0,0,0],face:5,color:'#fff'}]}]}),/刷色数据无效/);
+  assert.throws(()=>validateProject({...draft,operations:[{kind:'terrainPaint',id:0,materials:[{cell:[0,0,0],face:4,material:'unknown'}]}]}),/材质数据无效/);
   assert.equal(withPrismColors(4096+15,43),4096+43);
 });
 
@@ -286,8 +289,8 @@ test('游戏导出按最终地形剔除内部面，挖掉相邻格后外侧重�
   assert.ok(painted);
   const exportedPainted=out.records.find(record=>record.id===painted.id)!;
   for(const axis of ['x','y']){
-    assert.ok(Math.abs(Number(codec.get(exportedPainted,'scale.'+axis))-.99)<1e-6);
-    assert.ok(Math.abs(Number(codec.get(face(out,[1,1,3],[1,1,4])!,'scale.'+axis))-.99)<1e-6);
+    assert.equal(codec.get(exportedPainted,'scale.'+axis,1),1);
+    assert.equal(codec.get(face(out,[1,1,3],[1,1,4])!,'scale.'+axis,1),1);
   }
   for(const key of ['materials','tint_color_a.x','tint_color_a.y','tint_color_a.z'])assert.deepEqual(codec.get(exportedPainted,key),codec.get(painted,key));
   assert.deepEqual(out.records.filter(record=>record.type==='Wall_Set'),raw.records.filter(record=>record.type==='Wall_Set'));
@@ -295,4 +298,48 @@ test('游戏导出按最终地形剔除内部面，挖掉相邻格后外侧重�
   const carved=runtime({...project,operations:[...project.operations,change(2,1,2,false),change(1,1,3,false)]});
   assert.ok(face(carved,[1,1,2],[1.51,1,2.5]));
   assert.ok(face(carved,[1,1,2],[1,1,3]));
+});
+
+test('地形材质独立于刷色，存档重开、区域旋转和游戏资源依赖一致',{skip:!native},()=>{
+  const {pkg,codec,hash}=source();
+  const blank=createBlank(hash,'test',4,4);
+  const cell:Vec3=[0,0,-1];
+  const ground={cell,face:4,material:'Floor_Tile_A'} as const;
+  const wall={cell,face:1,material:'Brick_A'} as const;
+  const paint:EditOp={kind:'terrainPaint',id:0,faces:[{cell,face:4,color:'#177195'}],materials:[ground,wall]};
+  const project:EditorProject=JSON.parse(JSON.stringify({...blank,operations:[paint]}));
+  const file=applyProject(pkg,project,codec);
+  const view=()=>levelView(pkg,blank.template,file,codec);
+  const tile=view().terrain!.find(c=>c.x===0&&c.y===0)!;
+  assert.equal(tile.colors?.[4],'#177195');
+  assert.deepEqual(tile.materials,{1:'Brick_A',4:'Floor_Tile_A'});
+  const changes=buildChanges(pkg,project,codec);
+  const manifest=changes.get('data-common/'+project.name+'.level_manifest')!.toString();
+  for(const dependency of ['Floor_Tile_A-DIFFR','Brick_A-DIFFR','Shape_Plane_Square_1'])assert.ok(manifest.includes(dependency));
+  const nativeMaterials=new NativeMaterials(new GamePackage(fs.readFileSync(path.join(root,'data','materials.package'))));
+  for(const option of terrainMaterialOptions)assert.equal(nativeMaterials.material(option.material).map,option.textures[0]);
+  const output=parseEntities(changes.get('data-common/'+project.name+'.entities')!);
+  assert.ok(output.records.some(record=>record.type==='Inanimate'&&(codec.get(record,'materials') as string[])?.[0]==='Brick_A'));
+  const bundle=captureRegion(codec,file,project,{ids:[],bounds:{min:[0,0,0],max:[0,0,0]},volume:true},['mirror_1']);
+  const stamp={kind:'stamp' as const,id:900*0x100000+1,position:[9,9,2] as Vec3,yaw:90,bundle};
+  assert.deepEqual(stampMaterials(stamp).find(row=>row.material==='Brick_A'),{cell:[9,9,1],face:3,material:'Brick_A'});
+  const reset=applyProject(pkg,{...project,operations:[paint,{kind:'terrainPaint',id:0,materials:[{...ground,material:null}]}]},codec);
+  const resetTile=levelView(pkg,blank.template,reset,codec).terrain!.find(c=>c.x===0&&c.y===0)!;
+  assert.equal(resetTile.colors?.[4],'#177195');
+  assert.deepEqual(resetTile.materials,{1:'Brick_A'});
+});
+
+test('跨块及上下层擦除后恢复缺盖且不改动碰撞记录',{skip:!native},()=>{
+  const {pkg,codec}=source();
+  const file=parseEntities(pkg.get('data-common/3d_intro_heroes.entities'));
+  const prototype=file.records.find(record=>record.type==='Wall_Set'&&Number(codec.get(record,'wall_data.bits.count'))===1)!;
+  file.records=[];
+  let serial=900*0x100000+1;
+  appendVoxelTerrain(codec,file,[[15,0,0],[16,0,0],[16,0,1]],prototype,()=>serial++);
+  applyTerrain(pkg,codec,file,{kind:'terrain',id:0,cells:[{x:16,y:0,z:1,solid:false},{x:15,y:0,z:0,solid:false}]});
+  const runtime=runtimeTerrainFaces(codec,file);
+  const tops=runtime.filter(record=>record.type==='Inanimate'&&codec.get(record,'entity_name')==='editor_voxel_16,0,0'&&position(record)?.[2]===1);
+  assert.equal(tops.length,1);
+  assert.equal(codec.get(tops[0],'scale.x',1),1);
+  assert.deepEqual(runtime.filter(record=>record.type==='Wall_Set'),file.records.filter(record=>record.type==='Wall_Set'));
 });

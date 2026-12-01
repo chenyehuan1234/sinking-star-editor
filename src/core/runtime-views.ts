@@ -10,7 +10,7 @@ export function writeRuntimeEntities(file:EntityFile,c?:PropertyCodec):Buffer {
   const replacements=runtimeCharacterAnchors(c,file.records);
   const added:EntityRecord[]=[];
   const serialize=()=>{
-    const terrain=runtimeTerrainFaces(c,file.records);
+    const terrain=runtimeTerrainFaces(c,file);
     const records=replacements.size||added.length?[...terrain.map(r=>replacements.get(r.id)??r),...added]:terrain;
     return writeEntities({...file,records});
   };

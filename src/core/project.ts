@@ -5,7 +5,7 @@ import{applyWater,waterView,validateWaterOp,WATER_TEMPLATE}from'./water';
 import {validateEditor,gameplayWorld,gameplayProject} from '../editor-organization';
 import {validateSolution} from './solution';
 import{applyCharacterControl}from'./character-control';import{applyTopology,topologyView,validateTopology}from'./topology';
-import{applyStamp,stampPaint,validateBundle}from'./regions';
+import{applyStamp,stampMaterials,stampPaint,validateBundle}from'./regions';
 import { GamePackage } from './package';
 import { baseFields, canEdit, EDITABLE, parseEntities, patchTransform, position, yawOf, type EntityFile } from './entities';
 import type { EditorProject, LevelView, Vec3 } from '../shared';
@@ -15,8 +15,8 @@ import {editableType,placeNative} from './placement';
 import {objectFields,validateNativeProperties,nativeFieldDefault} from './object-catalog';
 import {applyLevelSettings,levelSettingsView} from './level-settings';
 import {validateLevelSettings,type LevelSettings} from '../level-settings';
-import {applyTerrainPaint,generatedTerrainName,paintSurfaceTemplate,type TerrainPaintReplay} from './terrain-paint';
-import {faceKey,faceNormals,validateTerrainFaces,validateTerrainPalette,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
+import {applyTerrainPaint,generatedTerrainName,paintSurfaceTemplate,terrainMaterialTextures,type TerrainPaintReplay} from './terrain-paint';
+import {faceKey,faceNormals,validateTerrainFaces,validateTerrainMaterials,validateTerrainPalette,type TerrainFaceMaterial,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import {defaultPrismColors} from '../prism-settings';
 import {applyTerrain} from './terrain';
 import {writeRuntimeEntities} from './runtime-views';
@@ -36,9 +36,10 @@ export function validateProject(value: unknown): asserts value is EditorProject 
     if(!o||!['terrainPaint','levelSettings','water','waterCreate','waterResize','control','stamp','transform','clone','delete','properties','prefab','terrain','profile','duplicate'].includes(o.kind)||!Number.isInteger(o.id)||o.id<0||o.id>0xffffffff)throw new Error('无效的编辑操作');
     if(o.kind==='levelSettings')validateLevelSettings(o.values);
     if(o.kind==='terrainPaint'){
-      if(o.defaults===undefined&&o.faces===undefined)throw Error('缺少地形颜色');
+      if(o.defaults===undefined&&o.faces===undefined&&o.materials===undefined)throw Error('缺少地形外观');
       if(o.defaults!==undefined)validateTerrainPalette(o.defaults);
       if(o.faces!==undefined)validateTerrainFaces(o.faces,4096);
+      if(o.materials!==undefined)validateTerrainMaterials(o.materials,4096);
     }
     if(o.kind==='water'||o.kind==='waterCreate'||o.kind==='waterResize')validateWaterOp(o);
     if(o.kind==='control'&&(!Array.isArray(o.ids)||!o.ids.includes(o.id)||!o.ids.length||o.ids.length>2000||new Set(o.ids).size!==o.ids.length||o.ids.some(id=>!Number.isInteger(id)||id<1||id>0xffffffff)||o.targetId!==undefined&&(!Number.isInteger(o.targetId)||o.targetId<1||o.targetId>0xffffffff)))throw Error('原生角色控制设置无效');
@@ -62,7 +63,7 @@ import {copyReplayBase,ReplayError} from './compatible-preview';
 
 export function validName(s: unknown): s is string {return typeof s==='string'&&/^[a-zA-Z0-9_.-]{1,100}$/.test(s)&&s!=='.'&&!s.includes('..');}
 export type ProjectReplayCheckpoint={
-  count:number;file:EntityFile;settings:LevelSettings;palette:TerrainPalette;paint:Map<string,TerrainFacePaint>;terrainPaint?:TerrainPaintReplay;
+  count:number;file:EntityFile;settings:LevelSettings;palette:TerrainPalette;paint:Map<string,TerrainFacePaint>;materials:Map<string,TerrainFaceMaterial>;terrainPaint?:TerrainPaintReplay;
 };
 type ProjectReplayReuse={from?:ProjectReplayCheckpoint;cache?:(checkpoint:ProjectReplayCheckpoint)=>void};
 export function applyProject(pkg:GamePackage,project:EditorProject,codec?:PropertyCodec,base?:EntityFile,reuse?:ProjectReplayReuse):EntityFile {
@@ -83,17 +84,20 @@ function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:Prop
   const settings:LevelSettings={...prior?.settings};
   let palette:TerrainPalette=prior?.palette??{};
   let paint=prior?.paint??new Map<string,TerrainFacePaint>();
+  let materials=prior?.materials??new Map<string,TerrainFaceMaterial>();
+  const editMaterials=()=>{if(materials===prior?.materials)materials=new Map(materials);};
+  const applyMaterials=(rows:TerrainFaceMaterial[])=>{editMaterials();for(const row of rows){const key=faceKey(row.cell,row.face);if(row.material===null)materials.delete(key);else materials.set(key,row);}};
   function editPaint(){if(paint===prior?.paint)paint=new Map(paint);}
   const applyPaint=(rows:TerrainFacePaint[])=>{editPaint();for(const row of rows){const key=faceKey(row.cell,row.face);if(row.color===null)paint.delete(key);else paint.set(key,row);}};
   for(let operationIndex=prior?.count??0;operationIndex<project.operations.length;operationIndex++)try{
     const o=project.operations[operationIndex];
-    if(o.kind==='terrainPaint'){if(o.defaults!==undefined)palette=o.defaults;if(o.faces)applyPaint(o.faces);continue;}
+    if(o.kind==='terrainPaint'){if(o.defaults!==undefined)palette=o.defaults;if(o.faces)applyPaint(o.faces);if(o.materials)applyMaterials(o.materials);continue;}
     if(o.kind==='levelSettings'){if(!codec)throw Error('关卡设置需要原生类型信息');Object.assign(settings,o.values);continue;}
     if(o.kind==='water'||o.kind==='waterCreate'||o.kind==='waterResize'){if(!codec)throw Error('水流编辑需要原生类型信息');applyWater(pkg,codec,f,o);continue;}
     if(o.kind==='control'){if(!codec)throw Error('角色同步控制需要原生类型信息');applyCharacterControl(codec,f,o);continue;}
-    if(o.kind==='stamp'){if(!codec)throw new Error('区域放置需要类型信息');applyStamp(pkg,codec,f,o);if(o.bundle.terrainPaint?.length)applyPaint(stampPaint(o));continue;}
+    if(o.kind==='stamp'){if(!codec)throw new Error('区域放置需要类型信息');applyStamp(pkg,codec,f,o);if(o.bundle.terrainPaint?.length)applyPaint(stampPaint(o));if(o.bundle.terrainMaterials?.length)applyMaterials(stampMaterials(o));continue;}
     if(o.kind==='duplicate'){if(!codec)throw new Error('批量复制需要类型信息');if(o.copies.some(p=>!editableType(f.records.find(r=>r.id===p.id)?.type??'')))throw new Error('不能复制内部对象');duplicateRecords(codec,f,o);continue;}
-    if(o.kind==='terrain'){if(!codec)throw new Error('地形编辑需要游戏类型信息');applyTerrain(pkg,codec,f,o);for(const {x,y,z,solid} of o.cells)if(!solid){editPaint();faceNormals.forEach((_,face)=>paint.delete(faceKey([x,y,z],face)));}continue;}
+    if(o.kind==='terrain'){if(!codec)throw new Error('地形编辑需要游戏类型信息');applyTerrain(pkg,codec,f,o);for(const {x,y,z,solid} of o.cells)if(!solid){editPaint();editMaterials();faceNormals.forEach((_,face)=>{const key=faceKey([x,y,z],face);paint.delete(key);materials.delete(key);});}continue;}
     if(o.kind==='prefab'){
       if(!codec)throw new Error('机关预设需要游戏反射信息');
       placeNative(pkg,codec,f,o);continue;
@@ -133,15 +137,15 @@ function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:Prop
   }catch(error){throw new ReplayError('operation',error,operationIndex);}
   // Keep the operation result before the derived terrain colors, camera and
   // topology are applied, so the next preview can safely append more edits.
-  const checkpoint=reuse?.cache?{count:project.operations.length,file:copyReplayBase(f),settings,palette,paint}:undefined;
+  const checkpoint=reuse?.cache?{count:project.operations.length,file:copyReplayBase(f),settings,palette,paint,materials}:undefined;
   let terrainPaint:TerrainPaintReplay|undefined;
   if(project.base?.kind==='blank'&&codec&&!project.topology)updateBlankBounds(codec,f);
-  if(!codec&&(paint.size||Object.keys(palette).length))throw Error('地形配色需要原生类型信息');
+  if(!codec&&(paint.size||materials.size||Object.keys(palette).length))throw Error('地形配色需要原生类型信息');
   if(codec){
     try{applyLevelSettings(codec,f,settings);}catch(error){throw new ReplayError('levelSettings',error);}
     try{applyTopology(codec,f,project.topology);}catch(error){throw new ReplayError('topology',error);}
     try{applyCamera(codec,f,project.camera,pkg);}catch(error){throw new ReplayError('camera',error);}
-    try{terrainPaint=applyTerrainPaint(codec,f,palette,paint,palette===prior?.palette&&paint===prior?.paint?prior?.terrainPaint:undefined,!!checkpoint);}catch(error){throw new ReplayError('terrainPaint',error);}
+    try{terrainPaint=applyTerrainPaint(codec,f,palette,paint,materials,palette===prior?.palette&&paint===prior?.paint&&materials===prior?.materials?prior?.terrainPaint:undefined,!!checkpoint);}catch(error){throw new ReplayError('terrainPaint',error);}
     // Resolve authoring IDs after camera edits. Native named links then follow a
     // rename without an old rename in history redirecting a newer association.
     const links=new Map<number,{target:number;operationIndex:number}>();
@@ -157,7 +161,7 @@ export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:Pr
   if(!validName(name))throw new Error('无效关卡名称');
   const f=file??parseEntities(pkg.get(`data-common/${name}.entities`));
   const walls=codec?f.records.filter(r=>r.type==='Wall_Set'):[];
-  const previousWalls=previous&&!bounds&&f.terrainColors===previous.file.terrainColors?previous.file.records.filter(r=>r.type==='Wall_Set'):undefined;
+  const previousWalls=previous&&!bounds&&f.terrainColors===previous.file.terrainColors&&f.terrainFaceMaterials===previous.file.terrainFaceMaterials?previous.file.records.filter(r=>r.type==='Wall_Set'):undefined;
   const reuseTerrain=previousWalls?.length===walls.length&&walls.every((record,index)=>record===previousWalls[index]);
   const terrain:NonNullable<LevelView['terrain']>=reuseTerrain?previous!.view.terrain??[]:[];
   if(codec&&!reuseTerrain)for(const r of walls){
@@ -168,8 +172,10 @@ export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:Pr
     const terrainLimit=bounds||generated?Infinity:30000,corner=[p[0]+cx,p[1]+cy,p[2]+cz+1],dims=[sx,sy,sz],lo=dims.map((_,i)=>bounds?Math.max(0,Math.ceil(bounds.min[i]-corner[i])):0),hi=dims.map((n,i)=>bounds?Math.min(n-1,Math.floor(bounds.max[i]-corner[i])):n-1);
     for(let z=lo[2];z<=hi[2]&&terrain.length<terrainLimit;z++)for(let y=lo[1];y<=hi[1]&&terrain.length<terrainLimit;y++)for(let x=lo[0];x<=hi[0]&&terrain.length<terrainLimit;x++){const i=(z*sy+y)*sx+x;if(((bits[i>>6]??0n)&(1n<<BigInt(i%64)))!==0n){
       const cell={id:r.id,x:corner[0]+x,y:corner[1]+y,z:corner[2]+z};
-      const colors=generated?f.terrainColors?.get([cell.x,cell.y,cell.z-1].join(',')):undefined;
-      terrain.push(generated?{...cell,paintable:true,...(colors?{colors}:{})}:cell);
+      const key=generated?[cell.x,cell.y,cell.z-1].join(','):undefined;
+      const colors=key?f.terrainColors?.get(key):undefined;
+      const materials=key?f.terrainFaceMaterials?.get(key):undefined;
+      terrain.push(generated?{...cell,paintable:true,...(colors?{colors}:{}),...(materials?{materials}:{})}:cell);
     }}
   }
   const oceans=f.records.filter(record=>record.type==='Ocean_Map');
@@ -219,6 +225,7 @@ export function renameSettings(file:EntityFile,from:string,to:string):void {
   r.diff=Buffer.concat([r.diff.subarray(0,start),head,Buffer.from(to),r.diff.subarray(end)]);
 }
 export function levelManifest(pkg:GamePackage,p:EditorProject,file:EntityFile,codec?:PropertyCodec):Buffer {
+  const textures=terrainMaterialTextures(file);
   if(p.base?.kind==='blank'&&codec){
     // A blank scene keeps only its actual models in the initial preload list.
     // Material textures and dynamically spawned assets are resolved by the game.
@@ -227,10 +234,10 @@ export function levelManifest(pkg:GamePackage,p:EditorProject,file:EntityFile,co
       const mesh=codec.get(record,'mesh','');
       if(typeof mesh==='string'&&mesh)meshes.add(mesh);
     }
-    return mergeManifests([], [...meshes]);
+    return mergeManifests([], [...meshes],textures);
   }
   const sources=projectSources(p);
-  return sources.length===1?pkg.get(`data-common/${p.template}.level_manifest`):mergeManifests(sources.map(n=>pkg.get(`data-common/${n}.level_manifest`).toString()));
+  return sources.length===1&&!textures.length?pkg.get(`data-common/${p.template}.level_manifest`):mergeManifests(sources.map(n=>pkg.get(`data-common/${n}.level_manifest`).toString()),textures.length?['Shape_Plane_Square_1']:[],textures);
 }
 
 export function buildChanges(pkg:GamePackage,p:EditorProject,codec?:PropertyCodec):Map<string,Buffer> {
@@ -240,4 +247,4 @@ export function buildChanges(pkg:GamePackage,p:EditorProject,codec?:PropertyCode
   const manifest=levelManifest(pkg,p,f,codec);
   return new Map([[`data-common/${p.name}.entities`,writeRuntimeEntities(f,codec)],[`data-common/${p.name}.level_manifest`,manifest]]);
 }
-export function projectSources(p:EditorProject){return[...new Set([p.template,...p.operations.some(o=>o.kind==='terrainPaint'||o.kind==='stamp'&&!!o.bundle.terrainPaint?.length)?[paintSurfaceTemplate]:[],...(p.camera?.edits??[]).flatMap(e=>e.kind==='clone'&&e.sourceTemplate?[e.sourceTemplate]:[]),...p.operations.flatMap(o=>o.kind==='waterCreate'?['mirror_1',WATER_TEMPLATE]:o.kind==='stamp'?o.bundle.sources:o.kind==='prefab'||o.kind==='profile'?[o.template]:o.kind==='properties'&&o.sourceTemplate?[o.sourceTemplate]:[]),...p.base?.kind==='blank'||p.operations.some(o=>o.kind==='terrain'||o.kind==='stamp')?['3d_intro_heroes','heroes1_1']:[]])];}
+export function projectSources(p:EditorProject){return[...new Set([p.template,...p.operations.some(o=>o.kind==='terrainPaint'||o.kind==='stamp'&&Boolean(o.bundle.terrainPaint?.length||o.bundle.terrainMaterials?.length))?[paintSurfaceTemplate]:[],...(p.camera?.edits??[]).flatMap(e=>e.kind==='clone'&&e.sourceTemplate?[e.sourceTemplate]:[]),...p.operations.flatMap(o=>o.kind==='waterCreate'?['mirror_1',WATER_TEMPLATE]:o.kind==='stamp'?o.bundle.sources:o.kind==='prefab'||o.kind==='profile'?[o.template]:o.kind==='properties'&&o.sourceTemplate?[o.sourceTemplate]:[]),...p.base?.kind==='blank'||p.operations.some(o=>o.kind==='terrain'||o.kind==='stamp')?['3d_intro_heroes','heroes1_1']:[]])];}

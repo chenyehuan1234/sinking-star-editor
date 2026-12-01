@@ -1,3 +1,19 @@
+# v0.14.9 · 地形材质与渲染修复
+
+## 中文
+
+- **地板和墙壁可以选材质。** 在素材卡片的「放置参数」里分别选择纯色、石砖、花纹地砖、鹅卵石、砖墙、木板或铁板。默认保持纯色，地板与墙壁分别记住放置选项。
+- **新增「刷材质」。** 从画布工具栏启动，单击或拖框涂刷编辑器生成的地形面。选「纯色（无纹理）」可移除材质并保留原来的刷色。保存和区域复制会保留材质，旋转区域时材质随所在面旋转。
+- **修复地形格缝和缺面。** 游戏导出取消额外缩小的覆盖面，纯色地形仍显示原生格线。删除相邻体素时补齐重新露出的地形盖面。编辑器预览保留自己的格线，并根据本地模型覆盖显示基础地形，减少混合原版地形与新建地形时出现的缺面。
+
+## English
+
+- **Floor and wall materials.** Choose solid color, stone tile, patterned tile, cobblestone, brick, wood planks, or iron plate in Placement Parameters. Solid color is the default, and floor and wall selections are remembered independently.
+- **Paint Material.** Click or drag a rectangle to paint terrain created in the editor. Choose Solid color (no texture) to remove the texture while retaining the existing color. Materials persist when saving and copying regions, and rotate with the surfaces they are applied to.
+- **Terrain seams and missing faces.** Game export drops the extra inset on generated surface overlays while retaining the native grid on plain terrain. Removing adjacent voxels restores exposed caps. The editor keeps its own grid and uses local native model coverage to reduce missing surfaces in mixed scenes.
+
+---
+
 # v0.14.8 · 工程地形编辑与试玩性能优化
 
 ## 中文

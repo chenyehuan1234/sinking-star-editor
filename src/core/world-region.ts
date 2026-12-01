@@ -3,7 +3,7 @@ import type {EditorProject,RegionBundle,RegionEntrance,RegionLevelLink,RegionPas
 import type {EntityFile} from './entities';
 import type {PropertyCodec} from './properties';
 import {position} from './entities';
-import {captureRegion,stampPaint,validateRegionTransfer} from './regions';
+import {captureRegion,stampMaterials,stampPaint,validateRegionTransfer} from './regions';
 import {regionPoint,regionCorners} from '../region-placement';
 import {cellKey,upgradeSpatialWorld,worldContains,worldExpansion,worldTerrain,worldVerticalBounds} from '../world-space';
 import {waterLayout,waterView} from './water';
@@ -182,8 +182,11 @@ export function pasteWorldRegion(codec:PropertyCodec,file:EntityFile,request:Reg
     worldTerrain(world.map,bundle.terrain.map(placed),true);
     const colors=stampPaint(stamp);
     for(let i=0;i<colors.length;i+=4096)(world.map.objects??=[]).push({kind:'terrainPaint',id:0,faces:colors.slice(i,i+4096)});
+    const materials=stampMaterials(stamp);
+    for(let i=0;i<materials.length;i+=4096)(world.map.objects??=[]).push({kind:'terrainPaint',id:0,materials:materials.slice(i,i+4096)});
     stamp.bundle.terrain=[];
     delete stamp.bundle.terrainPaint;
+    delete stamp.bundle.terrainMaterials;
     const inserted:WorldEntry[]=accepted.map(e=>{
       const [x,y,z]=entryPoint(e);
       return {id:copiedEntries.get(e.id)!,title:e.title,levelId:levelIds.get(e.levelId)!,x,y,z,appearance:e.appearance,
