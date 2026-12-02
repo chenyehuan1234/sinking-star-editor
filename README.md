@@ -82,11 +82,19 @@ Use **Import → AI Import** in My Projects or the Level Library. Copy a prompt 
 
 Choose a level count in the prompt library to generate up to 20 levels in a single JSON document. You can preview each level and import them together as separate library entries.
 
-在提示词库选择「生成关卡数」，一份 JSON 最多可包含 20 关。导入时可逐关预览，一次收录为多个独立关卡条目。
+在提示词库可选择让 AI 一次生成 1–20 关。导入整组 JSON 时可逐关预览，一次收录为多个独立关卡条目。
 
 Use the same `at` for objects that share a cell. The prompts list the supported combinations. A gate with `"inverted": true` closes when all linked ordinary pressure switches are pressed.
 
 共格的物件分别写入 `objects`，使用相同的 `at`。支持的组合见提示词。门闸设为 `"inverted": true` 后，在同频道普通压力开关全部压下时关闭。
+
+The v3 format also covers skipping stones, elevators, linked teleporters, spawners and multi-target activators, monster gates, and vertical beam emitters. Use the Full Format Reference prompt for fields and examples.
+
+v3 也可以写飞石和可镜像飞石、升降平台、带目标的传送器、生成器和多目标激活器、怪物门闸、上下发射的光束。具体字段和示例可从提示词库的「完整规范」复制。
+
+**Export Entire Level Group** writes a single AI Level JSON v3 file for the group. Reopen it with AI Import to import the whole batch. The conversion report lists features that need manual restoration. To examine original coordinates and native properties, choose **Level Reference JSON for AI** in **Export and Share** and use the [AI level study guide](docs/AI-LEVEL-STUDY.md).
+
+「导出整组关卡」默认将可转换的关卡集中保存到一份 AI 关卡 JSON v3，可以用「AI 导入」整批打开。转换报告会列出需要手工补回的内容。需要查看原生坐标和属性时，可在「导出与分享」中选择「关卡资料 JSON（供 AI 阅读）」，并参考[关卡资料阅读指南](docs/AI-LEVEL-STUDY.md)。
 
 ## Level library and community / 关卡库与社区
 

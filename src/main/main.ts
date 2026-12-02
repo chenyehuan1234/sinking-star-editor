@@ -1,7 +1,7 @@
 import {nativeRegions} from '../core/native-regions';
 import {nativeWorkbench,nativeDocument} from '../native-project';
 import {exportDocument} from '../core/export-scope';
-import type {ExportRequest} from '../export-types';
+import {exportFormats,type ExportRequest} from '../export-types';
 import {StorageManager} from './storage';
 import {TestProfiles} from './test-profiles';
 import {validateNativeWorld} from '../core/native-world';
@@ -196,8 +196,8 @@ if(lock)app.whenReady().then(async()=>{
   });
   const storage=()=>new StorageManager(service.workspace,app.isPackaged?(path.basename(installRoot)==='win-unpacked'?path.dirname(path.dirname(installRoot)):undefined):installRoot,async()=>{if(process.platform!=='win32')return[process.execPath];const r=await promisify(execFile)('powershell.exe',['-NoProfile','-Command',"[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); @(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq '沉星之序关卡编辑器.exe' -or $_.Name -eq 'electron.exe' -or $_.Name -eq 'sinking_star.exe' -or $_.Name -eq 'SinkingStarPlaytest.exe') } | ForEach-Object { $_.ExecutablePath; if ($_.CommandLine -match '--app-path=\"([^\"]+)\"') { $Matches[1] } }) | ConvertTo-Json -Compress"],{windowsHide:true});const parsed=JSON.parse(r.stdout.trim()||'[]');return [...(Array.isArray(parsed)?parsed:[parsed]),process.execPath].filter((p):p is string=>typeof p==='string');},()=>[...projectPaths.values(),...nativePaths.values()]);
   let storageManager=storage();const profiles=()=>new TestProfiles(service.workspace);
-  handle('exportDesign',async(r:ExportRequest)=>{if(!r||!['project','runtime','study'].includes(r.format))throw Error('导出类型无效');
-    if(r.format==='study'){
+  handle('exportDesign',async(r:ExportRequest)=>{if(!r||!exportFormats.includes(r.format))throw Error('导出类型无效');
+    if(r.format==='study'||r.format==='ai-v3'){
       const project=r.project;
       const levels=project.format==='sinking-star-world'?project.levels:project.scenes??[];
       const groups=project.format==='sinking-star-world'?project.levelGroups:project.directory;
@@ -206,7 +206,9 @@ if(lock)app.whenReady().then(async()=>{
       const groupId=selected[0]?.folderId;
       const group=r.scope.mode==='subset'&&groupId&&selected.every(level=>level.folderId===groupId)?groups?.find(group=>group.id===groupId):undefined;
       const title=group?group.title:r.scope.mode==='single'&&selected[0]?selected[0].title:project.name;
-      const result=await dialog.showSaveDialog(parent(),{title:projectWindows.text('关卡资料 JSON（供 AI 阅读）'),defaultPath:(title||'levels').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.level-study.json',filters:[{name:'JSON',extensions:['json']}]});
+      const ai=r.format==='ai-v3';
+      const result=await dialog.showSaveDialog(parent(),{title:projectWindows.text(ai?'AI 关卡 JSON（v3）':'关卡资料 JSON（供 AI 阅读）'),
+        defaultPath:(title||'levels').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+(ai?'.ai-levels.json':'.level-study.json'),filters:[{name:'JSON',extensions:['json']}]});
       if(result.canceled||!result.filePath)return null;
       return service.exportDesign(r,await projectWindows.fileAvailable(tab(),result.filePath));
     }

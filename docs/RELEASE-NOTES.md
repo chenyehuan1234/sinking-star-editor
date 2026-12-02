@@ -1,3 +1,23 @@
+# v0.14.10 · AI 关卡机关与整组导出
+
+## 中文
+
+- **AI v3 新增机关。** 支持飞石与可镜像飞石，可选三档速度。电梯会自动建立升降平台和上下端，可设置起始端及每格运行时间。小型传送器和快速旅行传送器可指向落点或互连。生成器按物件 ID 绑定，一台激活器可关联 1–16 个生成器。支持怪物门闸及沿 Z 轴向上、向下发射的光束。
+- **整组关卡默认导出为一份 v3 JSON。** 可用「AI 导入」一次收录，超过 20 关也在同一份文件里。转换会检查原生机关引用。无法表达的结构和跳过的关卡会写入转换报告。
+- **新增关卡资料阅读指南。** 「关卡资料 JSON（供 AI 阅读）」保留原生字段，现附逐关索引和阅读说明。指南说明坐标、水流、机关引用及如何改写为 v3。
+- **改进提示词和导入。** 双语完整规范和示例包含新增机关，说明立体地形、支撑和方向规则。修复斜向光束复选框的尺寸和对齐。JSON 文件或粘贴导入发现原生构建错误时，会指出失败关卡。
+- **修复地板和墙壁的中键取样。** 连续铺设沿用取样面的颜色和材质，白模也可取样，素材卡的默认配置继续保留。
+
+## English
+
+- **New AI v3 mechanisms.** Add regular and mirrorable skipping stones with three speed settings, elevators with linked landings and configurable travel time, small and fast-travel teleporters, spawners and activators, monster gates, and vertical beam emitters. One activator can link up to 16 spawners.
+- **Export an entire level group as one v3 JSON file.** Reopen that file with AI Import, including groups larger than 20 levels. The conversion checks native links and lists unsupported features and skipped levels in its report.
+- **New guide for AI level reference exports.** Reference JSON includes a level index and reading instructions for native coordinates, water currents, object links, and adaptation to v3.
+- **Improved prompts and import feedback.** The bilingual format reference and examples cover the new mechanisms and clarify 3D layout rules. The diagonal-beam checkbox aligns with its label. File and paste imports identify levels that fail native construction.
+- **Fixed middle-click terrain sampling.** Floor and wall placement uses the sampled face color and material, including untextured surfaces, while retaining the saved asset settings.
+
+---
+
 # v0.14.9 · 地形材质与渲染修复
 
 ## 中文

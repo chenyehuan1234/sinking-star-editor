@@ -2,15 +2,16 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Matrix4,OrthographicCamera,PerspectiveCamera,Vector3} from 'three';
 import {projectScreenSegment} from '../src/screen-line-projection';
-import {terrainFaceColor} from '../src/terrain-paint';
+import {terrainFaceAppearance,type TerrainFaceMaterials} from '../src/terrain-paint';
 
-test('地形取样使用命中面颜色，未刷色面采用关卡默认色和中性色',()=>{
-  const cells=[{x:2,y:3,z:5,colors:{4:'#23a98d',0:'#b4673e'}}];
-  assert.equal(terrainFaceColor(cells,[2,3,4],[0,0,1],{floor:'#ffffff'}),'#23a98d');
-  assert.equal(terrainFaceColor(cells,[2,3,4],[1,0,0],{wall:'#ffffff'}),'#b4673e');
-  assert.equal(terrainFaceColor(cells,[2,3,4],[-1,0,0],{wall:'#738fad'}),'#738fad');
-  assert.equal(terrainFaceColor(cells,[2,3,4],[-1,0,0]),'#84978b');
-  assert.equal(terrainFaceColor([{x:2,y:3,z:-2,colors:{4:'#aa6655'}}],[2,3,-3],[0,0,1]),'#aa6655');
+test('地形取样使用命中面的颜色和材质，保留未刷色和白模状态',()=>{
+  const materials:TerrainFaceMaterials={4:'Floor_Tile_A',0:'Brick_A'};
+  const cells=[{x:2,y:3,z:5,colors:{4:'#23a98d',0:'#b4673e'},materials}];
+  assert.deepEqual(terrainFaceAppearance(cells,[2,3,4],[0,0,1],{floor:'#ffffff'}),{color:'#23a98d',material:'Floor_Tile_A'});
+  assert.deepEqual(terrainFaceAppearance(cells,[2,3,4],[1,0,0],{wall:'#ffffff'}),{color:'#b4673e',material:'Brick_A'});
+  assert.deepEqual(terrainFaceAppearance(cells,[2,3,4],[-1,0,0],{wall:'#738fad'}),{color:'#738fad',material:undefined});
+  assert.deepEqual(terrainFaceAppearance(cells,[2,3,4],[-1,0,0]),{color:undefined,material:undefined});
+  assert.equal(terrainFaceAppearance([{x:2,y:3,z:-2,colors:{4:'#aa6655'}}],[2,3,-3],[0,0,1]).color,'#aa6655');
 });
 
 test('边界投影裁去相机背面和近裁面外部分，输出始终处于视口内',()=>{

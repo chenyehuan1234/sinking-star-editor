@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {crc32,deflateRawSync} from 'node:zlib';
-import {aiArtifacts,aiBeamColors,aiHeroPresets,aiGateDirections,aiLayeredLevelVersion,aiLevelBatchFormat,aiLevelLimits,aiLevelVersion,aiWardrobeEquipment,aiWardrobeRoles,parseAiLevel,parseAiLevelDocument,type AiLevel} from '../src/ai-level';
+import {aiArtifacts,aiBeamColors,aiHeroPresets,aiGateDirections,aiLayeredLevelVersion,aiLevelBatchFormat,aiLevelVersion,aiWardrobeEquipment,aiWardrobeRoles,parseAiLevel,parseAiLevelDocument,type AiLevel} from '../src/ai-level';
 import {aiPromptExamples,aiPromptIds,aiPromptMaterial} from '../src/ai-level-prompts';
 import {AiLevelConversionError,buildAiLevel} from '../src/core/ai-level';
 import {buildObjectCatalog} from '../src/core/object-catalog';
@@ -58,10 +58,23 @@ test('AI 多关识别批次和数组，按输出顺序保留关卡并定位每�
   const malformed=parseAiLevelDocument(JSON.stringify({...batch,levels:[examples(),{...second,objects:[...second.objects,{type:'rock',at:[-1,0]}]}]}));
   assert.ok('issues' in malformed&&malformed.issues.some(issue=>issue.path==='$.levels[1].objects[7].at'));
   assert.ok('issues' in parseAiLevelDocument('[]'));
-  const over=parseAiLevelDocument(JSON.stringify(Array.from({length:aiLevelLimits.levels+1},examples)));
-  assert.ok('issues' in over&&over.issues[0].path==='$');
+  const many=Array.from({length:23},examples);
+  const largeBatch=parseAiLevelDocument(JSON.stringify({...batch,levels:many}));
+  assert.ok('levels' in largeBatch);
+  assert.equal(largeBatch.levels.length,23);
+  const lateError=parseAiLevelDocument(JSON.stringify([...many,{...second,objects:[]}]));
+  assert.ok('issues' in lateError&&lateError.issues.some(issue=>issue.path==='$[23].objects'));
   const single=parseAiLevelDocument(JSON.stringify(examples()));
   assert.ok('levels' in single&&single.levels[0].path==='$');
+});
+
+test('误将关卡资料送入 AI 导入时，明确提示如何生成可导入的关卡',()=>{
+  const study={format:'sstar-level-study',version:1,levels:[]};
+  const parsed=parseAiLevelDocument(JSON.stringify(study));
+  assert.ok('issues' in parsed);
+  assert.equal(parsed.issues.length,1);
+  assert.equal(parsed.issues[0].path,'$.format');
+  assert.match(parsed.issues[0].message,/AI 导入提示词.*v3/);
 });
 
 test('四套提示词均可指定批量数量，并提供中英文可导入的多关结构示例',()=>{
@@ -542,6 +555,16 @@ test('AI 导入可构建原生关卡、独立分享并批量入库',{skip:!nativ
   assert.ok(rejected.issues?.[0].path.startsWith('$[1].objects['));
   assert.deepEqual(await library.list(),[]);
   engine.objectCatalog=async()=>catalog;
+  const preview=engine.preview;
+  engine.preview=async p=>{
+    const view=await preview(p);
+    return p.title===level.name?{...view,replayIssues:['原生机关无法构建']}:view;
+  };
+  const incomplete=await importAiLevel(batch,async()=>engine,library,'native-test');
+  assert.equal(incomplete.issues?.[0].path,'$[1]');
+  assert.match(incomplete.issues?.[0].values?.[1]??'',/原生机关无法构建/);
+  assert.deepEqual(await library.list(),[]);
+  engine.preview=preview;
   const accepted=await importAiLevel(batch,async()=>engine,library,'native-test');
   assert.equal(accepted.issues,undefined);
   assert.deepEqual(accepted.items.map(item=>item.name),[examples().name,level.name,draft.name]);

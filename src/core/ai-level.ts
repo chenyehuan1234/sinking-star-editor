@@ -6,6 +6,7 @@ import {nativeQuaternion} from '../editor-math';
 import {configureColorSwitch,entityTintValues,switchSource} from '../mechanism-color';
 import {colorGate} from '../mechanism-placement';
 import {gateDirectionChanges} from '../gate-config';
+import {gateForm,gateStandardForm} from '../gate-library';
 import type {WaterDirection} from '../water-edit';
 import {floorFace,terrainPlacementFaces,type TerrainFacePaint} from '../terrain-paint';
 import type {EditorProject,PrefabOp,TerrainOp,Vec3} from '../shared';
@@ -15,11 +16,12 @@ import type {GamePackage} from './package';
 import type {PropertyCodec} from './properties';
 import {waterGridCellLimit,waterPaintCellLimit} from '../water-edit';
 
-const facingYaw={E:0,N:90,W:180,S:270};
-const beamFacingYaw={...facingYaw,NE:45,NW:135,SW:225,SE:315};
+export const aiFacingYaw={E:0,N:90,W:180,S:270};
+export const aiBeamFacingYaw={...aiFacingYaw,NE:45,NW:135,SW:225,SE:315};
 // The unrotated mirror exposes its south and west sides. The optional extra turn
 // is relative to that native pose, not to the beam emitter's +X yaw.
-const mirrorYaw={S:0,E:90,N:180,W:270};
+export const aiMirrorYaw={S:0,E:90,N:180,W:270};
+export const aiSkippingSpeeds={normal:0,fast:1,slow:2} as const;
 const mirrorMeshes:Record<AiMirrorType,Partial<Record<AiMirrorReflection,string>>>={
   mirror:{horizontal:'GAME_MIRR_Mirror_Plain_A',up:'GAME_MIRR_Mirror_Angled_Plain_A',down:'GAME_MIRR_Mirror_Angled_Plain_B'},
   magic_mirror:{horizontal:'GAME_MIRR_Mirror_Magic_A',up:'GAME_MIRR_Mirror_Angled_Magic_A',down:'GAME_MIRR_Mirror_Angled_Magic_B'},
@@ -103,8 +105,13 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
     parseEntities(pkg.get(`data-common/${settingsTemplate}.entities`)).records.find(r=>r.type==='Camera_Control'&&codec.parse(r).complete&&
       !codec.get(r,'is_for_map_overview',false)&&!Number(codec.get(r,'minus_one_if_not_primary',0))):undefined;
   if(!sourceCamera) throw new AiLevelConversionError({path:level.version===3?'$.layers':'$.grid',message:'当前游戏安装缺少可用的单屏镜头预设。'});
-  const heights=level.version===3?[...level.layers.filter(layer=>[layer.solid,layer.water].some(rows=>rows?.some(row=>/[^.]/.test(row)))).map(layer=>layer.z),...level.objects.map(aiObjectZ)]:[0];
-  const minZ=Math.min(...heights),maxZ=Math.max(...heights);
+  let minZ=0,maxZ=0;
+  if(level.version===3){
+    minZ=Infinity;maxZ=-Infinity;
+    const include=(z:number)=>{minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);};
+    for(const layer of level.layers)if([layer.solid,layer.water].some(rows=>rows?.some(row=>/[^.]/.test(row))))include(layer.z);
+    for(const object of level.objects){include(aiObjectZ(object));if(object.type==='elevator')include(object.topZ);}
+  }
   const fov=45, distance=Math.min(2000,Math.max(width+2,height+2,maxZ-minZ+2)*1.4);
   project.camera={mode:'single',origin:[-2,-2],screenSize:[width+6,height+6],margins:[0,0], controls:[{
     id:sourceCamera.id,target:[(width+1)/2,(height+1)/2,(minZ+maxZ)/2],upDistance:distance,
@@ -112,10 +119,10 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   }]};
 
   const channels=new Map(Object.keys(level.channels??{}).sort().map((key,i)=>[key,String(i+1)]));
-  const usable=catalog.presets.filter(p=>p.parsed&&p.placement==='single');
+  const parsed=catalog.presets.filter(p=>p.parsed),usable=parsed.filter(p=>p.placement==='single');
   const selected=new Map<string,ObjectPreset|undefined>();
-  const pick=(key:string,predicate:(p:ObjectPreset)=>boolean)=>{
-    if(!selected.has(key))selected.set(key,usable.find(predicate));
+  const pick=(key:string,predicate:(p:ObjectPreset)=>boolean,allowAssembly=false)=>{
+    if(!selected.has(key))selected.set(key,(allowAssembly?parsed:usable).find(predicate));
     return selected.get(key);
   };
   const simplePresets={
@@ -155,8 +162,13 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       for(let i=0;i<positions.length;i+=waterPaintCellLimit)project.operations.push({kind:'water',id,mode:direction?'flow':'hole',direction,cells:positions.slice(i,i+waterPaintCellLimit)});
     }
   }
+  const objectIds=new Map(order.map(object=>{
+    const id=nextId;nextId+=object.type==='elevator'?3:1;return [object,id] as const;
+  }));
+  const namedIds=new Map(order.flatMap(object=>object.id?[[object.id,objectIds.get(object)!] as const]:[]));
+  const spawnerIds=new Map(order.flatMap(object=>object.type==='spawner'?[[object.target,objectIds.get(object)!] as const]:[]));
   for(const object of order) {
-    const id=nextId++, position=nativePosition(object.at,aiObjectZ(object));
+    const id=objectIds.get(object)!, position=nativePosition(object.at,aiObjectZ(object));
     const slot=(object.type==='beam'||object.type==='switch')&&object.scale===0.5?object.slot:undefined;
     if(slot){const [dx,dy]=aiSlots[slot];position[0]+=dx;position[1]-=dy;}
     const missing=()=>new AiLevelConversionError({path:`$.objects[${indices.get(object)}]`,message:'当前游戏安装缺少原生预设 {0}。',values:[object.type==='hero'?object.role:object.type]});
@@ -171,7 +183,38 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       }});
       continue;
     }
-    if(object.type==='hero') {
+    if(object.type==='elevator'){
+      const bottom=pick('elevator-bottom',p=>p.type==='Stairs'&&p.mesh==='GAME_PROM_Elevator_Frame_Bottom_A',true);
+      const top=pick('elevator-top',p=>p.type==='Stairs'&&p.mesh==='GAME_PROM_Elevator_Frame_Top_A',true);
+      const platform=pick('elevator-platform',p=>p.type==='Elevator_Platform'&&p.mesh==='GAME_PROM_Elevator_Pad_A',true);
+      if(!bottom||!top||!platform)throw missing();
+      const high:Vec3=[position[0],position[1],object.topZ],angle=aiFacingYaw[object.facing??'E'];
+      project.operations.push(
+        {kind:'prefab',id,template:platform.template,sourceId:platform.sourceId,position:object.start==='top'?high:position,
+          values:{bottom_owner:id+1,top_owner:id+2,...(object.secondsPerSquare===undefined?{}:{seconds_per_square:object.secondsPerSquare})}},
+        {kind:'prefab',id:id+1,template:bottom.template,sourceId:bottom.sourceId,position,values:{other_end_id:id+2,platform_id:id}},
+        {kind:'prefab',id:id+2,template:top.template,sourceId:top.sourceId,position:high,values:{other_end_id:id+1,platform_id:id}},
+        {kind:'transform',id:id+1,yaw:angle},{kind:'transform',id:id+2,yaw:angle},
+      );
+      continue;
+    }
+    if(object.type==='teleporter'){
+      const fast=object.mode==='fast_travel';
+      preset=pick('teleporter:'+fast,p=>p.type==='Teleporter'&&p.mesh==='GAME_OVER_Reset_B'&&Number(p.signature.teleporter_type)===Number(fast));
+      values={target_id:namedIds.get(object.target)!,discovered:object.discovered??true,enabled_t_target:object.enabled??1};
+      yaw=aiFacingYaw[object.facing??'E'];
+    }else if(object.type==='teleport_target'){
+      preset=pick('teleport-target',p=>p.type==='Marker'&&p.mesh==='GAME_EX_CamControl_A'&&!p.values.script_name&&!p.values.group_id&&!p.values.is_point_marker,true);
+      values={script_name:'',script_target_entity_id:0,is_point_marker:false};
+    }else if(object.type==='spawner'){
+      preset=pick('spawner',p=>p.type==='Spawner'&&p.mesh==='GAME_OVER_Spawner_A'&&!p.values.group_id&&
+        !p.values.gate_resetter&&!p.values.ocean_resetter&&!p.values.hardcoded_entity_id&&!p.values.ignore_switches&&!p.values.skill_flags,true);
+      values={spawned_entity_id:namedIds.get(object.target)!};
+    }else if(object.type==='activator'){
+      preset=pick('activator',p=>p.type==='Activator'&&p.mesh==='GAME_OVER_Reset_A'&&!p.values.group_id,true);
+      values={discovered:object.discovered??true,...Object.fromEntries(object.spawners.map((name,i)=>['spawner_'+(i+1),namedIds.get(name)!]))};
+      yaw=aiFacingYaw[object.facing??'E'];
+    }else if(object.type==='hero') {
       const [mesh,skill]=aiHeroPresets[object.role];
       preset=pick(object.role,p=>p.type==='Guy'&&p.mesh===mesh&&Number(p.signature.skill_flags)===skill&&!Number(p.signature.inventory_flags));
       values={turn_order:heroOrder++,turn_order_id:0};
@@ -184,55 +227,68 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       const equipment=object.equipment===undefined?0:aiWardrobeEquipment[object.equipment];
       preset=pick(`wardrobe:${skill}:${equipment}`,p=>p.type==='Wardrobe'&&
         Number(p.signature.skill_flags)===skill&&Number(p.signature.inventory_flags)===equipment);
-      yaw=facingYaw[object.facing??'E'];
+      yaw=aiFacingYaw[object.facing??'E'];
     } else if(object.type==='cart') {
       const mirrorable=object.mirrorable??false;
       const mesh=mirrorable?'GAME_PROM_Pusher_Mirrorable_A':'GAME_PROM_Pusher_A';
       preset=pick(`cart:${mirrorable}`,p=>p.type==='Rover'&&p.mesh===mesh&&Boolean(p.signature.mirrorable)===mirrorable);
-      yaw=facingYaw[object.facing??'E'];
+      yaw=aiFacingYaw[object.facing??'E'];
     } else if(object.type==='artifact') {
       const {kind}=object;
       preset=pick(`artifact:${kind}`,p=>p.type==='Artifact'&&p.mesh===artifactMeshes[kind]&&
         Number(p.signature.kind)===aiArtifacts[kind]&&!p.values.major&&
         (kind!=='prism'||Number(p.signature.p3_wand_flags)===defaultPrismColors));
-    } else if(object.type==='gate'||object.type==='switch') {
-      const color=level.channels![object.channel],flavor=channels.get(object.channel)!;
-      if(object.type==='gate'){
+    } else if(object.type==='gate'||object.type==='monster_gate'||object.type==='switch') {
+      if(object.type!=='switch'){
         const direction=object.facing??'DOWN',sideways=direction!=='UP'&&direction!=='DOWN';
-        const changes=sideways?gateDirectionChanges(true,false,{E:0,N:1,W:2,S:3}[direction]):{negate_direction:direction==='UP'};
-        preset=colorGate(catalog,color,{flavor,autoChannel:false,notted:object.inverted??false,sideways,negate_direction:direction==='UP',yaw:0,...changes},sideways?'side':direction==='UP'?'up':'short');
-        yaw=preset?.placementYaw;
+        const angle=sideways?gateDirectionChanges(true,false,{E:0,N:1,W:2,S:3}[direction]).yaw??0:0;
+        const form=sideways?'side':direction==='UP'?'up':object.type==='monster_gate'&&object.gateHeight===1.5?'tall':'short';
+        if(object.type==='monster_gate'){
+          preset=pick('monster-gate:'+form,p=>p.type==='Gate'&&Boolean(p.signature.is_monster_gate)&&gateForm(p)===form&&gateStandardForm(p));
+          values={open:false,notted:object.inverted??false,sideways,negate_direction:direction==='UP',height:object.gateHeight??1};
+          yaw=angle;
+        }else{
+          preset=colorGate(catalog,level.channels![object.channel],{flavor:channels.get(object.channel)!,autoChannel:false,
+            notted:object.inverted??false,sideways,negate_direction:direction==='UP',yaw:angle},form);
+          yaw=preset?.placementYaw;
+        }
       }
       else {
         const source=switchSource(catalog);
-        if(source)preset=configureColorSwitch(source,color,flavor);
+        if(source)preset=configureColorSwitch(source,level.channels![object.channel],channels.get(object.channel)!);
       }
-      values=preset?.placementValues;
+      values??=preset?.placementValues;
     } else if(object.type==='lily') {
       preset=pick('lily',p=>p.type==='Lily'&&p.mesh==='GAME_SKIP_Lilypad_C'&&!p.signature.moving_direction&&!p.signature.movement_group&&!p.signature.nonmoving);
       values={nonmoving:object.fixed??false};
     } else if(object.type==='beam') {
       const source=pick('horizontal-beam',p=>p.type==='Promesst_Light'&&p.mesh==='GAME_PROM_Laser_Base_A'&&
         !p.signature.vertical_up&&!p.signature.vertical_down&&!p.signature.reflected_vertically);
-      yaw=beamFacingYaw[object.facing];
-      if(source)preset=configureBeam(source,aiBeamColors[object.color],'horizontal',yaw);
+      const mount=object.facing==='UP'?'up':object.facing==='DOWN'?'down':'horizontal';
+      yaw=object.facing==='UP'||object.facing==='DOWN'?0:aiBeamFacingYaw[object.facing];
+      if(source)preset=configureBeam(source,aiBeamColors[object.color],mount,yaw);
       values=preset?.placementValues;
+    } else if(object.type==='skipping_stone'){
+      const flags=object.mirrorable?3:2;
+      preset=pick('skipping-stone:'+flags,p=>p.type==='Rock'&&p.mesh===(object.mirrorable?'GAME_SKIP_Stone_Mirrorable_A':'GAME_SKIP_Stone_A')&&
+        Number(p.signature.properties)===flags&&!Number(p.signature.speed_mod));
+      values={properties:flags,speed_mod:aiSkippingSpeeds[object.speed??'normal'],...(object.color?entityTintValues(object.color):{})};
     } else if(object.type==='fence') {
       // The native mesh is already offset half a cell along its local +X.
       preset=pick('fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Straight_A'&&!p.values.is_floor);
-      yaw=facingYaw[object.edge];
+      yaw=aiFacingYaw[object.edge];
       values={blocking:true,is_floor:false};
     } else if(object.type==='floor_fence') {
       // The original grate spans one cell around its origin at the walking height.
       preset=pick('floor_fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Ground_Straight_A'&&
         Boolean(p.values.is_floor)&&!p.values.blocking&&p.materials.every(material=>!material));
-      yaw=facingYaw[object.facing??'E'];
+      yaw=aiFacingYaw[object.facing??'E'];
     } else if(isAiMirror(object)) {
       const mode=object.reflection??'horizontal',mesh=mirrorMeshes[object.type][mode];
       preset=pick(object.type+':'+mode,p=>p.type==='Mirror'&&p.mesh===mesh&&
         Boolean(p.signature.is_magic)===(object.type!=='mirror')&&Boolean(p.signature.mirrorable)===(object.type==='mirrorable_mirror')&&
         Boolean(p.signature.is_vertical)===(mode!=='horizontal')&&Boolean(p.signature.is_vertical_downward)===(mode==='down'));
-      yaw=(mirrorYaw[object.facing]+(object.rotate45?45:0))%360;
+      yaw=(aiMirrorYaw[object.facing]+(object.rotate45?45:0))%360;
     } else if(object.type in simplePresets) {
       const [type,mesh]=simplePresets[object.type as keyof typeof simplePresets];
       preset=pick(object.type,p=>{
@@ -241,13 +297,17 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
         if(object.type==='goblin'||object.type==='dragon')return Number(p.signature.constant_flags)===(object.type==='goblin'?1:2);
         return true;
       });
-      if(object.type==='goblin'||object.type==='dragon')yaw=facingYaw[object.facing];
+      if(object.type==='goblin'||object.type==='dragon')yaw=aiFacingYaw[object.facing];
       if((object.type==='rock'||object.type==='crystal')&&object.color)values=entityTintValues(object.color);
     }
     if(!preset||!pkg.entries.some(e=>e.name===`data-common/${preset.template}.level_manifest`))throw missing();
+    const spawnerId=object.id?spawnerIds.get(object.id):undefined;
+    if(spawnerId&&['Rock','Rover'].includes(preset.type)&&codec.schema(preset.type).some(field=>field.name==='transmute_spawner_source_id'))
+      values={...values,transmute_spawner_source_id:spawnerId};
     const op:PrefabOp={kind:'prefab',id,position,template:preset.template,sourceId:preset.sourceId,values};
     project.operations.push(op);
-    if(yaw!==undefined||slot)project.operations.push({kind:'transform',id,rotation:yaw===undefined?undefined:nativeQuaternion(yaw),scale:slot?[0.5,0.5,0.5]:undefined});
+    if(object.type==='activator'&&yaw!==undefined)project.operations.push({kind:'transform',id,yaw});
+    else if(yaw!==undefined||slot)project.operations.push({kind:'transform',id,rotation:yaw===undefined?undefined:nativeQuaternion(yaw),scale:slot?[0.5,0.5,0.5]:undefined});
   }
   for(const ids of groupMembers.values()) if(ids.length>1)project.operations.push({kind:'control',id:ids[0],ids,targetId:ids[0]});
   return project;

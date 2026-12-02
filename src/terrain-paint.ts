@@ -22,6 +22,7 @@ export type TerrainColor = string;
 export type TerrainPalette = Partial<Record<TerrainPlacementKind,TerrainColor>>;
 export type TerrainFaceColors = Partial<Record<number,TerrainColor>>;
 export type TerrainFaceMaterials = Partial<Record<number,TerrainMaterial>>;
+export interface TerrainAppearance {color?:TerrainColor; material?:TerrainMaterial}
 export interface TerrainFacePaint {cell:Vec3; face:number; color:TerrainColor|null}
 export interface TerrainFaceMaterial {cell:Vec3; face:number; material:TerrainMaterial|null}
 
@@ -30,10 +31,10 @@ export const faceIndex=(normal:Vec3)=>faceNormals.findIndex(n=>n.every((v,i)=>v=
 export const paletteColor=(palette:TerrainPalette,face:number)=>palette[face===floorFace?'floor':'wall'];
 export const validTerrainColor=(color:unknown):color is TerrainColor=>typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color);
 
-export function terrainFaceColor(cells:{x:number;y:number;z:number;colors?:TerrainFaceColors}[],cell:Vec3,normal:Vec3,palette:TerrainPalette={}):TerrainColor {
+export function terrainFaceAppearance(cells:readonly {x:number;y:number;z:number;colors?:TerrainFaceColors;materials?:TerrainFaceMaterials}[],cell:Vec3,normal:Vec3,palette:TerrainPalette={}):TerrainAppearance {
   const face=faceIndex(normal);
   const source=cells.find(p=>p.x===cell[0]&&p.y===cell[1]&&p.z===cell[2]+1);
-  return source?.colors?.[face]??paletteColor(palette,face)??'#84978b';
+  return {color:source?.colors?.[face]??paletteColor(palette,face),material:source?.materials?.[face]};
 }
 
 export function terrainPlacementFaces(cells:Vec3[],kind:TerrainPlacementKind,color:TerrainColor):TerrainFacePaint[] {

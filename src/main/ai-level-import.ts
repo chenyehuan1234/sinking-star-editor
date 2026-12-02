@@ -20,7 +20,8 @@ export async function importAiLevel(text:unknown,connect:()=>Promise<EditorServi
       const identity=digest(JSON.stringify(project));
       if(prepared.has(identity))continue;
       project.name='level_'+identity.slice(0,12);
-      await engine.preview(project);
+      const preview=await engine.preview(project);
+      if(preview.replayIssues?.length)throw Error(preview.replayIssues.join('；'));
       const {bytes}=encodeShare(project,'level',editorVersion);
       prepared.set(identity,{bytes,title:level.name,path});
     }catch(error){

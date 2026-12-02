@@ -1,6 +1,6 @@
 {
   "name": "sinking-star-editor",
-  "version": "0.14.9",
+  "version": "0.14.10",
   "private": true,
   "description": "沉星之序 · 本地关卡工作台",
   "type": "module",

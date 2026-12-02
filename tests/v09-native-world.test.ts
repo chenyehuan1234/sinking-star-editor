@@ -23,14 +23,21 @@ test('整组原版小关导出为带实际地形和物件的 AI 资料 JSON',{sk
   const levelIds=world.levels.filter(level=>level.folderId===group.id).map(level=>level.id);
   const output=path.join(dir,'关卡图例.level-study.json');
   await service.exportDesign({project:world,scope:{mode:'subset',levelIds},format:'study'},output);
-  const study=JSON.parse(await fs.promises.readFile(output,'utf8'));
+  const text=await fs.promises.readFile(output,'utf8');
+  const study=JSON.parse(text);
   assert.equal(study.format,'sstar-level-study');
+  assert.equal(study.version,1);
   assert.equal(study.levelCount,levelIds.length);
   assert.deepEqual(study.levels.map((level:{id:string})=>level.id),levelIds);
+  assert.deepEqual(study.levelIndex.map((level:{id:string})=>level.id),levelIds);
+  assert.match(study.readingGuide.terrainRuns,/inclusive/);
+  assert.match(study.readingGuide.water,/byte >>> 2/);
+  assert.ok(Buffer.byteLength(text)<Buffer.byteLength(JSON.stringify(study,null,2)));
   for(const level of study.levels){
    assert.equal(level.group,group.title);
    assert.ok(level.terrainRuns.length&&level.terrainRuns.every((run:number[])=>run.length===4&&run[2]<=run[3]));
    assert.ok(level.objects.some((object:{type:string;controlGroup?:number})=>object.type==='Guy'&&object.controlGroup));
+   assert.equal(level.summary.objectCounts.Guy,level.objects.filter((object:{type:string})=>object.type==='Guy').length);
    assert.equal(level.operations,undefined);
   }
  }finally{

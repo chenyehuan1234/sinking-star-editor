@@ -19,6 +19,7 @@ Thumbs.db
 # Historical internal reports and local probing scripts stay on this computer.
 docs/*
 !docs/FORMAT.md
+!docs/AI-LEVEL-STUDY.md
 !docs/USER-TEST.md
 !docs/RELEASE-NOTES.md
 !docs/LOCALIZATION.md

@@ -13,6 +13,9 @@ const objects:Record<AiObjectType,[string,string,string]>={
   beam:['B','光束发射器','#ab472c'], mirror:['M','普通镜','#245667'], magic_mirror:['M+','魔法镜','#245667'], mirrorable_mirror:['M↔','可镜像镜','#3d637b'],
   lily:['L','荷叶','#316a43'], goblin:['G!','哥布林','#a2402e'], dragon:['D','敌对龙','#a2402e'], fence:['━','栅栏','#c28643'], floor_fence:['▤','水平栅栏','#c28643'],
   wardrobe:['W','职业与装备衣柜','#535b91'], cart:['T','推车','#66533f'], artifact:['A','神器','#805421'],
+  skipping_stone:['F','飞石','#404c55'], elevator:['↕','升降平台','#535b91'], teleporter:['⇄','传送器','#316a43'],
+  teleport_target:['◎','传送落点','#316a43'], spawner:['P','生成器','#805421'], activator:['R!','激活器','#805421'],
+  monster_gate:['G!','怪物门闸','#633d59'],
 };
 const arrows={N:'↑',E:'→',S:'↓',W:'←',NE:'↗',NW:'↖',SW:'↙',SE:'↘',UP:'⇧',DOWN:'⇩'};
 const mirrorArrows={N:'↗',E:'↘',S:'↙',W:'↖'};
@@ -23,7 +26,7 @@ function AiLevelPreview({level}:{level:AiLevel}){
   const [heightChoice,setHeightChoice]=useState<number>();
   const [picked,setPicked]=useState<[number,number]>();
   const spatial=level.version===3;
-  const heights=spatial?[...new Set([...level.layers.map(layer=>layer.z),...level.objects.map(aiObjectZ)])].sort((a,b)=>b-a):[];
+  const heights=spatial?[...new Set([...level.layers.map(layer=>layer.z),...level.objects.flatMap(object=>object.type==='elevator'?[aiObjectZ(object),object.topZ]:[aiObjectZ(object)])])].sort((a,b)=>b-a):[];
   const z=heightChoice!==undefined&&heights.includes(heightChoice)?heightChoice:heights.includes(0)?0:heights[0];
   const layer=spatial?level.layers.find(layer=>layer.z===z):undefined;
   const showLower=!spatial&&lowerOnly&&!!level.lowerGrid;
@@ -31,10 +34,10 @@ function AiLevelPreview({level}:{level:AiLevel}){
   const cell=32,logicalWidth=(width+2)*cell,logicalHeight=(height+2)*cell;
   const previewScale=Math.min(1,2048/Math.max(logicalWidth,logicalHeight));
   const previewWidth=Math.max(1,Math.round(logicalWidth*previewScale)),previewHeight=Math.max(1,Math.round(logicalHeight*previewScale));
-  const visible=level.objects.filter(object=>spatial?aiObjectZ(object)===z:!showLower||object.z===-1);
+  const visible=level.objects.filter(object=>spatial?aiObjectZ(object)===z||object.type==='elevator'&&object.topZ===z:!showLower||object.z===-1);
   const pickedObjects=picked?visible.filter(({at})=>at[0]===picked[0]&&at[1]===picked[1]):[];
   const used=[...new Set(level.objects.map(o=>o.type))];
-  const hasInvertedGate=level.objects.some(o=>o.type==='gate'&&o.inverted);
+  const hasInvertedGate=level.objects.some(o=>(o.type==='gate'||o.type==='monster_gate')&&o.inverted);
   useEffect(()=>{
     const ctx=canvas.current?.getContext('2d');if(!ctx)return;
     ctx.setTransform(previewWidth/logicalWidth,0,0,previewHeight/logicalHeight,0,0);
@@ -93,13 +96,14 @@ function AiLevelPreview({level}:{level:AiLevel}){
       const x=(object.at[0]+1.5+(slot?.[0]??0))*cell,y=(object.at[1]+1.5+(slot?.[1]??0))*cell;
       const stacked=(counts.get(object.at.slice(0,2).join(','))??0)>1;
       let [letter,,color]=objects[object.type];
-      if((object.type==='rock'||object.type==='crystal')&&object.color)color=object.color;
+      if((object.type==='rock'||object.type==='crystal'||object.type==='skipping_stone')&&object.color)color=object.color;
       if(object.type==='hero'){
         const number=(object.group&&groups.get(object.group))||nextGroup++;
         if(object.group)groups.set(object.group,number);
         letter=String(number);
       }
-      if(object.type==='gate'&&object.inverted)letter='g';
+      const gate=object.type==='gate'||object.type==='monster_gate';
+      if(gate&&object.inverted)letter=letter.toLowerCase();
       if(isAiMirror(object)&&object.reflection&&object.reflection!=='horizontal')letter=object.reflection==='up'?'M↑':'M↓';
       if(slot){
         ctx.fillStyle=object.type==='switch'?level.channels![object.channel]:color;ctx.fillRect(x-5,y-5,10,10);
@@ -108,9 +112,9 @@ function AiLevelPreview({level}:{level:AiLevel}){
         ctx.strokeStyle=object.type==='switch'?level.channels![object.channel]:color;
         ctx.lineWidth=3;ctx.strokeRect(x-12,y-12,24,24);
         ctx.fillStyle=color;ctx.fillText(letter,x+8,y+8);
-      }else if(stacked&&(object.type==='gate'||object.type==='exit')){
+      }else if(stacked&&(gate||object.type==='exit')){
         // Give a stacked gate and exit separate corners and leave the center for occupants.
-        const left=x+(object.type==='gate'?-14:3);
+        const left=x+(gate?-14:3);
         ctx.save();
         ctx.fillStyle=color;ctx.fillRect(left,y-14,11,11);
         if(object.type==='gate'){
@@ -126,8 +130,8 @@ function AiLevelPreview({level}:{level:AiLevel}){
         ctx.strokeStyle='#202932';ctx.lineWidth=2;ctx.strokeText(letter,x,y+1);
         ctx.fillStyle='#fff';ctx.fillText(letter,x,y+1);
       }
-      if(('facing' in object&&object.facing)||object.type==='gate'){
-        ctx.fillStyle='#26343b';const facing=object.type==='gate'?object.facing??'DOWN':('facing' in object?object.facing:undefined);
+      if(('facing' in object&&object.facing)||gate){
+        ctx.fillStyle='#26343b';const facing=gate?object.facing??'DOWN':('facing' in object?object.facing:undefined);
         if(facing)ctx.fillText(isAiMirror(object)&&!object.rotate45?mirrorArrows[object.facing]:arrows[facing],x+(slot?4:10),y-(slot?6:11));
       }
     }
@@ -203,7 +207,12 @@ export function AiLevelImport({api,onClose,onImport}:{api:HomeApi;onClose:()=>vo
   }
   return <HubModal title={uiText('AI 导入')} wide onClose={()=>{if(!pending)onClose();}}>
     <div className="ai-import-dialog">
-      {prompts?<><AiPromptLibrary/><button type="button" className="hub-button" onClick={()=>setPrompts(false)}>{uiText('返回导入')}</button></>:
+      {prompts?<div className="ai-import-prompts">
+        <AiPromptLibrary/>
+        <footer className="hub-actions">
+          <button type="button" className="hub-button" onClick={()=>setPrompts(false)}>{uiText('返回导入')}</button>
+        </footer>
+      </div>:
         <form onSubmit={event=>{event.preventDefault();void importLevel();}} aria-busy={pending!==null}>
           <div className="ai-import-layout">
             <div className="ai-import-editor">
