@@ -29,6 +29,7 @@
 | `Gem`、`Gem_Slot` | 宝石和宝石槽。比较三轴坐标判断起始时是否同格，并结合循环、房间与光束位置分析供电。 |
 | `Fence` | 看 `is_floor` 区分水平栅栏和边缘栅栏，结合 `blocking`、`rotation` 和模型判断作用在哪条边。 |
 | `Rock`、`Rover`、`Lily` | 石块或晶体、推车、荷叶。看模型和属性区分变体，再判断玩家可从哪个方向接触。 |
+| `Tree` | 德鲁伊可变形的玩法树木。用 `Fence.properties.belongs_to_tree` 查树根栅栏，用 `transmute_spawner_source_id` 查变形后的生成器关联。 |
 | `Wardrobe`、`Artifact` | 衣柜或神器。看技能、装备位标记及 `kind`，避免用外观猜角色能力。 |
 | `Elevator_Platform`、`Stairs` | 平台的 `bottom_owner` 和 `top_owner` 指向两端。每个端点同时记录平台和另一端的 ID。平台坐标决定起始位置。 |
 | `Teleporter`、`Marker` | `target_id` 指向另一个传送器或落点。双向传送要核对两条引用。带脚本的标记还有其它用途。 |
@@ -45,9 +46,25 @@
 
 把资料用于理解设计，再按编辑器「AI 导入 → 提示词库」生成一份 `sstar-ai-level` 或 `sstar-ai-levels`、`version: 3` 的 JSON。以分析区域的最小 X 和最大 Y 为原点，则 `列 = x - minX`，`行 = maxY - y`，Z 保持原值。实体体素写入对应顶面高度的 `layers[].solid`，水格写入 `layers[].water`，物件单独写进 `objects`。保留无法用 v3 表达的原版机制清单，后续可在编辑器中补上。
 
-v3 的列和行必须是整数。源关卡中偏离格心 ±0.25 的半尺寸发射器或开关，可以用所在格的坐标加 `scale: 0.5` 和 `slot` 表达。其它小数 XY 要列为待手工调整。参照提示词将原生旋转转换成各物件接受的方向，尤其注意镜面朝向和栅栏边缘。
+v3 的列和行必须是整数。保留 `origin: [minX, maxY]` 即可还原原生坐标。半尺寸发射器或开关可用 `scale: 0.5` 和 `slot` 表达四分格位置。其它小数 XY 使用 `offset: [向右, 向下]`，每项在 −0.5 到 0.5 之间。参照提示词转换旋转，尤其注意镜面朝向和竖直栅栏的格边。
+
+栅栏统一为 `fence`（单条竖直格边）和 `floor_fence`（水平薄地板）。门闸的 1.5 格款按 1 格转换，开合方向、初始打开与反向响应分别记录。编辑用的原生组合不作为物件导出。角色多控仍使用 `hero.group`。单关出口保留其位置、初始开合和启用状态。剧情和跨关出口按普通本关出口处理，差异会在转换报告里列出。
+
+V3 用 `splitScreen` 决定规则分屏及供能房间。例如 `"splitScreen":{"size":[6,6],"origin":[0,0]}` 表示从地图左上格开始，每 6 格划分一个房间。分屏起点也可以在地图外。导出会保留每屏尺寸、起点、边距和有效的楼层分界。省略 `splitScreen` 的关卡仍按单屏导入。宝石槽和发射器的供能要同时看水平房间和楼层。
+
+`"wrapping":true` 让地图 X/Y 首尾相接，循环周期为地图宽高。省略或填 `false` 即关闭循环。原版循环关导出时会写入精确边界，例如 `"wrapping":{"origin":[0,0,-1],"size":[24,24,8]}`。起点是循环范围左上格的列、行和最低 Z。尺寸是宽、高和 Z 格数。只有 X/Y 循环。循环边界与房间网格不整屏对齐时，转换报告会提示接缝对房间的影响。
+
+非循环关卡可以用同样结构的 `bounds` 保留原版逻辑范围。逻辑范围和 JSON 行列尺寸可以不同。扩建地形或新增更高楼层时，请同步调整 `bounds`，也可省略它以重新自动计算。使用 `bounds` 时，`wrapping` 只接受布尔值或省略。
+
+`timing` 保留全关时序。比如 `"timing":{"skipInterval":0.15,"lilyInterval":0.25}`。飞石、荷叶、小推车的间隔分别用 `skipInterval`、`lilyInterval`、`roverInterval`，荷叶起动延迟用 `lilyStart`，单位均为秒。`fallingRate` 是下落速率倍率。荷叶对象可用 `movementGroup` 保留原版移动组，用 `movingDirection` 设置 N、E、S、W 方向。飞石的可选 `flipTarget:true` 保留原版 `FLIPPING_TARGET` 标志。
+
+`checkpoint` 表示关内存档点。例 `{"type":"checkpoint","id":"rest","at":[2,1,0]}`。若相邻格也是同一个检查点的触发位置，可另外写 `{"type":"checkpoint","secondaryTo":"rest","at":[2,2,0],"hidden":true}`。原版检查点按角色踩格的存档点导出，保留位置和有效的主附关系。
+
+`{"type":"exit","appearance":"boat","at":[8,4,0],"facing":"N"}` 放置船形出口。把出口放在有地面支撑、角色能到达的码头格。原版航行关优先采用目的地船附近的码头格，有唯一返程目标时也可在该处生成船形出口。
 
 把每套垂直电梯合成一个 `elevator` 对象，用下端的 `at` 和上端的 `topZ` 表达。传送器、落点和生成器用本关唯一的 `id`，把原生 ID 关系改写成 `target` 或 `spawners`。飞石使用 `skipping_stone`，怪物门闸使用 `monster_gate`。发射器的 `UP` 和 `DOWN` 表示沿 Z 轴发射。具体字段和值以编辑器的「完整规范」为准。
+
+玩法树木使用 `tree`，树根用竖直 `fence`，其 `rootOf` 引用对应树木的 `id`。生成器可把树木的 `id` 写入 `target`，重新导入时会恢复树木和树根的原生生成器关联。
 
 ### 可复制给 AI 的阅读提示词
 

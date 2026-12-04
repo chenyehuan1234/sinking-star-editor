@@ -1,5 +1,10 @@
 import {validTerrainColor} from './terrain-paint';
 import {levelStudyFormat} from './export-types';
+import {validateCameraLayers} from './camera-layers';
+import {validateTopology} from './core/topology';
+import {screenWrappingWarnings} from './screen-wrapping';
+import {levelSettingsFields,timingFields} from './level-settings';
+import type {CameraLayerSettings,TopologyConfig,Vec3} from './shared';
 
 export const aiLevelFormat = 'sstar-ai-level';
 export const aiLevelBatchFormat = 'sstar-ai-levels';
@@ -34,39 +39,74 @@ export type AiBeamDirection = typeof aiBeamDirections[number]|typeof aiVerticalB
 type Cell = [number,number];
 type Position = Cell|[number,number,number];
 export const aiGateDirections = [...aiDirections,'UP','DOWN'] as const;
+export const aiExitStates = {enabled:0,broken_soft:1,broken_hard:2} as const;
+export const aiGateHeight = (height=1)=>height===1.5?1:height;
 export const aiSlots = {NW:[-.25,-.25],NE:[.25,-.25],SW:[-.25,.25],SE:[.25,.25]} as const;
 export const aiWaterDirections = {E:1,N:2,W:3,S:4} as const;
+export const validAiLilyGroup=(value:unknown):value is string=>typeof value==='string'&&Boolean(value.trim())&&
+  !/[\u0000-\u001f]/u.test(value)&&value.length<=4096&&new TextEncoder().encode(value).length<=4096;
 export interface AiLayer {z:number; solid?:string[]; water?:string[]}
+interface AiScreenFloor {boundaryZ:number; baseZ:number}
+export interface AiSplitScreen {
+  size:Cell;
+  origin?:Cell;
+  margins?:Cell;
+  floors?:{groundZ?:number;underground?:AiScreenFloor;sky?:AiScreenFloor};
+}
+export interface AiBounds {
+  origin:Vec3;
+  size:Vec3;
+}
+export interface AiWrappingBounds extends AiBounds {
+  wrappingOverride?:number;
+  forceWrappingOverride?:boolean;
+}
+export type AiTiming=Partial<Record<typeof timingFields[number],number>>;
+export function aiNativeGridCorner({size,origin:[col,row]=[0,0]}:Pick<AiSplitScreen,'size'|'origin'>,[x,y]:Cell):Cell {
+  return [x+col,y-row-size[1]+1];
+}
+export function aiScreenCameraLayers({floors}:AiSplitScreen):CameraLayerSettings|undefined {
+  if(!floors)return;
+  return {ground:{baseZ:floors.groundZ??0},
+    ...(floors.underground?{underground:{enabled:true,...floors.underground}}:{}),
+    ...(floors.sky?{sky:{enabled:true,...floors.sky}}:{})};
+}
 type AiHalfSize={scale?:0.5; slot?:keyof typeof aiSlots};
+type AiGateState={inverted?:boolean; facing?:typeof aiGateDirections[number]; gateHeight?:number; initialOpen?:boolean};
+type AiFenceBlocking={blocking?:boolean; blocksFlatAbove?:boolean};
 export const aiObjectZ = (object:AiLevelObject)=>object.at[2]??object.z??0;
+export const aiObjectOffset = (object:AiLevelObject):readonly [number,number]=>
+  (object.type==='beam'||object.type==='switch')&&object.scale===0.5&&object.slot?aiSlots[object.slot]:object.offset??[0,0];
 const terrainSurfaces = ['floor','lowerFloor','wall'] as const;
 export type AiTerrainSurface = typeof terrainSurfaces[number];
 interface AiTerrainCellColor {at:Position;surface:AiTerrainSurface;color:string}
 interface AiTerrainColors extends Partial<Record<AiTerrainSurface,string>> {cells?:AiTerrainCellColor[]}
 export const aiTerrainColorKey = (surface:AiTerrainSurface,x:number,y:number)=>[surface,x,y].join(',');
 
-export type AiLevelObject = {at:Position; z?:-1|0; id?:string} & (
+export type AiLevelObject = {at:Position; z?:-1|0; id?:string; offset?:Cell} & (
   {type:'hero'; role:HeroRole; group?:string} |
-  {type:'gate'; channel:string; inverted?:boolean; facing?:typeof aiGateDirections[number]} |
-  {type:'monster_gate'; inverted?:boolean; facing?:typeof aiGateDirections[number]; gateHeight?:1|1.5} |
+  ({type:'gate'; channel:string} & AiGateState) |
+  ({type:'monster_gate'} & AiGateState) |
   ({type:'switch'; channel:string} & AiHalfSize) |
   ({type:'beam'; color:BeamColor; facing:AiBeamDirection} & AiHalfSize) |
-  {type:'lily'; fixed?:boolean} |
+  {type:'lily'; fixed?:boolean; movingDirection?:Direction; movementGroup?:string} |
   {type:AiMirrorType; facing:Direction; rotate45?:boolean; reflection?:AiMirrorReflection} |
   {type:'goblin'|'dragon'; facing:Direction} |
-  {type:'fence'; edge:Direction} |
-  {type:'floor_fence'; facing?:Direction} |
+  ({type:'fence'; edge:Direction; rootOf?:string} & AiFenceBlocking) |
+  ({type:'floor_fence'; facing?:Direction} & AiFenceBlocking) |
   {type:'cart'; facing?:Direction; mirrorable?:boolean} |
   {type:'wardrobe'; facing?:Direction} & ({role:keyof typeof aiWardrobeRoles;equipment?:never}|{equipment:keyof typeof aiWardrobeEquipment;role?:never}) |
   {type:'artifact'; kind:keyof typeof aiArtifacts} |
-  {type:'rock'|'crystal';color?:string} |
-  {type:'skipping_stone';color?:string;mirrorable?:boolean;speed?:'normal'|'fast'|'slow'} |
+  {type:'rock'|'crystal';color?:string;noRubble?:boolean} |
+  {type:'skipping_stone';color?:string;noRubble?:boolean;mirrorable?:boolean;flipTarget?:boolean;speed?:'normal'|'fast'|'slow'} |
   {type:'elevator';topZ:number;start?:'bottom'|'top';secondsPerSquare?:number;facing?:Direction} |
   {type:'teleporter';id:string;target:string;mode?:'small'|'fast_travel';facing?:Direction;enabled?:number;discovered?:boolean} |
   {type:'teleport_target';id:string} |
   {type:'spawner';id:string;target:string} |
   {type:'activator';spawners:string[];facing?:Direction;discovered?:boolean} |
-  {type:'exit'|'gem'|'gem_slot'}
+  {type:'exit'; initialOpen?:boolean; state?:keyof typeof aiExitStates; appearance?:'boat'; facing?:Direction} |
+  {type:'checkpoint'; hidden?:boolean; secondaryTo?:string} |
+  {type:'gem'|'gem_slot'|'tree'}
 );
 export type AiObjectType = AiLevelObject['type'];
 export function aiMirrorType(type:AiObjectType):type is AiMirrorType {
@@ -76,14 +116,16 @@ export function isAiMirror(object:AiLevelObject):object is Extract<AiLevelObject
   return aiMirrorType(object.type);
 }
 export const aiObjectFields = {
-  hero:['role','group'], rock:['color'], crystal:['color'], exit:[], gate:['channel','inverted','facing'], monster_gate:['inverted','facing','gateHeight'], switch:['channel','scale','slot'], lily:['fixed'],
-  gem:[], gem_slot:[], beam:['color','facing','scale','slot'], mirror:['facing','rotate45','reflection'], magic_mirror:['facing','rotate45','reflection'], mirrorable_mirror:['facing','rotate45','reflection'], goblin:['facing'], dragon:['facing'], fence:['edge'], floor_fence:['facing'],
+  hero:['role','group'], rock:['color','noRubble'], crystal:['color','noRubble'], exit:['initialOpen','state','appearance','facing'], gate:['channel','inverted','facing','gateHeight','initialOpen'], monster_gate:['inverted','facing','gateHeight','initialOpen'], switch:['channel','scale','slot'], lily:['fixed','movingDirection','movementGroup'],
+  gem:[], gem_slot:[], beam:['color','facing','scale','slot'], mirror:['facing','rotate45','reflection'], magic_mirror:['facing','rotate45','reflection'], mirrorable_mirror:['facing','rotate45','reflection'], goblin:['facing'], dragon:['facing'],
+  fence:['edge','blocking','blocksFlatAbove','rootOf'], floor_fence:['facing','blocking','blocksFlatAbove'], tree:[],
   wardrobe:['role','equipment','facing'], cart:['facing','mirrorable'], artifact:['kind'],
-  skipping_stone:['color','mirrorable','speed'], elevator:['topZ','start','secondsPerSquare','facing'],
+  skipping_stone:['color','mirrorable','speed','noRubble','flipTarget'], elevator:['topZ','start','secondsPerSquare','facing'],
+  checkpoint:['hidden','secondaryTo'],
   teleporter:['target','mode','facing','enabled','discovered'], teleport_target:[], spawner:['target'], activator:['spawners','facing','discovered'],
 } as const satisfies Record<AiObjectType,readonly string[]>;
-const spatialObjects=new Set<AiObjectType>(['skipping_stone','elevator','teleporter','teleport_target','spawner','activator','monster_gate']);
-export const aiSpawnTargets=new Set<AiObjectType>(['rock','crystal','skipping_stone','cart','gem','beam','mirror','magic_mirror','mirrorable_mirror','switch','goblin','dragon','lily','teleporter','gate','monster_gate']);
+const spatialObjects=new Set<AiObjectType>(['skipping_stone','elevator','teleporter','teleport_target','spawner','activator','monster_gate','tree','checkpoint']);
+export const aiSpawnTargets=new Set<AiObjectType>(['rock','crystal','skipping_stone','tree','cart','gem','beam','mirror','magic_mirror','mirrorable_mirror','switch','goblin','dragon','lily','teleporter','gate','monster_gate']);
 const requiredObjectIds=new Set<AiObjectType>(['teleporter','teleport_target','spawner']);
 
 interface AiLevelCommon {
@@ -96,8 +138,33 @@ interface AiLevelCommon {
 
 export type AiLevel = AiLevelCommon & (
   {version:1|2; grid:string[]; lowerGrid?:string[]} |
-  {version:3; size:Cell; layers:AiLayer[]}
+  {version:3; size:Cell; layers:AiLayer[]; origin?:Cell; zeroChannel?:string; splitScreen?:AiSplitScreen; wrapping?:boolean|AiWrappingBounds; bounds?:AiBounds; timing?:AiTiming}
 );
+
+export function aiLevelTopology(level:AiLevel):TopologyConfig|undefined {
+  if(level.version!==3)return;
+  const mapOrigin=level.origin??[1,level.size[1]];
+  const loop=typeof level.wrapping==='object'?level.wrapping:undefined;
+  const spec=loop??level.bounds;
+  if(spec){
+    const {origin:[col,row,z],size:[width,height]}=spec;
+    const corner=aiNativeGridCorner({size:[width,height],origin:[col,row]},mapOrigin);
+    return {wrapping:Boolean(level.wrapping),corner:[...corner,z],size:spec.size,
+      wrappingOverride:loop?.wrappingOverride??0,forceWrappingOverride:loop?.forceWrappingOverride??false};
+  }
+  if(!level.wrapping)return;
+  let min=Infinity,max=-Infinity;
+  const include=(bottom:number,top:number)=>{min=Math.min(min,bottom);max=Math.max(max,top);};
+  for(const layer of level.layers){
+    if(layer.solid?.some(row=>row.includes('#')))include(layer.z-1,layer.z);
+    if(layer.water?.some(row=>/[^.]/.test(row)))include(layer.z,layer.z+1);
+  }
+  for(const object of level.objects)include(aiObjectZ(object),(object.type==='elevator'?object.topZ:aiObjectZ(object))+1);
+  const bottom=Number.isFinite(min)?Math.floor(min)-2:-2;
+  const end=Number.isFinite(max)?Math.ceil(max)+2:3;
+  return {wrapping:true,corner:[...aiNativeGridCorner({size:level.size},mapOrigin),bottom],size:[...level.size,end-bottom],
+    wrappingOverride:0,forceWrappingOverride:false};
+}
 
 export interface AiLevelIssue {path:string; message:string; values?:string[]}
 export type AiLevelCheck = {level:AiLevel; warnings:AiLevelIssue[]} | {issues:AiLevelIssue[]};
@@ -109,6 +176,7 @@ const isRecord = (value:unknown):value is Record<string,unknown>=>Boolean(value)
 const member = <T extends object>(table:T, key:unknown):key is keyof T & string=>typeof key==='string'&&Object.hasOwn(table,key);
 const validId = (value:unknown):value is string=>typeof value==='string'&&identifier.test(value)&&!reserved.has(value);
 const validCell = (value:unknown):value is Cell=>Array.isArray(value)&&value.length===2&&value.every(Number.isInteger);
+const gridVector = (value:unknown):value is Vec3=>Array.isArray(value)&&value.length===3&&value.every(Number.isSafeInteger);
 const floorFixtures = new Set<AiObjectType>(['gem_slot','switch','floor_fence']);
 const validHeight=(z:unknown):z is number=>typeof z==='number'&&Number.isFinite(z)&&Math.abs(z)<9999;
 const validPosition=(at:unknown,spatial:boolean):at is Position=>spatial
@@ -180,7 +248,7 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
   }
   const version=raw.version??batchVersion??(embedded&&Object.hasOwn(raw,'layers')?aiLevelVersion:embedded&&Object.hasOwn(raw,'lowerGrid')?aiLayeredLevelVersion:aiLegacyLevelVersion);
   const spatial=version===aiLevelVersion, layered=version===aiLayeredLevelVersion;
-  checkFields(raw,['format','version','name','objects','channels',...(spatial?['size','layers','terrainColors']:layered?['grid','lowerGrid','terrainColors']:['grid'])],'$');
+  checkFields(raw,['format','version','name','objects','channels',...(spatial?['size','layers','terrainColors','origin','zeroChannel','splitScreen','wrapping','bounds','timing']:layered?['grid','lowerGrid','terrainColors']:['grid'])],'$');
   if((!embedded||Object.hasOwn(raw,'format'))&&raw.format!==aiLevelFormat) fail('$.format','格式必须为 sstar-ai-level。');
   if((!embedded||Object.hasOwn(raw,'version'))&&!isAiLevelVersion(raw.version)) fail('$.version',versionIssue);
   else if(batchVersion!==undefined&&version!==batchVersion) fail('$.version','批量中的关卡须与外层使用相同版本。');
@@ -192,10 +260,106 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
   const size=validCell(raw.size)?raw.size:[0,0];
   const width=spatial?size[0]:typeof grid[0]==='string'?grid[0].length:0;
   const height=spatial?size[1]:grid.length;
+  const origin=validCell(raw.origin)?raw.origin:undefined;
   const inBounds=([x,y]:Position)=>x>=0&&y>=0&&x<width&&y<height;
   const layers=new Map<number,AiLayer>();
+  let splitScreen:AiSplitScreen|undefined;
+  let wrapping:boolean|AiWrappingBounds|undefined;
+  let bounds:AiBounds|undefined;
+  const timing:AiTiming={};
   if(spatial){
     if(size.some(n=>!Number.isSafeInteger(n)||n<1))fail('$.size','地图宽和高须为正整数。');
+    if(Object.hasOwn(raw,'origin')&&(!origin||[origin[0]-3,origin[1]-height-2].some(n=>Math.abs(n)>10000)||
+      [origin[0]+width-1,origin[1]].some(n=>Math.abs(n)>=100000)))
+      fail('$.origin','原点须为可用于当前地图大小和镜头范围的整数 [X,Y]。');
+    if(Object.hasOwn(raw,'splitScreen')){
+      const screen=raw.splitScreen,path='$.splitScreen';
+      if(!isRecord(screen))fail(path,'分屏须为对象。');
+      else{
+        checkFields(screen,['size','origin','margins','floors'],path);
+        if(!validCell(screen.size)||screen.size.some(n=>n<1||n>512))fail(path+'.size','每屏宽和高须为 1–512 格的整数。');
+        else splitScreen={size:screen.size};
+        if(Object.hasOwn(screen,'origin')){
+          if(!validCell(screen.origin)||!screen.origin.every(Number.isSafeInteger))fail(path+'.origin','分屏起点须为整数 [列,行]。');
+          else if(splitScreen)splitScreen.origin=screen.origin;
+        }
+        if(splitScreen&&aiNativeGridCorner(splitScreen,origin??[1,height]).some(n=>Math.abs(n)>10000))
+          fail(path+'.origin','分屏起点换算后的原生坐标须在 -10000 至 10000 之间。');
+        if(Object.hasOwn(screen,'margins')){
+          if(!validCell(screen.margins)||screen.margins.some(n=>n<0||n>100))fail(path+'.margins','房间边距须为 0–100 格的整数。');
+          else if(splitScreen)splitScreen.margins=screen.margins;
+        }
+        if(Object.hasOwn(screen,'floors')){
+          const {floors}=screen,floorPath=path+'.floors';
+          if(!isRecord(floors))fail(floorPath,'分屏楼层须为对象。');
+          else{
+            checkFields(floors,['groundZ','underground','sky'],floorPath);
+            const settings:NonNullable<AiSplitScreen['floors']>={};
+            const validZ=(z:unknown):z is number=>typeof z==='number'&&Number.isFinite(z)&&Math.abs(z)<=10000;
+            if(Object.hasOwn(floors,'groundZ')){
+              if(validZ(floors.groundZ))settings.groundZ=floors.groundZ;
+              else fail(floorPath+'.groundZ','分屏楼层高度须在 -10000 至 10000 之间。');
+            }
+            for(const kind of ['underground','sky'] as const)if(Object.hasOwn(floors,kind)){
+              const floor=floors[kind],kindPath=floorPath+'.'+kind;
+              if(!isRecord(floor)){fail(kindPath,'分屏楼层须为对象。');continue;}
+              checkFields(floor,['boundaryZ','baseZ'],kindPath);
+              for(const field of ['boundaryZ','baseZ'] as const)if(!validZ(floor[field]))
+                fail(kindPath+'.'+field,'分屏楼层高度须在 -10000 至 10000 之间。');
+              if(validZ(floor.boundaryZ)&&validZ(floor.baseZ))settings[kind]={boundaryZ:floor.boundaryZ,baseZ:floor.baseZ};
+            }
+            if(splitScreen){
+              splitScreen.floors=settings;
+              try{validateCameraLayers(aiScreenCameraLayers(splitScreen)!);}
+              catch(error){fail(floorPath,error instanceof Error?error.message:String(error));}
+            }
+          }
+        }
+      }
+    }
+    if(Object.hasOwn(raw,'wrapping')){
+      const value=raw.wrapping,path='$.wrapping';
+      if(typeof value==='boolean')wrapping=value;
+      else if(!isRecord(value))fail(path,'地图循环须为 true、false 或循环边界对象。');
+      else{
+        checkFields(value,['origin','size','wrappingOverride','forceWrappingOverride'],path);
+        const {origin,size,wrappingOverride,forceWrappingOverride}=value;
+        if(!gridVector(origin))fail(path+'.origin','循环起点须为整数 [列,行,最低 Z]。');
+        if(!gridVector(size))fail(path+'.size','循环范围须为整数 [宽,高,Z 格数]。');
+        if(wrappingOverride!==undefined&&(typeof wrappingOverride!=='number'||!Number.isInteger(wrappingOverride)||wrappingOverride<0||wrappingOverride>15))
+          fail(path+'.wrappingOverride','循环显示方向掩码须为 0–15 的整数。');
+        if(forceWrappingOverride!==undefined&&typeof forceWrappingOverride!=='boolean')
+          fail(path+'.forceWrappingOverride','分屏强制循环显示须为 true 或 false。');
+        if(gridVector(origin)&&gridVector(size))wrapping={origin,size,
+          ...(typeof wrappingOverride==='number'?{wrappingOverride}:{}),
+          ...(typeof forceWrappingOverride==='boolean'?{forceWrappingOverride}:{})};
+      }
+    }
+    if(Object.hasOwn(raw,'bounds')){
+      const value=raw.bounds,path='$.bounds';
+      if(typeof wrapping==='object')fail(path,'bounds 与 wrapping 边界对象不可同时使用。');
+      if(!isRecord(value))fail(path,'逻辑边界须为包含 origin 和 size 的对象。');
+      else{
+        checkFields(value,['origin','size'],path);
+        if(!gridVector(value.origin))fail(path+'.origin','逻辑起点须为整数 [列,行,最低 Z]。');
+        if(!gridVector(value.size))fail(path+'.size','逻辑范围须为整数 [宽,高,Z 格数]。');
+        if(gridVector(value.origin)&&gridVector(value.size))bounds={origin:value.origin,size:value.size};
+      }
+    }
+    if(Object.hasOwn(raw,'timing')){
+      const value=raw.timing,path='$.timing';
+      if(!isRecord(value))fail(path,'玩法时序须为对象。');
+      else{
+        checkFields(value,timingFields,path);
+        for(const key of timingFields){
+          if(!Object.hasOwn(value,key))continue;
+          const number=value[key],{min,max}=levelSettingsFields[key];
+          if(typeof number!=='number'||!Number.isFinite(number)||number<min||number>max)
+            fail(path+'.'+key,'时序数值须在 {0} 至 {1} 之间。',String(min),String(max));
+          else timing[key]=number;
+        }
+      }
+    }
     if(!Array.isArray(raw.layers))fail('$.layers','地形层须为数组。');
     else for(const [i,layer] of raw.layers.entries()){
       const path='$.layers['+i+']';
@@ -281,6 +445,9 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
     }
   }
 
+  const zeroChannel=typeof raw.zeroChannel==='string'&&channels.has(raw.zeroChannel)?raw.zeroChannel:undefined;
+  if(spatial&&Object.hasOwn(raw,'zeroChannel')&&!zeroChannel)fail('$.zeroChannel','原生 0 号频道须引用 channels 中已定义的频道。');
+
   const objects:AiLevelObject[] = [];
   const count = new Map<AiObjectType,number>();
   const linked = new Map<string,Set<string>>();
@@ -297,11 +464,11 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
     }
     if(!spatial&&spatialObjects.has(type)){fail(path+'.type','此物件需要 AI 关卡格式版本 3。');continue;}
     const fields=aiObjectFields[type].filter(field=>{
-      if(field==='scale'||field==='slot'||type==='gate'&&field==='facing'||
+      if(field==='scale'||field==='slot'||field==='initialOpen'||field==='gateHeight'||field==='noRubble'||type==='exit'||type==='fence'&&field!=='edge'||type==='gate'&&field==='facing'||
         field==='color'&&(type==='rock'||type==='crystal'))return spatial;
       return spatial||layered||(field!=='rotate45'&&field!=='reflection');
     });
-    checkFields(object,['type','at','height',...layered?['z']:[],...spatial?['id']:[],...fields],path);
+    checkFields(object,['type','at','height',...layered?['z']:[],...spatial?['id','offset']:[],...fields],path);
     if(Object.hasOwn(object,'height'))fail(path+'.height','物件不支持 height 字段。若要设置摆放高度，请在版本 3 的 at:[列,行,Z] 中填写 Z。');
     if(spatial&&(requiredObjectIds.has(type)||Object.hasOwn(object,'id'))){
       if(!validId(object.id))fail(path+'.id','代号须以小写字母开头，最多 24 个小写字母、数字、下划线或连字符。');
@@ -313,11 +480,25 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
     if(!validPosition(at,spatial)||!inBounds(at)) fail(path+'.at',spatial?'坐标须为地图内的 [列, 行, Z]，Z 可用小数。':'坐标须为地图内的 [列, 行] 整数。');
     else if(!spatial&&(z===-1?grid[at[1]]?.[at[0]]!=='~'||lowerGrid[at[1]]?.[at[0]]!=='.':grid[at[1]]?.[at[0]]!=='.'))
       fail(path+'.at',layered?'物件须放在其高度可站立的地面上。':'物件须放在 . 格。');
+    if(spatial&&Object.hasOwn(object,'offset')){
+      const offset=object.offset;
+      if(!Array.isArray(offset)||offset.length!==2||!offset.every(value=>typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=.5))
+        fail(path+'.offset','格内偏移须为 [横向, 纵向]，每项在 -0.5 至 0.5 之间。');
+      if(Object.hasOwn(object,'slot'))fail(path+'.offset','格内偏移不可与四分格 slot 同时使用。');
+    }
     if(spatial&&(type==='beam'||type==='switch')&&(Object.hasOwn(object,'scale')||Object.hasOwn(object,'slot'))){
       if(object.scale!==0.5)fail(path+'.scale','四分格物件的 scale 须为 0.5。');
       if(!member(aiSlots,object.slot))fail(path+'.slot','四分格位置须为 NW、NE、SW 或 SE。');
     }
-    if(type==='lily'&&Object.hasOwn(object,'fixed')&&typeof object.fixed!=='boolean')fail(path+'.fixed','荷叶的 fixed 须为 true 或 false。');
+    if(type==='lily'){
+      if(Object.hasOwn(object,'fixed')&&typeof object.fixed!=='boolean')fail(path+'.fixed','荷叶的 fixed 须为 true 或 false。');
+      if(Object.hasOwn(object,'movingDirection')&&!member(aiWaterDirections,object.movingDirection))
+        fail(path+'.movingDirection','荷叶移动方向须为 N、E、S 或 W。');
+      if(Object.hasOwn(object,'movementGroup')&&!validAiLilyGroup(object.movementGroup))
+        fail(path+'.movementGroup','荷叶移动组须为非空文字，最多 4096 个 UTF-8 字节。');
+    }
+    if(type==='checkpoint'&&Object.hasOwn(object,'hidden')&&typeof object.hidden!=='boolean')
+      fail(path+'.hidden','检查点的 hidden 须为 true 或 false。');
     if(type==='hero') {
       if(!member(aiHeroPresets,object.role)) fail(path+'.role','职业不在本版本的列表中。');
       if(Object.hasOwn(object,'group')&&!validId(object.group)) fail(path+'.group','代号须以小写字母开头，最多 24 个小写字母、数字、下划线或连字符。');
@@ -332,6 +513,7 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
       fail(path+'.mirrorable','推车的 mirrorable 须为 true 或 false。');
     if(type==='skipping_stone'){
       if(Object.hasOwn(object,'mirrorable')&&typeof object.mirrorable!=='boolean')fail(path+'.mirrorable','飞石的 mirrorable 须为 true 或 false。');
+      if(Object.hasOwn(object,'flipTarget')&&typeof object.flipTarget!=='boolean')fail(path+'.flipTarget','飞石的 flipTarget 须为 true 或 false。');
       if(Object.hasOwn(object,'speed')&&!['normal','fast','slow'].some(value=>object.speed===value))fail(path+'.speed','飞石速度须为 normal、fast 或 slow。');
     }
     if(type==='elevator'){
@@ -359,8 +541,20 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
     const gate=type==='gate'||type==='monster_gate';
     if(gate&&Object.hasOwn(object,'inverted')&&typeof object.inverted!=='boolean')
       fail(path+'.inverted','反向响应须为 true 或 false。');
-    if(type==='monster_gate'&&Object.hasOwn(object,'gateHeight')&&(object.gateHeight!==1&&object.gateHeight!==1.5||object.gateHeight===1.5&&object.facing!==undefined&&object.facing!=='DOWN'))
-      fail(path+'.gateHeight','怪物门闸高度须为 1，向下开合款也可用 1.5。');
+    if(gate&&Object.hasOwn(object,'gateHeight')&&(typeof object.gateHeight!=='number'||!Number.isFinite(object.gateHeight)||object.gateHeight<.25||object.gateHeight>4))
+      fail(path+'.gateHeight','门闸本体高度须在 0.25 至 4 格之间。');
+    if((gate||type==='exit')&&Object.hasOwn(object,'initialOpen')&&typeof object.initialOpen!=='boolean')
+      fail(path+'.initialOpen','初始打开须为 true 或 false。');
+    if(type==='exit'&&Object.hasOwn(object,'state')&&!member(aiExitStates,object.state))
+      fail(path+'.state','出口状态须为 enabled、broken_soft 或 broken_hard。');
+    if(type==='exit'&&Object.hasOwn(object,'appearance')&&object.appearance!=='boat')
+      fail(path+'.appearance','船形出口的 appearance 须为 boat。');
+    if(type==='exit'&&Object.hasOwn(object,'facing')&&object.appearance!=='boat')
+      fail(path+'.facing','仅船形出口支持设置朝向。');
+    if(type==='fence'||type==='floor_fence'){
+      for(const field of ['blocking','blocksFlatAbove'])if(Object.hasOwn(object,field)&&typeof object[field]!=='boolean')
+        fail(path+'.'+field,'栅栏属性须为 true 或 false。');
+    }
     if(type==='fence'&&!member(aiEdgeOffsets,object.edge))fail(path+'.edge','栅栏边须为 N、E、S 或 W。');
     if((layered||spatial)&&aiMirrorType(type)){
       if(Object.hasOwn(object,'rotate45')&&typeof object.rotate45!=='boolean')fail(path+'.rotate45','镜面旋转须为 true 或 false。');
@@ -370,19 +564,22 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
     }
     if(spatial&&(type==='rock'||type==='crystal'||type==='skipping_stone')&&Object.hasOwn(object,'color')&&!validTerrainColor(object.color))
       fail(path+'.color','方块与晶体的颜色须为 #RRGGBB。');
+    if(spatial&&(type==='rock'||type==='crystal'||type==='skipping_stone')&&Object.hasOwn(object,'noRubble')&&typeof object.noRubble!=='boolean')
+      fail(path+'.noRubble','noRubble 须为 true 或 false。');
     if(type==='beam'&&!member(aiBeamColors,object.color)) fail(path+'.color','光束颜色不在本版本的列表中。');
     if(gate&&Object.hasOwn(object,'facing')&&!aiGateDirections.some(direction=>direction===object.facing))
       fail(path+'.facing','门闸方向须为 N、E、S、W、UP 或 DOWN。');
-    const optionalFacing=['floor_fence','cart','wardrobe','teleporter','activator','elevator'].includes(type);
+    const optionalFacing=['floor_fence','cart','wardrobe','teleporter','activator','elevator','exit'].includes(type);
     const directions=type==='beam'?(spatial?[...aiBeamDirections,...aiVerticalBeamDirections]:aiBeamDirections):aiDirections;
     if(!gate&&(!optionalFacing||Object.hasOwn(object,'facing'))&&fields.includes('facing')&&!directions.some(direction=>direction===object.facing))
       fail(path+'.facing',type==='beam'?(spatial?'光束朝向须为 N、E、S、W、NE、NW、SW、SE、UP 或 DOWN。':'光束朝向须为 N、E、S、W、NE、NW、SW 或 SE。'):'朝向须为 N、E、S 或 W。');
     count.set(type,(count.get(type)??0)+1);
-    objects.push(object as AiLevelObject);
+    objects.push((gate&&object.gateHeight===1.5?{...object,gateHeight:aiGateHeight(object.gateHeight)}:object) as AiLevelObject);
   }
   if(!count.get('hero')) fail('$.objects','至少需要一个角色。');
   if(issues.length) return {issues};
   const spawned=new Set<string>();
+  const primaryCheckpoints=new Set(objects.flatMap(object=>object.type==='checkpoint'&&object.id&&!Object.hasOwn(object,'secondaryTo')?[object.id]:[]));
   for(const [i,object] of objects.entries()){
     const path=`$.objects[${i}]`;
     if(object.type==='teleporter'){
@@ -394,6 +591,12 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
       if(!validId(object.target)||!target||!aiSpawnTargets.has(target))fail(path+'.target','生成器须引用本关支持重置的物件 ID。');
       else if(spawned.has(object.target))fail(path+'.target','同一物件只能绑定一个生成器。');
       else spawned.add(object.target);
+    }else if(object.type==='fence'&&Object.hasOwn(object,'rootOf')){
+      if(!validId(object.rootOf)||objectIds.get(object.rootOf)!=='tree')
+        fail(path+'.rootOf','树根栅栏须引用本关玩法树木的 ID。');
+    }else if(object.type==='checkpoint'&&Object.hasOwn(object,'secondaryTo')){
+      if(!validId(object.secondaryTo)||!primaryCheckpoints.has(object.secondaryTo))
+        fail(path+'.secondaryTo','附属检查点须引用本关主检查点的 ID。');
     }else if(object.type==='activator'){
       if(!Array.isArray(object.spawners)||!object.spawners.length||object.spawners.length>16)
         fail(path+'.spawners','激活器须关联 1–16 个生成器。');
@@ -415,8 +618,17 @@ function checkAiLevel(raw:unknown,embedded=false,batchVersion?:AiLevelVersion):A
   if(count.get('beam')&&!count.get('gem_slot')) warnings.push({path:'$.objects',message:'有发射器，但没有宝石槽。'});
   if(count.get('gem_slot')&&!count.get('gem')) warnings.push({path:'$.objects',message:'有宝石槽，但没有宝石。'});
   const common={format:aiLevelFormat as typeof aiLevelFormat,name:(raw.name as string).trim(),objects};
-  const level:AiLevel=spatial?{...common,version:aiLevelVersion,size:size as Cell,layers:[...layers.values()].sort((a,b)=>a.z-b.z)}
+  const level:AiLevel=spatial?{...common,version:aiLevelVersion,size:size as Cell,layers:[...layers.values()].sort((a,b)=>a.z-b.z),
+    ...(origin?{origin}:{}),...(zeroChannel?{zeroChannel}:{}),...(splitScreen?{splitScreen}:{}),
+    ...(wrapping===undefined?{}:{wrapping}),...(bounds?{bounds}:{}),...(Object.keys(timing).length?{timing}:{})}
     :{...common,version:layered?aiLayeredLevelVersion:aiLegacyLevelVersion,grid:grid as string[],...(layered?{lowerGrid:lowerGrid as string[]}:{})};
+  if(level.version===3&&(level.wrapping||level.bounds)){
+    const topology=aiLevelTopology(level)!;
+    try{validateTopology(topology);}
+    catch(error){fail(bounds?'$.bounds':'$.wrapping',error instanceof Error?error.message:String(error));return {issues};}
+    if(topology.wrapping&&splitScreen&&screenWrappingWarnings(aiNativeGridCorner(splitScreen,origin??[1,height]),splitScreen.size,topology).length)
+      warnings.push({path:'$.wrapping',message:'循环边界与分屏网格未整屏对齐，接缝可能截断供能房间。'});
+  }
   if(Object.keys(terrainColors).length)level.terrainColors=terrainColors;
   if(channels.size)level.channels=Object.fromEntries(channels);
   return {level,warnings};

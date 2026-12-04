@@ -1,4 +1,4 @@
-import {aiArtifacts,aiBeamColors,aiHeroPresets,aiObjectZ,aiSlots,aiWardrobeEquipment,aiWardrobeRoles,aiWaterDirections,aiPlacementOrder,aiTerrainColorKey,isAiMirror,type AiLevel,type AiLevelIssue,type AiMirrorReflection,type AiMirrorType} from '../ai-level';
+import {aiArtifacts,aiBeamColors,aiExitStates,aiGateHeight,aiHeroPresets,aiLevelTopology,aiNativeGridCorner,aiObjectOffset,aiObjectZ,aiScreenCameraLayers,aiWardrobeEquipment,aiWardrobeRoles,aiWaterDirections,aiPlacementOrder,aiTerrainColorKey,isAiMirror,type AiLevel,type AiLevelIssue,type AiMirrorReflection,type AiMirrorType} from '../ai-level';
 import {defaultPrismColors} from '../prism-settings';
 import {configureBeam} from '../beam-emitter';
 import type {NativeValue,ObjectCatalog,ObjectPreset} from '../catalog-types';
@@ -11,7 +11,9 @@ import type {WaterDirection} from '../water-edit';
 import {floorFace,terrainPlacementFaces,type TerrainFacePaint} from '../terrain-paint';
 import type {EditorProject,PrefabOp,TerrainOp,Vec3} from '../shared';
 import {blankHeroId,createBlank} from './blank';
-import {parseEntities} from './entities';
+import {configureCameraLayers} from './camera';
+import {parseEntities,type EntityRecord} from './entities';
+import {checkpointConditionFields} from './object-definitions';
 import type {GamePackage} from './package';
 import type {PropertyCodec} from './properties';
 import {waterGridCellLimit,waterPaintCellLimit} from '../water-edit';
@@ -22,6 +24,9 @@ export const aiBeamFacingYaw={...aiFacingYaw,NE:45,NW:135,SW:225,SE:315};
 // is relative to that native pose, not to the beam emitter's +X yaw.
 export const aiMirrorYaw={S:0,E:90,N:180,W:270};
 export const aiSkippingSpeeds={normal:0,fast:1,slow:2} as const;
+export const aiBoatExitMesh='GAME_SKIP_Ship_B';
+export const rockNoRubbleFlag=256;
+export const rockFlipTargetFlag=8;
 const mirrorMeshes:Record<AiMirrorType,Partial<Record<AiMirrorReflection,string>>>={
   mirror:{horizontal:'GAME_MIRR_Mirror_Plain_A',up:'GAME_MIRR_Mirror_Angled_Plain_A',down:'GAME_MIRR_Mirror_Angled_Plain_B'},
   magic_mirror:{horizontal:'GAME_MIRR_Mirror_Magic_A',up:'GAME_MIRR_Mirror_Angled_Magic_A',down:'GAME_MIRR_Mirror_Angled_Magic_B'},
@@ -39,8 +44,12 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   const useLegacyBase=level.version===1&&[width,height].every(side=>side>=2&&side<=126);
   const project=createBlank(catalog.sourceHash,catalog.build,useLegacyBase?width+2:4,useLegacyBase?height+2:4);
   Object.assign(project,{version:3,name,title:level.name});
-  const nativePosition=([col,row]:readonly number[],z=0):Vec3=>[col+1,height-row,z];
+  const topology=aiLevelTopology(level);
+  if(topology)project.topology=topology;
+  const [originX,originY]=(level.version===3?level.origin:undefined)??[1,height];
+  const nativePosition=([col,row]:readonly number[],z=0):Vec3=>[originX+col,originY-row,z];
   project.operations.push({kind:'delete',id:blankHeroId});
+  if(level.version===3&&level.timing)project.operations.push({kind:'levelSettings',id:0,values:level.timing});
   const terrainColors=level.terrainColors;
   const faces:TerrainFacePaint[]=[];
   if(!useLegacyBase){
@@ -99,12 +108,15 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   project.operations.push({kind:'terrainPaint',id:0,defaults:{floor:terrainColors?.floor??floorColor,wall:terrainColors?.wall??wallColor}});
   for(let i=0;i<faces.length;i+=4096)project.operations.push({kind:'terrainPaint',id:0,faces:faces.slice(i,i+4096)});
 
-  // The single-screen camera and the game's logical power room are separate.
   const settingsTemplate='mirror_1';
-  const sourceCamera=pkg.entries.some(entry=>entry.name===`data-common/${settingsTemplate}.entities`)?
-    parseEntities(pkg.get(`data-common/${settingsTemplate}.entities`)).records.find(r=>r.type==='Camera_Control'&&codec.parse(r).complete&&
-      !codec.get(r,'is_for_map_overview',false)&&!Number(codec.get(r,'minus_one_if_not_primary',0))):undefined;
-  if(!sourceCamera) throw new AiLevelConversionError({path:level.version===3?'$.layers':'$.grid',message:'当前游戏安装缺少可用的单屏镜头预设。'});
+  const cameraTemplate=pkg.entries.some(entry=>entry.name===`data-common/${settingsTemplate}.entities`)?
+    parseEntities(pkg.get(`data-common/${settingsTemplate}.entities`)):undefined;
+  const sourceCamera=cameraTemplate?.records.find(r=>r.type==='Camera_Control'&&codec.parse(r).complete&&
+    !codec.get(r,'is_for_map_overview',false)&&!Number(codec.get(r,'minus_one_if_not_primary',0)));
+  const split=level.version===3?level.splitScreen:undefined;
+  if(!cameraTemplate||!sourceCamera) throw new AiLevelConversionError({
+    path:split?'$.splitScreen':level.version===3?'$.layers':'$.grid',message:'当前游戏安装缺少可用的玩法镜头预设。',
+  });
   let minZ=0,maxZ=0;
   if(level.version===3){
     minZ=Infinity;maxZ=-Infinity;
@@ -113,12 +125,19 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
     for(const object of level.objects){include(aiObjectZ(object));if(object.type==='elevator')include(object.topZ);}
   }
   const fov=45, distance=Math.min(2000,Math.max(width+2,height+2,maxZ-minZ+2)*1.4);
-  project.camera={mode:'single',origin:[-2,-2],screenSize:[width+6,height+6],margins:[0,0], controls:[{
-    id:sourceCamera.id,target:[(width+1)/2,(height+1)/2,(minZ+maxZ)/2],upDistance:distance,
+  const roomDistance=split?Math.max(8,(Math.max(...split.size)+2)*1.4):distance;
+  const roomLens={upDistance:roomDistance,southDistance:roomDistance*.23,lookAtSouthDistance:0,fov};
+  project.camera=split?{
+    mode:'screens',origin:aiNativeGridCorner(split,[originX,originY]),screenSize:split.size,margins:split.margins??[0,0],
+    screenCameraId:sourceCamera.id,controls:[{id:sourceCamera.id,...roomLens}],
+  }:{mode:'single',origin:[originX-3,originY-height-2],screenSize:[width+6,height+6],margins:[0,0],controls:[{
+    id:sourceCamera.id,target:nativePosition([(width-1)/2,(height-1)/2],(minZ+maxZ)/2),upDistance:distance,
     southDistance:distance*.23,lookAtSouthDistance:0,fov,
   }]};
 
-  const channels=new Map(Object.keys(level.channels??{}).sort().map((key,i)=>[key,String(i+1)]));
+  const zeroChannel=level.version===3?level.zeroChannel:undefined;
+  const channels=new Map(Object.keys(level.channels??{}).filter(key=>key!==zeroChannel).sort().map((key,i)=>[key,String(i+1)]));
+  if(zeroChannel)channels.set(zeroChannel,'0');
   const parsed=catalog.presets.filter(p=>p.parsed),usable=parsed.filter(p=>p.placement==='single');
   const selected=new Map<string,ObjectPreset|undefined>();
   const pick=(key:string,predicate:(p:ObjectPreset)=>boolean,allowAssembly=false)=>{
@@ -126,7 +145,7 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
     return selected.get(key);
   };
   const simplePresets={
-    rock:['Rock','GAME_PROM_Boulder_B'], crystal:['Rock','GAME_SOKO_Crystal_A'],
+    rock:['Rock','GAME_PROM_Boulder_B'], crystal:['Rock','GAME_SOKO_Crystal_A'], tree:['Tree','FOL_TROP_Impenetrable_E'],
     gem:['Gem',''], gem_slot:['Gem_Slot','GAME_PROM_Gem_Holder_A'], goblin:['Monster','soko1_goblin'], dragon:['Monster','soko1_dragon'],
   } as const;
   const artifactMeshes={wand:'GAME_PROM_Wand_A',torc:'GAME_PROM_Torc_A',prism:'GAME_PROM_Prism_A'};
@@ -134,6 +153,8 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   const order=aiPlacementOrder(level.objects);
   const indices=new Map(level.objects.map((object,index)=>[object,index]));
   const groupMembers=new Map<string,number[]>();
+  let exitSource:EntityRecord|undefined;
+  let checkpointSource:EntityRecord|undefined;
   let heroOrder=0;
   let nextId=900*0x100000+1;
   if(level.version===3)for(const {z,water} of level.layers){
@@ -169,17 +190,40 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
   const spawnerIds=new Map(order.flatMap(object=>object.type==='spawner'?[[object.target,objectIds.get(object)!] as const]:[]));
   for(const object of order) {
     const id=objectIds.get(object)!, position=nativePosition(object.at,aiObjectZ(object));
-    const slot=(object.type==='beam'||object.type==='switch')&&object.scale===0.5?object.slot:undefined;
-    if(slot){const [dx,dy]=aiSlots[slot];position[0]+=dx;position[1]-=dy;}
+    const halfSize=(object.type==='beam'||object.type==='switch')&&object.scale===0.5;
+    const [dx,dy]=aiObjectOffset(object);
+    position[0]+=dx;
+    position[1]-=dy;
     const missing=()=>new AiLevelConversionError({path:`$.objects[${indices.get(object)}]`,message:'当前游戏安装缺少原生预设 {0}。',values:[object.type==='hero'?object.role:object.type]});
     let preset:ObjectPreset|undefined, yaw:number|undefined, values:Record<string,NativeValue>|undefined;
     if(object.type==='exit') {
-      const template='heroes1_1', source=pkg.entries.find(e=>e.name===`data-common/${template}.entities`);
-      const exit=source&&parseEntities(source.data).records.find(r=>r.type==='Door'&&codec.parse(r).complete&&
-        Number(codec.get(r,'enabled_state',0))===0&&!Number(codec.get(r,'special_door_type',0)));
-      if(!exit)throw missing();
-      project.operations.push({kind:'prefab',id,position,template,sourceId:exit.id,values:{
-        open:true,enabled_state:0,target_level:'',switch_to_level_set:'',target_link:'',
+      const template='heroes1_1';
+      if(!exitSource){
+        const source=pkg.entries.find(e=>e.name===`data-common/${template}.entities`);
+        exitSource=source&&parseEntities(source.data).records.find(r=>r.type==='Door'&&codec.parse(r).complete&&
+          Number(codec.get(r,'enabled_state',0))===0&&!Number(codec.get(r,'special_door_type',0)));
+      }
+      if(!exitSource)throw missing();
+      const boat=object.appearance==='boat';
+      project.operations.push({kind:'prefab',id,position,template,sourceId:exitSource.id,values:{
+        open:object.initialOpen??true,enabled_state:aiExitStates[object.state??'enabled'],
+        target_level:'',switch_to_level_set:'',target_link:'',
+        ...(boat?{mesh:aiBoatExitMesh,materials:Array<string>(6).fill('')}:{}),
+      }});
+      if(boat)project.operations.push({kind:'transform',id,rotation:nativeQuaternion(aiFacingYaw[object.facing??'E'])});
+      continue;
+    }
+    if(object.type==='checkpoint'){
+      // The timing tutorial has a condition-free native checkpoint without external dependencies.
+      const template='time_tutorial';
+      if(!checkpointSource){
+        const source=pkg.entries.find(e=>e.name===`data-common/${template}.entities`);
+        checkpointSource=source&&parseEntities(source.data).records.find(r=>r.type==='Checkpoint'&&codec.parse(r).complete&&
+          !codec.get(r,'kind',0)&&!codec.get(r,'secondary_to',0)&&Object.keys(checkpointConditionFields).every(key=>!codec.get(r,key,0)));
+      }
+      if(!checkpointSource)throw missing();
+      project.operations.push({kind:'prefab',id,position,template,sourceId:checkpointSource.id,values:{
+        kind:object.secondaryTo?1:0,secondary_to:object.secondaryTo?namedIds.get(object.secondaryTo)!:0,secret:object.hidden??false,
       }});
       continue;
     }
@@ -242,14 +286,16 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       if(object.type!=='switch'){
         const direction=object.facing??'DOWN',sideways=direction!=='UP'&&direction!=='DOWN';
         const angle=sideways?gateDirectionChanges(true,false,{E:0,N:1,W:2,S:3}[direction]).yaw??0:0;
-        const form=sideways?'side':direction==='UP'?'up':object.type==='monster_gate'&&object.gateHeight===1.5?'tall':'short';
+        const height=aiGateHeight(object.gateHeight),open=object.initialOpen??false;
+        const appearance=direction==='UP'?'up':'down';
+        const form=sideways?'side':appearance==='up'?'up':height>1?'tall':'short';
         if(object.type==='monster_gate'){
           preset=pick('monster-gate:'+form,p=>p.type==='Gate'&&Boolean(p.signature.is_monster_gate)&&gateForm(p)===form&&gateStandardForm(p));
-          values={open:false,notted:object.inverted??false,sideways,negate_direction:direction==='UP',height:object.gateHeight??1};
+          values={open,notted:object.inverted??false,sideways,negate_direction:direction==='UP',height};
           yaw=angle;
         }else{
           preset=colorGate(catalog,level.channels![object.channel],{flavor:channels.get(object.channel)!,autoChannel:false,
-            notted:object.inverted??false,sideways,negate_direction:direction==='UP',yaw:angle},form);
+            notted:object.inverted??false,open,height,appearance,sideways,negate_direction:direction==='UP',yaw:angle},form);
           yaw=preset?.placementYaw;
         }
       }
@@ -259,8 +305,8 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       }
       values??=preset?.placementValues;
     } else if(object.type==='lily') {
-      preset=pick('lily',p=>p.type==='Lily'&&p.mesh==='GAME_SKIP_Lilypad_C'&&!p.signature.moving_direction&&!p.signature.movement_group&&!p.signature.nonmoving);
-      values={nonmoving:object.fixed??false};
+      preset=pick('lily',p=>p.type==='Lily'&&p.mesh==='GAME_SKIP_Lilypad_C'&&!p.signature.nonmoving);
+      values={nonmoving:object.fixed??false,moving_direction:object.movingDirection?aiWaterDirections[object.movingDirection]:0,movement_group:object.movementGroup??''};
     } else if(object.type==='beam') {
       const source=pick('horizontal-beam',p=>p.type==='Promesst_Light'&&p.mesh==='GAME_PROM_Laser_Base_A'&&
         !p.signature.vertical_up&&!p.signature.vertical_down&&!p.signature.reflected_vertically);
@@ -272,17 +318,23 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
       const flags=object.mirrorable?3:2;
       preset=pick('skipping-stone:'+flags,p=>p.type==='Rock'&&p.mesh===(object.mirrorable?'GAME_SKIP_Stone_Mirrorable_A':'GAME_SKIP_Stone_A')&&
         Number(p.signature.properties)===flags&&!Number(p.signature.speed_mod));
-      values={properties:flags,speed_mod:aiSkippingSpeeds[object.speed??'normal'],...(object.color?entityTintValues(object.color):{})};
-    } else if(object.type==='fence') {
-      // The native mesh is already offset half a cell along its local +X.
-      preset=pick('fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Straight_A'&&!p.values.is_floor);
-      yaw=aiFacingYaw[object.edge];
-      values={blocking:true,is_floor:false};
-    } else if(object.type==='floor_fence') {
-      // The original grate spans one cell around its origin at the walking height.
-      preset=pick('floor_fence',p=>p.type==='Fence'&&p.mesh==='GAME_PROM_Bars_Ground_Straight_A'&&
-        Boolean(p.values.is_floor)&&!p.values.blocking&&p.materials.every(material=>!material));
-      yaw=aiFacingYaw[object.facing??'E'];
+      values={properties:flags|(object.noRubble?rockNoRubbleFlag:0)|(object.flipTarget?rockFlipTargetFlag:0),
+        speed_mod:aiSkippingSpeeds[object.speed??'normal'],...(object.color?entityTintValues(object.color):{})};
+    } else if(object.type==='fence'||object.type==='floor_fence') {
+      const floor=object.type==='floor_fence';
+      const root=object.type==='fence'?object.rootOf:undefined;
+      const mesh=floor?'GAME_PROM_Bars_Ground_Straight_A':root?'GAME_PROM_Bars_Straight_C_Short':'GAME_PROM_Bars_Straight_A';
+      preset=pick(mesh,p=>p.type==='Fence'&&p.mesh===mesh&&Boolean(p.values.is_floor)===floor&&
+        (!floor||!p.values.blocking&&p.materials.every(material=>!material)));
+      // Upright native bars already sit half a cell along their local +X.
+      yaw=aiFacingYaw[object.type==='fence'?object.edge:object.facing??'E'];
+      values={is_floor:floor,...(!floor||object.blocking!==undefined?{blocking:object.blocking??true}:{}),
+        ...(object.blocksFlatAbove===undefined?{}:{blocks_flat_things_above:object.blocksFlatAbove})};
+      if(root){
+        values.belongs_to_tree=namedIds.get(root)!;
+        const rootSpawner=spawnerIds.get(root);
+        if(rootSpawner!==undefined)values.transmute_spawner_source_id=rootSpawner;
+      }
     } else if(isAiMirror(object)) {
       const mode=object.reflection??'horizontal',mesh=mirrorMeshes[object.type][mode];
       preset=pick(object.type+':'+mode,p=>p.type==='Mirror'&&p.mesh===mesh&&
@@ -298,17 +350,31 @@ export function buildAiLevel(level:AiLevel,name:string,catalog:ObjectCatalog,pkg
         return true;
       });
       if(object.type==='goblin'||object.type==='dragon')yaw=aiFacingYaw[object.facing];
-      if((object.type==='rock'||object.type==='crystal')&&object.color)values=entityTintValues(object.color);
+      if((object.type==='rock'||object.type==='crystal')&&(object.color||object.noRubble))
+        values={...(object.color?entityTintValues(object.color):{}),...(object.noRubble?{properties:rockNoRubbleFlag|Number(object.type==='crystal')}:{})};
     }
     if(!preset||!pkg.entries.some(e=>e.name===`data-common/${preset.template}.level_manifest`))throw missing();
     const spawnerId=object.id?spawnerIds.get(object.id):undefined;
-    if(spawnerId&&['Rock','Rover'].includes(preset.type)&&codec.schema(preset.type).some(field=>field.name==='transmute_spawner_source_id'))
+    if(spawnerId&&['Rock','Rover','Tree'].includes(preset.type)&&codec.schema(preset.type).some(field=>field.name==='transmute_spawner_source_id'))
       values={...values,transmute_spawner_source_id:spawnerId};
     const op:PrefabOp={kind:'prefab',id,position,template:preset.template,sourceId:preset.sourceId,values};
     project.operations.push(op);
     if(object.type==='activator'&&yaw!==undefined)project.operations.push({kind:'transform',id,yaw});
-    else if(yaw!==undefined||slot)project.operations.push({kind:'transform',id,rotation:yaw===undefined?undefined:nativeQuaternion(yaw),scale:slot?[0.5,0.5,0.5]:undefined});
+    else if(yaw!==undefined||halfSize)project.operations.push({kind:'transform',id,rotation:yaw===undefined?undefined:nativeQuaternion(yaw),scale:halfSize?[0.5,0.5,0.5]:undefined});
   }
   for(const ids of groupMembers.values()) if(ids.length>1)project.operations.push({kind:'control',id:ids[0],ids,targetId:ids[0]});
+  const bindings=split&&aiScreenCameraLayers(split);
+  if(bindings){
+    bindings.ground.cameraId=sourceCamera.id;
+    const cameraFile={...cameraTemplate,records:cameraTemplate.records.filter(record=>['Settings','Camera_Control'].includes(record.type))};
+    try{
+      const config=configureCameraLayers(codec,pkg,cameraFile,project.camera,bindings,project.operations.map(operation=>operation.id));
+      const floors=config.layerSettings!;
+      config.controls=[floors.ground,floors.underground,floors.sky].flatMap(floor=>floor?.cameraId?[{id:floor.cameraId,...roomLens}]:[]);
+      project.camera=config;
+    }catch(error){
+      throw new AiLevelConversionError({path:'$.splitScreen.floors',message:error instanceof Error?error.message:String(error)});
+    }
+  }
   return project;
 }

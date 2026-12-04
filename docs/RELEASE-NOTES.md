@@ -1,3 +1,23 @@
+# v0.14.11 · 关卡光照与 AI v3 房间机制
+
+## 中文
+
+- **关卡光照。** 关卡设置可编辑太阳光与点光源。用滑条调整太阳光方位角和俯角，箭头随拖动更新。开启光照预览后，点击金色标记选中点光源，可拖动、删除和撤销，也可精确输入 XYZ。
+- **点光源亮度。** 亮度上限提高到原版关卡已使用的 8 亿。提高亮度时，画布预览会继续响应。属性面板说明流明、勒克斯和距离衰减，最终亮度以游戏试玩为准。
+- **素材分类。** 玩法草丛位于「方块」，可搭配德鲁伊和树根栅栏。林地草、水草、花草及其他装饰植物统一放到「装饰」，保留同类外观分组与搜索。
+- **AI v3 支持分屏、楼层和循环。** 导入与导出可描述分屏网格、楼层分界、地图循环和逻辑边界，便于保留房间与宝石供能关系。支持保留关卡时序参数。
+- **AI v3 的机关和出口转换。** 支持玩法树木与绑定的树根栅栏、关内存档点、船形出口以及飞石翻转目标。完善栅栏位置、物件坐标、门闸高度和出口转换，并精简重复的转换提示。
+
+## English
+
+- **Level lighting.** Edit sunlight and point lights from Level Settings. Sunlight bearing and elevation sliders update the arrow as you drag. Select point lights by their gold markers in lighting preview, then move, delete, undo, or enter precise XYZ coordinates.
+- **Point-light brightness.** The input limit now matches the largest authored native value, 800 million. Higher values continue to affect the viewport preview. The inspector explains lumens, lux, and distance falloff. Use in-game playtesting to judge the final appearance.
+- **Asset categories.** Gameplay Grass appears under Blocks and can be paired with druids and root fences. Decorative foliage appears under Decorations, with searchable asset families and variants.
+- **AI v3 split screens, floors, and wrapping.** Imports and exports can describe room grids, floor boundaries, wrapping, and level bounds so room-based gem power can be preserved. Level timing settings can also be carried over.
+- **AI v3 objects and exits.** Support gameplay trees and their root fences, checkpoints, boat-shaped exits, and the skipping-stone flip target flag. Refine fence placement, coordinates, gate height, and exit conversion while reducing repetitive report entries.
+
+---
+
 # v0.14.10 · AI 关卡机关与整组导出
 
 ## 中文

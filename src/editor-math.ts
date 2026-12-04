@@ -3,7 +3,7 @@ import {cameraFloorAnchor,cameraFloorAt} from './camera-layers';
 import {cameraViewGivers} from './camera-switching';
 export type EditorTool='tint'|'material'|'water'|'select'|'translate'|'rotate'|'scale'|'marquee'|'deleteRect'|'stampRect'|'floor'|'wall'|'erase'|'spawn'|'entry'|'copyRegion'|'extrude';
 export const cameraDragThreshold=(x:number,y:number,atX:number,atY:number)=>Math.hypot(atX-x,atY-y)>5;
-export const isScenery=(e:EntityView)=>['Inanimate','Decal','Animating','Procedurally_Animating','Outline_Override'].includes(e.type);
+export const isScenery=(e:EntityView)=>['Sun','Point_Light','Inanimate','Decal','Animating','Procedurally_Animating','Outline_Override'].includes(e.type);
 export const isAdded=(e:EntityView)=>!e.generatedSurface&&[899,900].includes(e.id>>>20);
 export function gameplayObject(e:EntityView){return e.editable&&!['Inanimate','Decal','Animating','Procedurally_Animating','Group','Marker','Wall_Set','Ocean_Map','Level_Entry','Camera_Marker','Trigger','Outline_Override'].includes(e.type);}
 export function designVisible(e:EntityView,showBackground=false){return gameplayObject(e)||isAdded(e)||showBackground&&isScenery(e);}

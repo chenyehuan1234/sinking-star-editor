@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';import {defaultDisplay,defaultSceneryVisibility,restoreSceneDisplay,helperScenery,categoryOf} from '../src/renderer/scene-display';import {TerrainChunks} from '../src/renderer/terrain-chunks';import {selectableObject} from '../src/editor-math';import {entityLabel} from '../src/renderer/entity-label';import type {EntityView} from '../src/shared';
+import {test} from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';import {defaultDisplay,defaultSceneryVisibility,restoreSceneDisplay,helperScenery,categoryOf,visibility,canModify} from '../src/renderer/scene-display';import {TerrainChunks} from '../src/renderer/terrain-chunks';import {selectableObject} from '../src/editor-math';import {entityLabel} from '../src/renderer/entity-label';import {entityKey} from '../src/editor-organization';import type {EntityView} from '../src/shared';
 const entity=(type:string,mesh:string,materials:string[]=[]):EntityView=>({id:1,type,mesh,materials,position:[0,0,0],editable:false} as EntityView);
 test('装饰三类默认关闭，升级旧显示设置不恢复误开启，同时保留高度与锁定',()=>{const d=defaultDisplay();for(const key of ['decoration','background','helpers']as const)assert.equal(d.categories[key].visible,false);const old=structuredClone(d);old.mode='range';old.min=-4;old.max=3;old.categories.decoration.visible=old.categories.background.visible=old.categories.helpers.visible=true;const restored=restoreSceneDisplay(old,defaultSceneryVisibility());assert.equal(restored.mode,'range');assert.equal(restored.min,-4);assert.equal(restored.categories.background.locked,true);for(const key of ['decoration','background','helpers']as const)assert.equal(restored.categories[key].visible,false);});
 test('原生阴影、无后缀editorUI、cloud2和相机标记属于辅助，不按白色误伤玩法对象',()=>{for(const e of [entity('Translucent_Shadow','editorUI'),entity('Shadow_Decal',''),entity('Inanimate','editorUI'),entity('Inanimate','GamePlay_Objects_Sphere_A',['cloud2~annoying_orange_v3']),entity('Marker','GAME_EX_CamControl_A')]){assert.equal(helperScenery(e),true,e.type+' '+e.mesh);assert.equal(categoryOf(e),e.materials?.some(m=>m.startsWith('cloud'))?'effects':'helpers');}assert.equal(helperScenery(entity('Promesst_Light','GAME_Light_A')),false);assert.equal(categoryOf(entity('Rock','GamePlay_Objects_Sphere_A')),'mechanism');});
@@ -50,3 +50,18 @@ test('材质贴面随体素顶高分层，切走后过期贴图不会恢复',asy
 
 test('原生水域即使带编辑图标也按玩法水域分类，无需解锁背景',()=>{const e={...entity('Ocean_Map','editorUI'),editable:true};assert.equal(categoryOf(e),'water');assert.equal(helperScenery(e),false);assert.equal(selectableObject(e,false),true);assert.equal(categoryOf(entity('Wall_Set','editorUI_wall_set')),'terrain');});
 test('未命名场景模型显示原生资源身份，用户名称优先且不修改实体',()=>{const e=entity('Inanimate','ISLE_Grassy_Firm_B'),before=JSON.stringify(e);assert.match(entityLabel(e,'装饰'),/^岛屿模型 · Grassy Firm B/);assert.equal(JSON.stringify(e),before);const named={...e,nativeProperties:[{field:{name:'entity_name'}as any,value:'我的岛屿'}]};assert.equal(entityLabel(named,'装饰'),'我的岛屿');assert.equal(entityLabel(entity('Gate','gate'),'门闸'),'门闸');});
+
+test('光照预览可单独选中点光源，仍遵循单件锁定、隐藏和高度筛选',()=>{
+ const display=defaultDisplay(),point={...entity('Point_Light','editorUI_point_light'),position:[2,3,4] as [number,number,number]};
+ assert.equal(visibility(point,display,0),'hidden');
+ assert.equal(canModify(point,display,0),false);
+ assert.equal(canModify(point,display,0,true),true);
+ assert.equal(visibility(entity('Particle_Source',''),display,0,true),'hidden');
+ assert.equal(visibility(entity('Sun',''),display,0,true),'hidden');
+ assert.equal(canModify(point,{...display,mode:'current'},0,true),false);
+ display.objects={[entityKey(point.id)]:{locked:true}};
+ assert.equal(visibility(point,display,0,true),'visible');
+ assert.equal(canModify(point,display,0,true),false);
+ display.objects[entityKey(point.id)]={hidden:true};
+ assert.equal(visibility(point,display,0,true),'hidden');
+});

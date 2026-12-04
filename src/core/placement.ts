@@ -72,7 +72,7 @@ export function placeNative(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:Pref
       validateNativeProperties(c,r.type,values);out=c.patch(out,values);
     }
     if(r===root&&(['Wardrobe','Gate','Switch','View_Giver'].includes(r.type)||
-      !op.assembly&&['Teleporter','Spawner','Activator','Marker','Stairs','Elevator_Platform'].includes(r.type)))out=clearDetachedGroupFlags(c,out);
+      !op.assembly&&['Teleporter','Spawner','Activator','Marker','Stairs','Elevator_Platform','Point_Light'].includes(r.type)))out=clearDetachedGroupFlags(c,out);
     if(r===root&&op.standaloneFreezer)out=independentFreezer(c,out);
     f.records.push(out);
   }

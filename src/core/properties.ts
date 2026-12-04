@@ -1,5 +1,6 @@
 import {levelSettingsFields,nativeScreenSize} from '../level-settings';
 import {gateForceDefaults} from '../gate-appearance';
+import {pointLightBrightnessMax} from '../lighting-settings';
 import { ExeReflection } from './reflection';
 import type { EntityRecord } from './entities';
 export type PropertyValue=number|boolean|string|string[]|number[];
@@ -57,7 +58,7 @@ export class PropertyCodec {
       const old=parsed.fields.find(f=>f.schema.id===s.id);
       if(!old&&!parsed.complete)throw new Error(`${r.type} 有未识别字段，不能添加 ${name}`);
       const defaultRaw=old?.defaultRaw??this.defaultRaw(s,r.type);
-      const id=Buffer.alloc(2);id.writeUInt16LE(s.id);const raw=Buffer.concat([id,defaultRaw,this.encode(s,value)]);
+      const id=Buffer.alloc(2);id.writeUInt16LE(s.id);const raw=Buffer.concat([id,defaultRaw,this.encode(r.type,s,value)]);
       const index=parts.findIndex(f=>f.id===s.id);if(index<0)parts.push({id:s.id,raw});else parts[index]={id:s.id,raw};
     }
     parts.sort((a,b)=>a.id-b.id);
@@ -87,14 +88,18 @@ export class PropertyCodec {
     }
     if(type==='Gate'&&s.name==='height')b.writeFloatLE(1);if(type==='Gate'&&gateForceDefaults[s.name]!==undefined)b.writeFloatLE(gateForceDefaults[s.name]);if(s.kind==='float'&&(/^(scale|orientation.w|tint_color_[ab])/.test(s.name)))b.writeFloatLE(1);return b;
   }
-  private encode(s:PropertySchema,value:PropertyValue):Buffer{
+  private encode(type:string,s:PropertySchema,value:PropertyValue):Buffer{
     if(s.kind==='string'){if(typeof value!=='string'||Buffer.byteLength(value)>4096)throw new Error('字符串属性无效');const h=Buffer.alloc(8);h.writeBigUInt64LE(BigInt(Buffer.byteLength(value)));return Buffer.concat([h,Buffer.from(value)]);}
     if(s.kind==='strings'){if(!Array.isArray(value)||value.length>256||!value.every(v=>typeof v==='string'))throw new Error('材质列表无效');const n=Buffer.alloc(8);n.writeBigUInt64LE(BigInt(value.length));return Buffer.concat([n,...value.map(v=>{const b=Buffer.from(v as string),h=Buffer.alloc(8);h.writeBigUInt64LE(BigInt(b.length));return Buffer.concat([h,b]);})]);}
     if(s.kind==='array'){if(!Array.isArray(value)||value.length>65536||![1,2,4,8].includes(s.size))throw new Error('数组属性无效');const b=Buffer.alloc(8+value.length*s.size);b.writeBigUInt64LE(BigInt(value.length));value.forEach((v,i)=>s.size===8?b.writeBigUInt64LE(BigInt(v),8+i*8):b.writeUIntLE(Number(v),8+i*s.size,s.size));return b;}
     if(s.kind==='fixed'){if(!Array.isArray(value)||value.length!==s.count)throw new Error('固定数组属性无效');const b=Buffer.alloc(s.size);value.forEach((v,i)=>b.writeFloatLE(Number(v),i*4));return b;}
     const b=Buffer.alloc(s.size);
     if(s.kind==='bool'){if(typeof value!=='boolean')throw new Error('布尔属性无效');b[0]=value?1:0;}
-    else if(s.kind==='float'){if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>1e8)throw new Error('数值属性无效');s.size===4?b.writeFloatLE(value):b.writeDoubleLE(value);}
+    else if(s.kind==='float'){
+      const max=type==='Point_Light'&&s.name==='brightness'?pointLightBrightnessMax:1e8;
+      if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>max)throw new Error('数值属性无效');
+      s.size===4?b.writeFloatLE(value):b.writeDoubleLE(value);
+    }
     else{if((typeof value!=='number'&&typeof value!=='string')||(typeof value==='number'&&!Number.isSafeInteger(value)))throw new Error('整数属性无效');if(s.size===8)s.signed?b.writeBigInt64LE(BigInt(value)):b.writeBigUInt64LE(BigInt(value));else s.signed?b.writeIntLE(Number(value),0,s.size):b.writeUIntLE(Number(value),0,s.size);}
     return b;
   }

@@ -10,6 +10,13 @@
 .s-level-setting[data-custom=true] .s-level-setting-label{color:var(--tone-e4bd78,#e4bd78)}
 .s-level-setting .s-error{grid-column:1/-1;margin:0}
 .s-level-setting-advanced{margin-top:7px}
+.s-level-light-fields{display:grid;gap:6px;margin-block:8px}
+.studio .s-level-light-fields input[type=color]{width:100%;min-height:26px}
+.s-light-direction{display:grid;gap:8px}
+.s-light-angle{display:grid;grid-template-columns:minmax(0,1fr) 76px;align-items:center;gap:2px 8px}
+.studio .s-light-angle input[type=number]{min-width:0;width:100%;font-variant-numeric:tabular-nums}
+.studio .s-light-angle input[type=range]{grid-column:1/-1;width:100%;height:22px;margin:0;padding:0;border:0;background:none;accent-color:var(--s-accent)}
+.studio .s-light-angle input[type=range]:focus-visible{outline:2px solid var(--s-accent);outline-offset:2px}
 .s-room-power-settings{margin-top:10px;padding-top:6px;border-top:1px solid var(--tone-43535c,#43535c)}
 .s-room-rule-note{margin-block:6px;font-size:11px;line-height:1.5}
 .s-beam-swatches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-block:8px}

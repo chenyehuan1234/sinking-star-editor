@@ -1,12 +1,13 @@
 import {freezerTargetTypes,isFreezerCondition} from '../association';
 import {gateForceDefaults} from '../gate-appearance';
+import {pointLightBrightnessMax} from '../lighting-settings';
 import{GamePackage,sha256}from'./package';
 import{parseEntities,type EntityRecord}from'./entities';
 import{PropertyCodec}from'./properties';
 import{OBJECT_BY_TYPE,CHARACTER_LABELS}from'./object-definitions';
 import type{NativeValue,ObjectCatalog,ObjectDefinition,ObjectField,ObjectPreset,ObjectTypeView}from'../catalog-types';
 const COMMON:Record<string,string>={entity_name:'名称',group_id:'原生分组',mesh:'模型',materials:'材质',...Object.fromEntries(['position','scale','orientation','tint_color_a','tint_color_b'].flatMap(n=>['x','y','z',...(n.startsWith('tint')||n==='orientation'?['w']:[])].map(a=>[n+'.'+a,n==='position'?'位置 '+a.toUpperCase():n==='scale'?'缩放 '+a.toUpperCase():n==='orientation'?'旋转四元数 '+a:'颜色 '+n.slice(-1).toUpperCase()+'.'+a])))};
-const SIGNATURES:Record<string,string[]>={Guy:['skill_flags','inventory_flags'],Monster:['constant_flags','accessory_mask'],Rock:['properties','speed_mod'],Mirror:['is_magic','is_vertical','is_vertical_downward','mirrorable'],Switch:['special_type'],Gate:['is_monster_gate','notted','sideways','negate_direction','height'],Teleporter:['teleporter_type'],Promesst_Light:['color','reflected_vertically','vertical_down','vertical_up'],Fence:['is_floor','blocking'],Rover:['mirrorable'],Lily:['nonmoving'],Wardrobe:['skill_flags','inventory_flags'],Artifact:['kind','p3_wand_flags']};
+const SIGNATURES:Record<string,string[]>={Guy:['skill_flags','inventory_flags'],Monster:['constant_flags','accessory_mask'],Rock:['properties','speed_mod'],Mirror:['is_magic','is_vertical','is_vertical_downward','mirrorable'],Switch:['special_type'],Gate:['is_monster_gate','notted','sideways','negate_direction','height'],Teleporter:['teleporter_type'],Promesst_Light:['color','reflected_vertically','vertical_down','vertical_up'],Fence:['is_floor','blocking'],Rover:['mirrorable'],Lily:['nonmoving'],Wardrobe:['skill_flags','inventory_flags'],Artifact:['kind','p3_wand_flags'],Point_Light:['type']};
 const FALLBACKS:Record<string,NativeValue>={'Mirror.is_magic':true,'Gate.height':1,'Fence.blocking':true,'Teleporter.enabled_t_target':1};
 export function nativeFieldDefault(type:string,name:string,kind:string):NativeValue{return FALLBACKS[type+'.'+name]??(type==='Gate'?gateForceDefaults[name]:undefined)??(kind==='boolean'?false:kind==='resource'||kind==='string'?'':kind==='array'?[]:/^tint_color_/.test(name)?1:0);}
 const fieldCache=new WeakMap<PropertyCodec,Map<string,ObjectField[]>>();
@@ -19,7 +20,8 @@ export function objectFields(codec:PropertyCodec,type:string):ObjectField[]{
     const deprecated=/deprecated/i.test(f.name),runtime=f.notes.includes('NoSerialize')||f.notes.includes('DoNotDisplay')||f.notes.includes('ReadOnly');
     const label=def?.fields[f.name]??COMMON[f.name]??f.name;
     const access:ObjectField['access']=deprecated?'deprecated':runtime?'runtime':def?.fields[f.name]||COMMON[f.name]?'design':'internal';
-    const targets=f.name==='group_id'?['Group']:type==='Freezer'&&isFreezerCondition(f.name)?freezerTargetTypes:type==='Teleporter'&&f.name==='target_id'?['Teleporter','Marker']:type==='Stairs'&&f.name==='other_end_id'?['Stairs']:type==='Stairs'&&f.name==='platform_id'?['Elevator_Platform']:type==='Activator'&&/^spawner_\d+$/.test(f.name)?['Spawner']:undefined;
+    const targets=f.name==='group_id'?['Group']:type==='Freezer'&&isFreezerCondition(f.name)?freezerTargetTypes:type==='Teleporter'&&f.name==='target_id'?['Teleporter','Marker']:type==='Stairs'&&f.name==='other_end_id'?['Stairs']:type==='Stairs'&&f.name==='platform_id'?['Elevator_Platform']:type==='Activator'&&/^spawner_\d+$/.test(f.name)?['Spawner']:
+      type==='Fence'&&f.name==='belongs_to_tree'?['Tree']:(type==='Fence'||type==='Tree')&&f.name==='transmute_spawner_source_id'?['Spawner']:undefined;
     return{name:f.name,label,kind,size:f.type.size,index:f.index,notes:[...f.notes],access,options:options.length?options:undefined,targets};
   });
   byType.set(type,result);return result;
@@ -45,12 +47,22 @@ export function buildObjectCatalog(pkg:GamePackage,codec:PropertyCodec,build:str
   const levels=pkg.entries.filter(e=>e.name.endsWith('.entities'));
   const counts=new Map<string,{instances:number;completeInstances:number}>(),presets=new Map<string,ObjectPreset>();let entities=0;
   const types=parseEntities(levels[0].data).types;
+  const grassMesh='FOL_FORE_Grass_AA',hasGrass=assetFiles.includes(grassMesh+'.compressed_mesh');
   for(const type of types)if(!OBJECT_BY_TYPE.has(type))throw new Error(`对象目录缺少类型定义：${type}`);
   for(const entry of levels){const template=entry.name.slice('data-common/'.length,-'.entities'.length),file=parseEntities(entry.data);
     for(const r of file.records){entities++;const def=OBJECT_BY_TYPE.get(r.type)!;let count=counts.get(r.type);if(!count){count={instances:0,completeInstances:0};counts.set(r.type,count);}count.instances++;
       if(def.placement==='excluded'||def.placement==='internal')continue;
       const parsed=codec.parse(r);if(parsed.complete)count.completeInstances++;
       const raw=Object.fromEntries(parsed.fields.map(f=>[f.schema.name,f.value]))as Record<string,NativeValue>,mesh=typeof raw.mesh==='string'?raw.mesh:'',materials=Array.isArray(raw.materials)?raw.materials as string[]:[];
+      if(hasGrass&&parsed.complete&&r.type==='Tree'&&template==='floating_gardens'&&r.id===59768929&&mesh==='FOL_TROP_Impenetrable_E'){
+        const appearance={mesh:grassMesh,materials:['']},key=sha256(JSON.stringify(['Tree',grassMesh,template,r.id])).slice(0,24);
+        const tint=Object.fromEntries(Object.entries(raw).filter(([name])=>/^tint_color_[ab]\./.test(name)));
+        presets.set(key,{key,label:'玩法草丛',type:r.type,category:'block',template,sourceId:r.id,
+          ...appearance,signature:{},values:{...appearance,...tint},placementValues:appearance,
+          tags:['草与灌木','可绑定根系'],parsed:true,placement:'single',verification:'native-data'});
+      }
+      if(r.type==='Point_Light'&&(!parsed.complete||
+        ['type','group_id','sync_with_id','pulse_frequency','noise_weight','tube_length','casts_volumetric_shadows'].some(name=>Boolean(raw[name]))))continue;
       const signature=nativeSignature(codec,r,raw);
       // Material overrides for the same mesh can be selected from their original prototypes.
       const matKey=materials.map(m=>m.replace(/~[^~]+$/,'~level'));
@@ -61,12 +73,14 @@ export function buildObjectCatalog(pkg:GamePackage,codec:PropertyCodec,build:str
       const tags=Object.entries(signature).filter(([,v])=>Boolean(v)).map(([k,v])=>`${def.fields[k]??k}: ${v}`);
       if(r.type==='Rock')tags.push('透光／遮光：待逐变体实机核对');
       if(def.placement==='assembly')tags.push('需关联或原版场景');
-      presets.set(key,{key,label:presetLabel(r.type,mesh,signature),type:r.type,category:def.category,template,sourceId:r.id,mesh,materials,signature,values,tags,parsed:parsed.complete,placement:def.placement,verification:'native-data'});
+      const placementValues=r.type==='Point_Light'?{brightness:30000,brightness_units:1,outer_radius:5,casts_omni_shadows:false,
+        'tint_color_a.x':1,'tint_color_a.y':1,'tint_color_a.z':1}:undefined;
+      presets.set(key,{key,label:presetLabel(r.type,mesh,signature),type:r.type,category:def.category,template,sourceId:r.id,mesh,materials,signature,values,tags,parsed:parsed.complete,placement:def.placement,verification:'native-data',...(placementValues?{placementValues}:{})});
     }
   }
   const list=[...presets.values()].sort((a,b)=>a.type.localeCompare(b.type)||a.label.localeCompare(b.label)||a.key.localeCompare(b.key));
   const typeViews:ObjectTypeView[]=types.map(type=>{const def=OBJECT_BY_TYPE.get(type)!;return{...def,fields:objectFields(codec,type),...(counts.get(type)??{instances:0,completeInstances:0}),presetCount:list.filter(p=>p.type===type).length};});
-  return{version:1,schemaRevision:4,sourceHash:sha256(pkg.buffer),exeHash:codec.reflection.hash,build,generatedAt:new Date().toISOString(),types:typeViews,presets:list,totals:{levels:levels.length,entities,types:types.length,meshes:assetFiles.filter(n=>n.endsWith('.compressed_mesh')).length,textures:assetFiles.filter(n=>n.endsWith('.texture')).length,presets:list.length}};
+  return{version:1,schemaRevision:5,sourceHash:sha256(pkg.buffer),exeHash:codec.reflection.hash,build,generatedAt:new Date().toISOString(),types:typeViews,presets:list,totals:{levels:levels.length,entities,types:types.length,meshes:assetFiles.filter(n=>n.endsWith('.compressed_mesh')).length,textures:assetFiles.filter(n=>n.endsWith('.texture')).length,presets:list.length}};
 }
 export function validateNativeProperties(codec:PropertyCodec,type:string,values:Record<string,NativeValue>,previous?:EntityRecord){
   if(!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).length>128)throw new Error('对象属性无效');
@@ -75,7 +89,10 @@ export function validateNativeProperties(codec:PropertyCodec,type:string,values:
     const f=fields.find(f=>f.name===name);if(!f||f.access!=='design')throw new Error(`此属性不用于关卡设计：${type}.${name}`);
     if(f.kind==='boolean'){if(typeof value!=='boolean')throw new Error(`${f.label} 必须是布尔值`);}
     else if(f.kind==='string'||f.kind==='resource'){if(name==='materials'){if(!Array.isArray(value)||!value.every(v=>typeof v==='string'&&v.length<4096))throw new Error('材质列表无效');}else if(typeof value!=='string'||Buffer.byteLength(value)>4096)throw new Error(`${f.label} 文本无效`);}
-    else if(f.kind==='number'){if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>100000)throw new Error(`${f.label} 数值无效`);}
+    else if(f.kind==='number'){
+      const max=type==='Point_Light'&&name==='brightness'?pointLightBrightnessMax:100000;
+      if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>max)throw new Error(`${f.label} 数值无效`);
+    }
     else if(f.kind==='array')throw new Error('此数组请通过专用地形或组合工具编辑');
     else{let n:bigint;try{if(typeof value==='number'&&!Number.isSafeInteger(value)||typeof value!=='number'&&typeof value!=='string')throw Error();n=BigInt(value as number|string);}catch{throw new Error(`${f.label} 必须是整数`);}
       if(f.kind==='reference'&&(n<0n||n>0xffffffffn))throw new Error('对象引用超出范围');

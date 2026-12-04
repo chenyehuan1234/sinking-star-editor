@@ -1,5 +1,5 @@
 import React,{useEffect,useId,useMemo,useRef,useState} from 'react';
-import {aiEdgeOffsets,aiLevelFormat,aiLevelVersion,aiObjectZ,aiSlots,aiPlacementOrder,aiTerrainColorKey,isAiMirror,parseAiLevelDocument,type AiLevel,type AiLevelIssue,type AiObjectType} from '../ai-level';
+import {aiEdgeOffsets,aiLevelFormat,aiLevelVersion,aiObjectOffset,aiObjectZ,aiPlacementOrder,aiTerrainColorKey,isAiMirror,parseAiLevelDocument,type AiLevel,type AiLevelIssue,type AiObjectType} from '../ai-level';
 import {aiPromptMaterial} from '../ai-level-prompts';
 import type {DownloadedLevel,HomeApi} from '../home-types';
 import {AiPromptLibrary} from './ai-prompt-library';
@@ -15,7 +15,7 @@ const objects:Record<AiObjectType,[string,string,string]>={
   wardrobe:['W','职业与装备衣柜','#535b91'], cart:['T','推车','#66533f'], artifact:['A','神器','#805421'],
   skipping_stone:['F','飞石','#404c55'], elevator:['↕','升降平台','#535b91'], teleporter:['⇄','传送器','#316a43'],
   teleport_target:['◎','传送落点','#316a43'], spawner:['P','生成器','#805421'], activator:['R!','激活器','#805421'],
-  monster_gate:['G!','怪物门闸','#633d59'],
+  monster_gate:['G!','怪物门闸','#633d59'], tree:['♠','玩法树木','#28643c'], checkpoint:['◆','检查点','#604887'],
 };
 const arrows={N:'↑',E:'→',S:'↓',W:'←',NE:'↗',NW:'↖',SW:'↙',SE:'↘',UP:'⇧',DOWN:'⇩'};
 const mirrorArrows={N:'↗',E:'↘',S:'↙',W:'↖'};
@@ -29,6 +29,7 @@ function AiLevelPreview({level}:{level:AiLevel}){
   const heights=spatial?[...new Set([...level.layers.map(layer=>layer.z),...level.objects.flatMap(object=>object.type==='elevator'?[aiObjectZ(object),object.topZ]:[aiObjectZ(object)])])].sort((a,b)=>b-a):[];
   const z=heightChoice!==undefined&&heights.includes(heightChoice)?heightChoice:heights.includes(0)?0:heights[0];
   const layer=spatial?level.layers.find(layer=>layer.z===z):undefined;
+  const split=spatial?level.splitScreen:undefined;
   const showLower=!spatial&&lowerOnly&&!!level.lowerGrid;
   const [width,height]=spatial?level.size:[level.grid[0].length,level.grid.length];
   const cell=32,logicalWidth=(width+2)*cell,logicalHeight=(height+2)*cell;
@@ -65,9 +66,24 @@ function AiLevelPreview({level}:{level:AiLevel}){
       ctx.fillStyle=surface?overrides.get(aiTerrainColorKey(surface,col,row))??colors?.[surface]??(surface==='lowerFloor'?colors?.floor:undefined)??fallback:'#1d2a31';
       ctx.fillRect((col+1)*cell+1,(row+1)*cell+1,cell-2,cell-2);
     }
+    if(split){
+      const [roomWidth,roomHeight]=split.size,[col,row]=split.origin??[0,0];
+      const firstCol=(col%roomWidth+roomWidth)%roomWidth||roomWidth;
+      const firstRow=(row%roomHeight+roomHeight)%roomHeight||roomHeight;
+      ctx.save();
+      ctx.strokeStyle='#e8be70';ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.beginPath();
+      for(let col=firstCol;col<width;col+=roomWidth){
+        const x=(col+1)*cell;ctx.moveTo(x,cell);ctx.lineTo(x,(height+1)*cell);
+      }
+      for(let row=firstRow;row<height;row+=roomHeight){
+        const y=(row+1)*cell;ctx.moveTo(cell,y);ctx.lineTo((width+1)*cell,y);
+      }
+      ctx.stroke();ctx.restore();
+    }
     for(const object of visible){
       if(object.type!=='floor_fence')continue;
-      const x=(object.at[0]+1.5)*cell,y=(object.at[1]+1.5)*cell;
+      const [dx,dy]=aiObjectOffset(object);
+      const x=(object.at[0]+1.5+dx)*cell,y=(object.at[1]+1.5+dy)*cell;
       ctx.save();
       ctx.translate(x,y);
       if(object.facing==='N'||object.facing==='S')ctx.rotate(Math.PI/2);
@@ -92,10 +108,12 @@ function AiLevelPreview({level}:{level:AiLevel}){
     let nextGroup=1;
     for(const object of aiPlacementOrder(visible)){
       if(object.type==='fence'||object.type==='floor_fence')continue;
-      const slot=(object.type==='switch'||object.type==='beam')&&object.slot?aiSlots[object.slot]:null;
-      const x=(object.at[0]+1.5+(slot?.[0]??0))*cell,y=(object.at[1]+1.5+(slot?.[1]??0))*cell;
+      const slot=(object.type==='switch'||object.type==='beam')&&object.scale===.5;
+      const [dx,dy]=aiObjectOffset(object);
+      const x=(object.at[0]+1.5+dx)*cell,y=(object.at[1]+1.5+dy)*cell;
       const stacked=(counts.get(object.at.slice(0,2).join(','))??0)>1;
       let [letter,,color]=objects[object.type];
+      if(object.type==='exit'&&object.appearance==='boat')letter='⚓';
       if((object.type==='rock'||object.type==='crystal'||object.type==='skipping_stone')&&object.color)color=object.color;
       if(object.type==='hero'){
         const number=(object.group&&groups.get(object.group))||nextGroup++;
@@ -138,7 +156,8 @@ function AiLevelPreview({level}:{level:AiLevel}){
     for(const object of visible){
       if(object.type!=='fence')continue;
       const [dx,dy]=aiEdgeOffsets[object.edge];
-      const x=(object.at[0]+1.5+dx/2)*cell,y=(object.at[1]+1.5+dy/2)*cell;
+      const [ox,oy]=aiObjectOffset(object);
+      const x=(object.at[0]+1.5+ox+dx/2)*cell,y=(object.at[1]+1.5+oy+dy/2)*cell;
       ctx.lineWidth=3;ctx.strokeStyle=objects.fence[2];
       ctx.beginPath();
       ctx.moveTo(x-dy*(cell/2-1),y-dx*(cell/2-1));ctx.lineTo(x+dy*(cell/2-1),y+dx*(cell/2-1));
@@ -149,9 +168,11 @@ function AiLevelPreview({level}:{level:AiLevel}){
       ctx.fillStyle='#14212c';ctx.fillRect(x-6,y-5,12,10);ctx.fillStyle='#fff';ctx.font='9px sans-serif';ctx.fillText(String(count),x,y);
     }
     if(picked){ctx.strokeStyle='#f0c47a';ctx.lineWidth=2;ctx.strokeRect((picked[0]+1)*cell+1,(picked[1]+1)*cell+1,cell-2,cell-2);}
-  },[level,width,height,logicalWidth,logicalHeight,previewWidth,previewHeight,layer,showLower,z,picked]);
+  },[level,width,height,logicalWidth,logicalHeight,previewWidth,previewHeight,layer,split,showLower,z,picked]);
   return <section className="ai-board" aria-label={uiText('俯视预览')}>
     <header><strong>{level.name}</strong><small>{uiText('{0} × {1} 格 · {2} 个物件',width,height,level.objects.length)}</small></header>
+    {split&&<small>{uiText('分屏房间 · 每屏 {0} × {1} 格',...split.size)}</small>}
+    {spatial&&level.wrapping&&<small>{uiText('X/Y 边界首尾相接')}</small>}
     {spatial&&<label className="ai-batch-selector">{uiText('预览高度 Z')}<select value={z} onChange={event=>{setHeightChoice(Number(event.target.value));setPicked(undefined);}}>{heights.map(height=><option key={height} value={height}>Z {height}</option>)}</select></label>}
     {!spatial&&level.lowerGrid&&<div className="ai-board-layers">
       <button type="button" aria-pressed={!showLower} onClick={()=>setLowerOnly(false)}>{uiText('两层合成')}</button>

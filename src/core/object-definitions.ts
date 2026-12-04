@@ -1,5 +1,11 @@
 import type{ObjectCategory,ObjectDefinition}from'../catalog-types';
 const d=(type:string,label:string,category:ObjectCategory,description:string,fields:Record<string,string>={},placement:ObjectDefinition['placement']='single',dependencies:string[]=[],tests:string[]=[]):ObjectDefinition=>({type,label,category,description,fields,placement,dependencies,tests});
+export const checkpointConditionFields={
+  disabled:'禁用',trigger_type:'触发方式',hero_flags:'角色条件',
+  require_proc:'启用条件方式',require_id1:'条件对象 1',require_id2:'条件对象 2',require_marker_id:'条件标记',
+  disable_proc:'禁用条件方式',disable_id1:'禁用条件对象 1',disable_id2:'禁用条件对象 2',disable_marker_id:'禁用条件标记',
+  story:'触发剧情',story_delay:'剧情延迟',
+};
 export const OBJECT_DEFINITIONS:ObjectDefinition[]=[
   d('Guy','角色','character','职业、能力、装备和外观分别读取；采用原生职业预设。',{skill_flags:'原生职业能力',inventory_flags:'原生装备',turn_order:'切换顺序',turn_order_id:'原生控制组标识'},'single',[],['各职业行动','多角色切换','职业与外观对应','衣柜进出']),
   d('Monster','怪物','monster','哥布林与敌对龙；攻击目标和火焰长度由游戏计算。',{constant_flags:'怪物类型',accessory_mask:'原版配饰'},'single',[],['哥布林邻接攻击','龙的四方向喷火','死亡与怪物门','牧师保护']),
@@ -16,7 +22,7 @@ export const OBJECT_DEFINITIONS:ObjectDefinition[]=[
   d('Promesst_Light','解谜光束发射器','mechanism','解谜光束属于玩法对象，保留；不属于排除的场景灯光。',{color:'原生颜色与能力',reflected_vertically:'竖向反射预设',vertical_down:'向下发射',vertical_up:'向上发射'},'single',['原生房间供能'],['九种原生能力','供能','上下发射','镜面反射与方块阻挡']),
   d('Rover','推车','block','普通和可镜像推车；行动节奏使用关卡原生设置。',{mirrorable:'可被镜像交换',forward:'初始行进方向',transmute_spawner_source_id:'关联生成器'},'single',[],['行进与碰撞','镜像交换','宝石和光束组合']),
   d('Lily','荷叶','terrain','固定荷叶和原生移动分组。',{moving_direction:'移动方向',movement_group:'移动组',nonmoving:'固定不移动'},'single',[],['支撑角色','水流与飞石','同组移动']),
-  d('Fence','栅栏与薄地板','terrain','栅栏在格子边界阻挡；水平形态为薄地板，模型和阻挡方向需一致。',{blocking:'阻挡',is_floor:'水平地板',blocks_flat_things_above:'阻挡上方扁平物件',is_solid_wall:'原生外观标志'},'single',[],['四条边界','水平方向与竖向穿越','光束与龙火']),
+  d('Fence','栅栏与薄地板','terrain','栅栏在格子边界阻挡；水平形态为薄地板，模型和阻挡方向需一致。',{blocking:'阻挡',is_floor:'水平地板',blocks_flat_things_above:'阻挡上方扁平物件',is_solid_wall:'原生外观标志',belongs_to_tree:'关联玩法植物',transmute_spawner_source_id:'关联生成器'},'single',[],['四条边界','水平方向与竖向穿越','光束与龙火']),
   d('Wall_Set','体素地形','terrain','原生实体碰撞体素，结合可见地形模型使用。',{kind:'墙体或水面孔洞',ocean_hole_id:'关联水域'},'terrain',['可见地形外观'],['多高度绘制','挖空','碰撞和支撑','水面孔洞']),
   d('Wall','旧墙体类型','internal','当前关卡没有实例，不编造默认对象。',{},'internal'),
   d('Ocean_Map','水域','terrain','水面覆盖、原生水格及水面孔洞；表面透明不决定能否行走。',{kind:'水域类型',sink:'水面偏移',detect_holes:'检测水面孔洞',shore_texture:'原生岸线贴图'},'terrain',['水格数据','关卡高度层'],['水域边缘','孔洞','角色与飞石','水流']),
@@ -32,7 +38,7 @@ export const OBJECT_DEFINITIONS:ObjectDefinition[]=[
   d('Artifact','神器','mechanism','原生神器种类和装备组合。',{kind:'神器类型',p3_wand_flags:'原生装备效果',major:'原生主要神器'},'single',[],['拾取与装备','关卡上下文']),
   d('Treasure','宝藏','world','原生宝藏编号与收集。',{treasure_index:'宝藏编号'},'assembly',['原生宝藏关卡'],['拾取和完成归档']),
   d('Treasure_Display','宝藏展示台','world','与原生宝藏编号和展示外观关联。',{treasure_index:'宝藏序号',mesh_if_unacquired:'未获得模型',mesh_if_acquired:'获得后模型'},'assembly',['宝藏进度'],['获得前后显示']),
-  d('Tree','玩法树木','block','可变形的玩法树木；与静态装饰树区分。',{},'single',[],['碰撞','石化还原','根部组合']),
+  d('Tree','玩法树木','block','可变形的玩法树木；与静态装饰树区分。',{transmute_spawner_source_id:'关联生成器'},'single',[],['碰撞','石化还原','根部组合']),
   d('Npc','NPC','decoration','原版人物模型；剧情依赖不自动移植。',{animated:'原生动画预设'},'single',[],['模型显示','场景依赖提示']),
   d('Boat','船','world','原生船身份和关卡上下文。',{identity:'船身份'},'assembly',['原版船场景'],['搭乘与场景依赖']),
   d('Statue','雕像','decoration','使用原版模型和静态姿态。',{animation:'原版姿态',animation_time:'姿态时间',visibility_mask:'原版可见性'},'single',[],['原模型和姿态']),
@@ -47,9 +53,9 @@ export const OBJECT_DEFINITIONS:ObjectDefinition[]=[
   d('Judge','特殊判定器','advanced','终局等原版关卡专用逻辑。',{code:'原版判定类型',does_end3_terrain_movement:'原版地形移动',return_to_prelude:'返回序章'},'assembly',['原版判定场景'],['原版场景加载','依赖检查']),
   d('Hedron','终局多面体','advanced','终局专用组合。',{},'assembly',['原版终局场景'],['原版组合加载']),
   d('Combiner_Display','终局组合显示','advanced','与原版终局判定器一起使用。',{},'assembly',['原版终局判定器']),
-  d('Checkpoint','原生检查点','advanced','检查点、触发方式、角色条件和对象条件。',{disabled:'禁用',kind:'检查点类型',trigger_type:'触发方式',secondary_to:'主检查点',hero_flags:'角色条件',secret:'隐藏',require_id1:'条件对象 1',require_id2:'条件对象 2',require_marker_id:'条件标记'},'assembly',['原版触发上下文'],['范围触发','角色条件','对象条件']),
+  d('Checkpoint','原生检查点','advanced','检查点、触发方式、角色条件和对象条件。',{kind:'检查点类型',secondary_to:'主检查点',secret:'隐藏',...checkpointConditionFields},'assembly',['原版触发上下文'],['范围触发','角色条件','对象条件']),
   d('Area_Pin','地图区域标记','world','区域名称、图片与标签位置。',{local_area_name:'区域名称',local_area_image:'区域图片',map_label_marker_id:'标签位置标记'},'assembly',['区域标记']),
-  d('Overworld_Unlock','返回世界解锁器','world','原生返回世界或部分完成标记。',{},'assembly',['原版关卡上下文']),
+  d('Overworld_Unlock','返回世界解锁器','world','原生返回世界或部分完成标记。',{bark_name:'解锁台词',activated:'初始已激活'},'assembly',['原版关卡上下文']),
   d('Impeller','原生返程目标','world','飞石等原生关卡返程目标。',{},'assembly',['原版关卡上下文']),
   d('View_Giver','视角卷轴','world','解锁额外视角；在属性下拉关联辅助镜头，另可关联两台总览镜头。',{map_overview_id:'地图总览镜头',map_overview_id_2:'第二地图总览镜头',viewpoint_name:'原生视点名称（高级）'},'assembly',['对应的辅助或总览镜头']),
   d('Annihilator','消除区域','advanced','原生边界／消除区域组合。',{expand_bounds:'范围扩张',fade_entity_distance:'原生渐隐距离'},'assembly',['区域边界']),
@@ -60,7 +66,9 @@ export const OBJECT_DEFINITIONS:ObjectDefinition[]=[
   d('Outline_Override','描边覆盖','decoration','关联对象的原生描边表现。',{disable_outline:'禁用描边',override_material:'描边材质',enable_color_override:'覆盖颜色'},'assembly',['目标对象']),
   ...['Arrow','Flow_Updater','Roots','Rubble','Level_Connector','Level_State','Note','Playtest_Note','Temporary_Splash','Turbulence','Particle_Source','Particle_Force','Ripples','Glyph_Radical'].map(n=>d(n,({Arrow:'方向箭头',Flow_Updater:'水流运行状态',Roots:'树根运行状态',Rubble:'运行时碎片',Level_Connector:'内部关卡连接',Level_State:'关卡运行状态',Note:'设计备注',Playtest_Note:'试玩备注',Temporary_Splash:'临时水花',Turbulence:'湍流特效',Particle_Source:'粒子预设',Particle_Force:'粒子力场',Ripples:'涟漪预设',Glyph_Radical:'内部符号显示'}as Record<string,string>)[n],'internal','保留源数据；内部运行、表现或设计辅助对象，不直接作为独立玩法物件。',{},'internal')),
   ...['Settings','Camera_Control','Camera_Marker'].map(n=>d(n,n==='Settings'?'关卡设置':'原生摄像机','internal','由工程编译器管理；视口相机不写回原生游戏摄像机。',{},'internal')),
-  ...['Audio_Marker','Entity_Issued_Sound','Per_Screen_Audio','Voice_Log','Point_Light','Light_Probe','Sun','Sky','Fog','Fog_Volume','Wind','Global_Effects_Settings','Shadow_Decal','Translucent_Shadow'].map(n=>d(n,n,'excluded','本轮不提供音效、灯光或渲染环境编辑；保留模板原数据。',{},'excluded')),
+  d('Sun','太阳光','excluded','关卡的方向光。',{sun_brightness:'亮度',sun_brightness_units:'亮度单位',shadow_softness:'阴影柔和度',...Object.fromEntries(['x','y','z'].map(axis=>['sun_color.'+axis,'光源颜色 '+axis.toUpperCase()]))}),
+  d('Point_Light','点光源','excluded','关卡中的局部补光。',{type:'光源类型',brightness:'亮度',brightness_units:'亮度单位',outer_radius:'照明范围',casts_omni_shadows:'投射阴影'}),
+  ...['Audio_Marker','Entity_Issued_Sound','Per_Screen_Audio','Voice_Log','Light_Probe','Sky','Fog','Fog_Volume','Wind','Global_Effects_Settings','Shadow_Decal','Translucent_Shadow'].map(n=>d(n,n,'excluded','本轮不提供音效、灯光或渲染环境编辑；保留模板原数据。',{},'excluded')),
 ];
 export const OBJECT_BY_TYPE=new Map(OBJECT_DEFINITIONS.map(d=>[d.type,d]));
 export const CHARACTER_LABELS:Record<string,string>={warrior:'战士',thief:'盗贼',wizard:'法师',cleric:'牧师',bard:'吟游诗人',druid:'德鲁伊',trader:'商人',castaway:'漂流者',moonman:'月人',queen:'女王'};
