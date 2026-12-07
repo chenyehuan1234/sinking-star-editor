@@ -5,7 +5,9 @@ import {readPref} from './local-preferences';
 import {Cover} from './community-panel';
 import {renderScenePreview,withDeadline} from './scene-preview';
 
-export function ProjectCover({id,level,revision,alt,source='project'}:{id:string;level:string;revision:number;alt?:string;source?:ThumbnailSource}){
+export function ProjectCover({id,level,revision,alt,source='project',sceneOnly=false}:{
+  id:string;level:string;revision:number;alt?:string;source?:ThumbnailSource;sceneOnly?:boolean;
+}){
  useEditorLanguage();
   const [thumb,setThumb]=useState<SceneThumbnail|null>(null),[state,setState]=useState('等待生成'),[reason,setReason]=useState(''),[retry,setRetry]=useState(0);
   const element=useRef<HTMLSpanElement>(null);
@@ -18,13 +20,13 @@ export function ProjectCover({id,level,revision,alt,source='project'}:{id:string
       if(!api||running||done||!active())return;
       running=true;setState('生成中');setReason('');
       try{
-        const old=await api.thumbnail(id,level,source);
+        const old=await api.thumbnail(id,level,source,sceneOnly);
         if(!active())return;
         if(old){setThumb(old);done=true;return;}
         const data=await withDeadline(api.preview(id,level,source),22000,'读取场景超时');
         if(!active())return;
         if(!data){setState('需连接游戏');return;}
-        const camera=data.cameraKey?readPref<HomeCamera|null>('camera:'+data.cameraKey,null):null;
+        const camera=data.cameraKey&&!sceneOnly&&level!=='world'?readPref<HomeCamera|null>('camera:'+data.cameraKey,null):null;
         const image=await renderScenePreview(data.level,camera,active);
         if(!active())return;
         await api.thumbnailSave(id,level,image,data.signature,source);
@@ -42,7 +44,7 @@ export function ProjectCover({id,level,revision,alt,source='project'}:{id:string
     },{rootMargin:'80px'});
     observer.observe(element.current);
     return()=>{live=false;observer.disconnect();};
-  },[id,level,revision,retry,source]);
+  },[id,level,revision,retry,source,sceneOnly]);
   return <span className="hub-cover-holder hub-project-preview" ref={element} title={reason||undefined}>
     <Cover src={thumb?.image??''} alt={alt} zoomable/>
     {thumb?.fallback&&<small className="hub-thumb-state">{uiText("地形示意")}</small>}

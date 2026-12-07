@@ -13,7 +13,7 @@ import {GateDirectionControl} from './gate-controls';
 import {MechanismColorFields} from './mechanism-color-fields';
 import {entityMechanismColor,entityMechanismColorChanges,entityTintValues,mechanismHexFromTint} from '../mechanism-color';
 import {ordinaryChannelObject} from '../placement-edit';
-import {assetFamilies} from '../asset-variants';
+import {scopedAssetFamilies} from '../asset-variants';
 import {categoryOf,channelHue} from './scene-display';
 import{CharacterControlInspector}from'./character-control';
 import React,{useEffect,useMemo,useRef,useState}from'react';import * as T from'three';import type{EditOp,EntityView,Vec3}from'../shared';import type{ObjectCatalog,ObjectField,NativeValue,ObjectPreset}from'../catalog-types';
@@ -94,7 +94,7 @@ export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,
  useEditorLanguage();
   const live=useRef(entities);useEffect(()=>{live.current=entities;},[entities]);const[profileOpen,setProfileOpen]=useState(false),[referenceOptions,setReferenceOptions]=useState(false),[showProfiles,setShowProfiles]=useState(false);const entity=entities[0],sameType=entities.every(e=>e.type===entity?.type),key=entities.map(e=>e.id).join(',');
   useEffect(()=>{setProfileOpen(false);setReferenceOptions(false);setShowProfiles(false);},[key]);
-  const presets=useMemo(()=>{if(!catalog||!sameType||!entity)return[];let byType=profileCache.get(catalog);if(!byType)profileCache.set(catalog,byType=new Map());const cached=byType.get(entity.type);if(cached)return cached;const result=assetFamilies(catalog).filter(f=>f.type===entity.type).flatMap(f=>f.variants.map(v=>v.preset));byType.set(entity.type,result);return result;},[catalog,entity?.type,sameType]);
+  const presets=useMemo(()=>{if(!catalog||!sameType||!entity)return[];let byType=profileCache.get(catalog);if(!byType)profileCache.set(catalog,byType=new Map());const cached=byType.get(entity.type);if(cached)return cached;const result=scopedAssetFamilies(catalog,'type:'+entity.type,preset=>preset.type===entity.type).flatMap(f=>f.variants.map(v=>v.preset));byType.set(entity.type,result);return result;},[catalog,entity?.type,sameType]);
   if(!entity)return <div className="s-empty"><Icon name="select" size={30}/><strong>{uiText("选择物件")}</strong><span>{uiText("拖入素材开始设计，或点击场景中的角色与机关。")}</span></div>;
   function values(name:string){return common(entities,e=>e.nativeProperties?.find(p=>p.field.name===name)?.value??'');}
   function property(name:string,value:NativeValue,preview=false){const ops:EditOp[]=entities.map(e=>({kind:'properties',id:e.id,values:{[name]:value}}));if(preview)onDraft(ops);else onApply(ops);}

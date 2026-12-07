@@ -111,19 +111,19 @@ export class HomeLibrary {
     return {projects,directories:Object.fromEntries(projects.filter(row=>!row.missing).map(row=>[row.key,this.summaries.get(row.key)!.directory]))};
   }
   private imagePath(key:string,level:string,custom=false){this.file(key);return path.join(this.folder,'covers',digest(key+'\0'+level)+(custom?'.cover':'.json'));}
-  async thumbnail(key:string,level:string){
-    const custom=await fs.readFile(this.imagePath(key,level,true),'utf8').catch(()=>null);
+  async thumbnail(key:string,level:string,sceneOnly=false){
+    const custom=sceneOnly?null:await fs.readFile(this.imagePath(key,level,true),'utf8').catch(()=>null);
     if(custom)return {image:custom};
     const cached=await fs.readFile(this.imagePath(key,level),'utf8').then(text=>JSON.parse(text)).catch(()=>null);
     if(!cached)return null;
     const stat=await fs.stat(this.file(key));
-    return cached.signature===`${stat.mtimeMs}:${stat.size}`&&typeof cached.image==='string'?{image:cached.image,fallback:cached.fallback===true}:null;
+    return cached.renderer===2&&cached.signature===`${stat.mtimeMs}:${stat.size}`&&typeof cached.image==='string'?{image:cached.image,fallback:cached.fallback===true}:null;
   }
   async thumbnailSave(key:string,level:string,thumb:SceneThumbnail,signature?:string){
     imageBytes(thumb.image);
     const stat=await fs.stat(this.file(key));
     if(signature&&signature!==`${stat.mtimeMs}:${stat.size}`)throw Error('工程已更新，请重新生成预览');
-    await atomicWrite(this.imagePath(key,level,!signature),signature?JSON.stringify({signature,...thumb}):thumb.image);
+    await atomicWrite(this.imagePath(key,level,!signature),signature?JSON.stringify({signature,renderer:2,image:thumb.image,fallback:thumb.fallback===true}):thumb.image);
   }
 }
 

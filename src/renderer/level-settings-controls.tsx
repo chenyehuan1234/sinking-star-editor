@@ -8,7 +8,7 @@ import {IconButton} from './studio-ui';
 export interface LevelSettingsProps {
   values?:LevelSettingsView;
   overrides:LevelSettings;
-  change:(field:LevelSetting,value?:number)=>void;
+  change:(field:keyof LevelSettings,value?:number|boolean)=>void;
   disabled?:boolean;
 }
 
@@ -42,10 +42,33 @@ function SettingField({field,values,overrides,change,disabled}:LevelSettingsProp
 export function TimingControls(props:LevelSettingsProps) {
  useEditorLanguage();
   if(!props.values)return null;
-  return <details className="s-inspector-section">
+  return <>
+    {props.values.showWhitebox!==undefined&&<div className="s-control-actions">
+      <label className="s-field">
+        <span>{uiText('游戏内白模')}</span>
+        <select aria-label={uiText('游戏内白模')} disabled={props.disabled}
+          value={String(props.overrides.showWhitebox??props.values.showWhitebox)}
+          onChange={event=>props.change('showWhitebox',event.currentTarget.value==='true')}>
+          <option value="true">{uiText('显示地面和墙壁白模')}</option>
+          <option value="false">{uiText('隐藏白模，使用场景装饰')}</option>
+        </select>
+      </label>
+      {props.overrides.showWhitebox!==undefined&&<IconButton icon="refresh" label="恢复场景白模设置" disabled={props.disabled}
+        onClick={()=>props.change('showWhitebox')}/>}
+    </div>}
+    {props.values.gemHud!==undefined&&<div className="s-control-actions">
+      <label className="s-switch-row"><span>{uiText('显示宝石计数器')}</span>
+        <input type="checkbox" checked={props.overrides.gemHud??props.values.gemHud} disabled={props.disabled}
+          onChange={e=>props.change('gemHud',e.target.checked)}/>
+      </label>
+      {props.overrides.gemHud!==undefined&&<IconButton icon="refresh" label="恢复模板宝石计数器" disabled={props.disabled}
+        onClick={()=>props.change('gemHud')}/>}
+    </div>}
+    <details className="s-inspector-section">
     <summary>{uiText("玩法时序")}</summary>
     <div className="s-level-setting-list">{timingFields.map(field=><SettingField key={field} field={field} {...props}/>)}</div>
-  </details>;
+    </details>
+  </>;
 }
 
 export function RoomPowerControls({screens,...props}:LevelSettingsProps&{screens:boolean}) {

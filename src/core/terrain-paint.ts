@@ -5,8 +5,22 @@ import type {PropertyCodec} from './properties';
 import {Quaternion,Vector3} from 'three';
 
 const paintIdNamespace=899;
+const invisibleFlag=1n;
 export const paintSurfaceTemplate='a_wiz_out_of_water';
+export const legacyMapSurface='editor_map_surface';
 export const generatedTerrainName=(name:string)=>name.startsWith('editor_voxel_')||name==='editor_blank_ground';
+
+function whiteboxRecord(codec:PropertyCodec,record:EntityRecord){
+  if(record.type==='Wall_Set')return Number(codec.get(record,'kind',0))===0;
+  return record.type==='Inanimate'&&record.diff.includes('editor_')&&
+    codec.get(record,'mesh','')==='Shape_Plane_Square_1'&&
+    (codec.get(record,'entity_name','')===legacyMapSurface||Boolean(generatedFace(codec,record)));
+}
+
+export function terrainWhiteboxVisible(codec:PropertyCodec,file:EntityFile){
+  return file.records.some(record=>whiteboxRecord(codec,record)&&
+    (BigInt(codec.get(record,'entity_flags',0) as string|number)&invisibleFlag)===0n);
+}
 
 function generatedFace(codec:PropertyCodec,record:EntityRecord) {
   const key=String(codec.get(record,'entity_name',''));
@@ -73,7 +87,14 @@ function terrainSurfaceIds(records:EntityRecord[]) {
 }
 
 export function runtimeTerrainFaces(codec:PropertyCodec,file:EntityFile):EntityRecord[] {
-  const {records}=file;
+  const {showWhitebox}=file;
+  const records=showWhitebox===undefined?file.records:file.records.map(record=>{
+    if(!whiteboxRecord(codec,record))return record;
+    const flags=BigInt(codec.get(record,'entity_flags',0) as string|number);
+    const next=showWhitebox?flags&~invisibleFlag:flags|invisibleFlag;
+    return next===flags?record:codec.patch(record,{entity_flags:next.toString()});
+  });
+  if(showWhitebox===false)return records;
   const faces=new Map<EntityRecord,{cell:Vec3;face:number;neighbor:string;nativeSide:boolean}>();
   for(const record of records){
     if(record.type!=='Inanimate'||!record.diff.includes('editor_voxel_'))continue;

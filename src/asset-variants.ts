@@ -4,8 +4,9 @@ import {beamCardColors,beamColors,beamMount,configureBeam} from './beam-emitter'
 import {CHARACTER_LABELS,OBJECT_BY_TYPE} from './core/object-definitions';
 
 export interface AssetVariant {preset:ObjectPreset;aliases:ObjectPreset[];label:string;details:string;searchText:string}
-export interface AssetFamily {id:string;label:string;type:string;category:string;variants:AssetVariant[];unavailable?:string}
+export interface AssetFamily {id:string;label:string;type:string;category:string;variants:AssetVariant[];unavailable?:string;moreVariants?:boolean;countVariants?:()=>number}
 const cache=new WeakMap<ObjectCatalog,AssetFamily[]>();
+const scopedCatalogs=new WeakMap<ObjectCatalog,Map<string,ObjectCatalog>>();
 const bool=(v:NativeValue|undefined)=>Boolean(v);
 export function vegetationGroup(p:ObjectPreset){
  if(p.type==='Tree'&&p.mesh==='FOL_FORE_Grass_AA')return '玩法草丛';
@@ -115,3 +116,11 @@ export function assetFamilies(catalog:ObjectCatalog){
 }
 export function variantMatches(family:AssetFamily,variant:AssetVariant,query:string){const terms=query.trim().toLowerCase();return !terms||terms.split(/\s+/).every(term=>variant.searchText.includes(term));}
 export function variantForKey(family:AssetFamily,key?:string){return key?family.variants.find(v=>v.aliases.some(p=>p.key===key)):undefined;}
+
+export function scopedAssetFamilies(catalog:ObjectCatalog,scope:string,include:(preset:ObjectPreset)=>boolean){
+ let scopes=scopedCatalogs.get(catalog);
+ if(!scopes){scopes=new Map();scopedCatalogs.set(catalog,scopes);}
+ let selected=scopes.get(scope);
+ if(!selected){selected={...catalog,presets:catalog.presets.filter(include)};scopes.set(scope,selected);}
+ return assetFamilies(selected);
+}

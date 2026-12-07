@@ -243,7 +243,9 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     finally{setBusy(false);}
   }
   function previewButton(key:string,level:string,title:string,source:ThumbnailSource){
-    return <button className="hub-icon" type="button" title={uiText("3D 预览")} aria-label={uiText("3D 预览 {0}", title)} aria-haspopup="dialog" onClick={()=>setPreview({key,level,title,source})}><Icon name="cube"/></button>;
+    const label=level==='world'?'大地图 3D 预览':'3D 预览';
+    const accessible=level==='world'?uiText("{0} · {1}",uiText(label),title):uiText("3D 预览 {0}",title);
+    return <button className="hub-icon" type="button" title={uiText(label)} aria-label={accessible} aria-haspopup="dialog" onClick={()=>setPreview({key,level,title,source})}><Icon name="cube"/></button>;
   }
   function solutionActions(source:HomeShareSource,title:string,canRecord=true){
     return <>
@@ -339,7 +341,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     {active&&!communityPageOpen&&preview&&<LiveLevelPreview title={preview.title}
       load={async()=>(await api.preview(preview.key,preview.level,preview.source))?.level??null}
       close={()=>setPreview(null)}
-      fallback={(preview.source==='project'||preview.level==='primary')&&<ProjectCover id={preview.key} level={preview.level} revision={revision} source={preview.source} alt={preview.title}/>}/>}
+      fallback={(preview.source==='project'||preview.level==='primary')&&<ProjectCover id={preview.key} level={preview.level} revision={revision} source={preview.source} alt={preview.title} sceneOnly/>}/>}
     {active&&solution&&<LiveLevelPreview title={uiText('观看解法 · {0}',solution.title)} loadReplay={()=>api.watchSolution(solution.source)} close={()=>setSolution(null)}/>}
     {communityPage&&<CommunityPanel bridge={api} visible={active&&communityPageOpen} mine={communityPage==='published'}
       suggestions={communityPage==='suggestions'} onLeaveSuggestions={()=>setPage('community')} draft={draft} generatePreview={generateSharePreview}

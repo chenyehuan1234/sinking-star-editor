@@ -1,7 +1,7 @@
 import type {CameraConfig,EntityView,Vec3,LevelView,NativeCameraView,EditOp} from './shared';
 import {cameraFloorAnchor,cameraFloorAt} from './camera-layers';
 import {cameraViewGivers} from './camera-switching';
-export type EditorTool='tint'|'material'|'water'|'select'|'translate'|'rotate'|'scale'|'marquee'|'deleteRect'|'stampRect'|'floor'|'wall'|'erase'|'spawn'|'entry'|'copyRegion'|'extrude';
+export type EditorTool='tint'|'material'|'water'|'waterTile'|'select'|'translate'|'rotate'|'scale'|'marquee'|'deleteRect'|'stampRect'|'floor'|'wall'|'erase'|'spawn'|'entry'|'copyRegion'|'extrude';
 export const cameraDragThreshold=(x:number,y:number,atX:number,atY:number)=>Math.hypot(atX-x,atY-y)>5;
 export const isScenery=(e:EntityView)=>['Sun','Point_Light','Inanimate','Decal','Animating','Procedurally_Animating','Outline_Override'].includes(e.type);
 export const isAdded=(e:EntityView)=>!e.generatedSurface&&[899,900].includes(e.id>>>20);

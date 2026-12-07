@@ -11,6 +11,14 @@
 .s-level-setting .s-error{grid-column:1/-1;margin:0}
 .s-level-setting-advanced{margin-top:7px}
 .s-level-light-fields{display:grid;gap:6px;margin-block:8px}
+.s-decoration-filter{display:flex;flex-wrap:wrap;gap:6px;padding:4px 8px;flex:none}
+.s-decoration-filter select{max-width:100%;min-height:27px}
+.studio .s-card-pin{position:absolute;z-index:1;top:3px;right:24px;display:grid;place-items:center;width:18px;min-width:0;height:min(18px,calc(100% - 24px));padding:0;border-radius:4px;opacity:0;pointer-events:none}
+.s-family-card:hover>.s-card-pin,.studio .s-card-pin:is(:focus-visible,[aria-pressed=true]){opacity:1;pointer-events:auto}
+.studio .s-family-card .s-asset-pick>span:last-child:not(.s-thumb){padding-right:0}
+.studio .s-family-card:has(>.s-variant-button) .s-asset-pick>span:last-child:not(.s-thumb){padding-right:24px}
+.studio .s-card-pin[aria-pressed=true]{color:var(--s-accent)}
+.s-water-tile-icon{color:var(--tone-74bcd5,#74bcd5)}
 .studio .s-level-light-fields input[type=color]{width:100%;min-height:26px}
 .s-light-direction{display:grid;gap:8px}
 .s-light-angle{display:grid;grid-template-columns:minmax(0,1fr) 76px;align-items:center;gap:2px 8px}

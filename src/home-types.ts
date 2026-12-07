@@ -37,7 +37,7 @@ export interface HomeApi {
   feedback(kind:'bug'|'idea'):Promise<void>;
   openImported(key:string):Promise<void>;
   openLevelFile():Promise<void>;
-  thumbnail(key:string, level:string, source?:ThumbnailSource):Promise<SceneThumbnail|null>;
+  thumbnail(key:string, level:string, source?:ThumbnailSource, sceneOnly?:boolean):Promise<SceneThumbnail|null>;
   preview(key:string, level:string, source?:ThumbnailSource):Promise<{level:LevelView; cameraKey?:string;signature:string}|null>;
   thumbnailSave(key:string, level:string, image:SceneThumbnail,signature:string,source?:ThumbnailSource):Promise<void>;
   useCover(image:string):Promise<void>;

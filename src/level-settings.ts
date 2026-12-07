@@ -9,7 +9,7 @@ export const levelSettingsFields = {
 } as const;
 
 export type LevelSetting = keyof typeof levelSettingsFields;
-export type LevelSettings = Partial<Record<LevelSetting,number>>;
+export type LevelSettings = Partial<Record<LevelSetting,number>> & {gemHud?:boolean;showWhitebox?:boolean};
 export type LevelSettingsView = LevelSettings & {spotlight?:boolean};
 export const timingFields = ['fallingRate','lilyInterval','skipInterval','roverInterval','lilyStart'] as const;
 export const nativeScreenSize = 6;
@@ -18,6 +18,10 @@ export const newScreenSize = 16;
 export function validateLevelSettings(values:LevelSettings) {
   if(!values || typeof values!=='object' || Array.isArray(values))throw Error('无效的关卡设置');
   for(const [key,value] of Object.entries(values)){
+    if(key==='gemHud'||key==='showWhitebox'){
+      if(typeof value!=='boolean')throw Error(key==='gemHud'?'宝石计数器设置必须是布尔值':'白模显示设置必须是布尔值');
+      continue;
+    }
     if(!Object.hasOwn(levelSettingsFields,key))throw Error('未知的关卡设置：'+key);
     const field=levelSettingsFields[key as LevelSetting];
     if(typeof value!=='number'||!Number.isFinite(value)||value<field.min||value>field.max)throw Error(field.label+'超出范围');

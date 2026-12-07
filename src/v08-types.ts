@@ -13,5 +13,5 @@ export interface NativeWorldProject {sourceEvidence?:import('./core/compatibilit
 export interface NativeWorldCell {id:string;layer:NativeLayer;cell:[number,number];center:Vec3;count:number;entries:{id:number;name:string;position:Vec3}[];areaId?:string;title:string}
 export interface NativeWorldIndex {recordCount:number;entryCount:number;layers:{id:NativeLayer;count:number}[];cells:NativeWorldCell[];levels:string[];areas:{id:string;title:string;layer:NativeLayer}[];screenSize:[number,number];origin:[number,number];heightRanges?:{title:string;min:number;max:number}[];entryLinks?:{id:number;target:string;position:Vec3}[];topology?:LevelView['topology']}
 export interface NativeViewportPreviewRequest extends NativeRegionRequest {scene:string;baseRevision?:number}
-export interface NativeRegionRequest {session:string;revision:number;project:NativeWorldProject;cellId:string;bounds?:{min:Vec3;max:Vec3};overview?:boolean;neighbors?:boolean;includeBackground?:boolean}
+export interface NativeRegionRequest {session:string;revision:number;project:NativeWorldProject;cellId:string;bounds?:{min:Vec3;max:Vec3};overview?:boolean;neighbors?:boolean;includeBackground?:boolean;homePreview?:boolean}
 export interface NativeRegionResult {session:string;revision:number;cellId:string;view:LevelView;recordCount:number;elapsedMs:number;nextId?:number}

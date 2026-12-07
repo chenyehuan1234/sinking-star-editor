@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {assetFamilies,variantForKey,variantMatches,normalizedMaterials} from '../src/asset-variants';
+import {decorationFamilies,defaultCommonAssets} from '../src/decoration-assets';
 import type {ObjectCatalog,ObjectPreset} from '../src/catalog-types';
 import {GamePackage,sha256} from '../src/core/package';
 import {ExeReflection} from '../src/core/reflection';
@@ -19,6 +20,43 @@ test('门闸按类型颜色折叠，每色仅四种形态，响应配置不增�
 test('方块滚石飞石颜色及原生能力只形成变体，物件类型不混淆',()=>{const c=catalog([preset('a','Rock','GAME_PROM_Boulder_A',{}, {properties:0,speed_mod:0}),preset('b','Rock','GAME_PROM_Boulder_B',{}, {properties:0,speed_mod:0}),preset('mirror','Rock','GAME_PROM_Boulder_Mirrorable_A',{}, {properties:1,speed_mod:0}),preset('cube','Rock','cube',{}, {properties:0,speed_mod:0}),preset('skip','Rock','GAME_SKIP_Stone_A',{}, {properties:2,speed_mod:0})]),g=assetFamilies(c);assert.equal(g.length,3);assert.equal(g.find(f=>f.label==='滚石')?.variants.length,3);assert.ok(g.some(f=>f.label==='方块'));assert.ok(g.some(f=>f.label==='飞石'));});
 test('变体保留能力装备与组合场景依赖，查询命中同一个变体',()=>{const a=preset('a'),b=preset('b','Guy','thief',{}, {skill_flags:260,inventory_flags:1}),assembly={...a,key:'assembly',placement:'assembly' as const};const c=catalog([a,b,assembly]),g=assetFamilies(c)[0];assert.equal(g.variants.length,3);assert.ok(variantForKey(g,'b')?.label.includes('女王'));assert.ok(variantMatches(g,variantForKey(g,'b')!,'THIEF 女王'));assert.equal(variantMatches(g,variantForKey(g,'a')!,'女王'),false);assert.ok(variantForKey(g,'assembly')?.details.includes('场景环境'));});
 import {layoutAssets,rememberAssetScroll,restoreAssetScroll} from '../src/asset-layout';
+test('装饰按用途和原生来源检索，展开后保留精确材质预设',()=>{
+ const decor=(key:string,mesh:string,material=''):ObjectPreset=>({...preset(key,'Inanimate',mesh,{}, {},[material]),category:'decoration'});
+ const c=catalog([decor('forest','FOL_FORE_Grass_AA'),decor('wood','ARCH_Wood_Door','wood'),decor('stone','ARCH_Wood_Door','stone'),decor('unknown','XYZ_A')]);
+ const door=decorationFamilies(c,{category:'architecture',subgroup:'doors'})[0];
+ assert.equal(door.countVariants?.(),2);
+ assert.equal(door.variants.length,1);
+ assert.equal(door.moreVariants,true);
+ assert.deepEqual(decorationFamilies(c,{category:'other'}).map(family=>family.variants[0].preset.key),['unknown']);
+ const expanded=decorationFamilies(c,{expanded:{[door.id]:true},query:'门窗 level_stone stone'});
+ assert.deepEqual(expanded[0].variants.map(variant=>variant.preset.key),['stone']);
+ const all=decorationFamilies(c,{expanded:{[door.id]:true}}).find(family=>family.id===door.id)!;
+ assert.equal(all.variants.length,2);
+ assert.ok(defaultCommonAssets(c).includes('forest'));
+});
+test('装饰区分花槽墙、花盆和植物，按模型用途分类动画变体',()=>{
+ const models=[
+  ['wall','ARCH_Academy_Greenhouse_Planter_Wall_A_Corner_Round_A'],
+  ['windowWall','ARCH_Order_Wall_Lg_A_3M_Window_A_Planter_A'],
+  ['pot','ARCH_Academy_Greenhouse_Pot_B','Procedurally_Animating'],
+  ['lotus','FOL_SWAM_Aquatic_Lotus_Flower_A','Procedurally_Animating'],
+  ['kelp','TER_DET_Kelp_Plant_A'],
+  ['bush','Beach_UnderBrush_A'],
+  ['rock','TER_MTN_Craggy_Column_A','Procedurally_Animating'],
+  ['terrain','TER_BASE_drowner_Terrain_A'],
+  ['light','VFX_Cloud_A','Animating'],
+  ['unknown','ORIG_Planting_A'],
+ ];
+ const c=catalog(models.map(([key,mesh,type])=>({...preset(key,type??'Inanimate',mesh),category:'decoration'})));
+ const ids=(category:string,subgroup?:string)=>decorationFamilies(c,{category,subgroup}).map(family=>family.variants[0].preset.key);
+ assert.deepEqual(ids('architecture','walls'),['wall','windowWall']);
+ assert.deepEqual(ids('plants'),['lotus','kelp','bush']);
+ assert.deepEqual(ids('props'),['pot']);
+ assert.deepEqual(ids('landscape','rocks'),['rock']);
+ assert.deepEqual(ids('landscape','ground'),['terrain']);
+ assert.deepEqual(ids('effects'),['light']);
+ assert.deepEqual(ids('other'),['unknown']);
+});
 test('草素材按中文用途分组，同模型同材质合并并可查找原有键',()=>{
  const grass=(p:ObjectPreset)=>({...p,category:'decoration' as const});
  const mesh='FOL_FORE_Grass_AA';

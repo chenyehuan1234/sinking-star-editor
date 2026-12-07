@@ -11,7 +11,7 @@ export function social(db:Database,identify:(request:Request)=>Promise<Identity|
   const works=socialWorks(db,auth.need,auth.staff);
   const comments=socialComments(db,auth.need);
   const messages=socialInbox(db,auth.need,auth.staff);
-  const suggestions=socialSuggestions(db,auth.need,auth.staff);
+  const suggestions=socialSuggestions(db,auth.need,auth.staff,auth.admin);
   return async(request:Request,visitor:string):Promise<Response>=>{
     try{
       const url=new URL(request.url),[area,id='',action='',...rest]=url.pathname.slice('/api/v2/'.length).split('/');
@@ -25,7 +25,8 @@ export function social(db:Database,identify:(request:Request)=>Promise<Identity|
       switch(area){
         case 'account':if(!action)return await auth.account(id,request,current,visitor,input);break;
         case 'support':if(!action)return await auth.support(id,request,current,visitor,input);break;
-        case 'suggestions':return await suggestions(id,action,method,current,input);
+        case 'suggestions':return await suggestions.route(id,action,method,current,input,url);
+        case 'suggestion-replies':if(id&&!action&&method==='DELETE')return await suggestions.removeReply(id,current);break;
         case 'catalog':if(!id&&method==='GET')return await works.catalog(url,current);break;
         case 'works':
           if(id&&action==='comments'){const work=await works.active(id);return await comments.thread(id,request,current,input,work.account);}

@@ -1,4 +1,4 @@
-import type{WaterView}from'./shared';
+import type{Vec3,WaterCreateOp,WaterPaintOp,WaterView}from'./shared';
 export type WaterDirection=0|1|2|3|4;
 export const waterPaintCellLimit=4096;
 export const waterGridCellLimit=1_000_000;
@@ -20,6 +20,48 @@ export function waterEditCells(w:WaterView,points:readonly (readonly[number,numb
 /** Integer interpolated path: fast pointer moves leave no gaps in a stroke. */
 export function waterLine(a:readonly[number,number],b:readonly[number,number]):[number,number][]{const result:[number,number][]=[];let[x,y]=a;const dx=Math.abs(b[0]-x),dy=Math.abs(b[1]-y),sx=x<b[0]?1:-1,sy=y<b[1]?1:-1;let error=dx-dy;while(true){result.push([x,y]);if(x===b[0]&&y===b[1])return result;if(result.length>4096)throw Error('一笔水域操作最多 4096 格');const e=error*2;if(e>-dy){error-=dy;x+=sx;}if(e<dx){error+=dx;y+=sy;}}}
 export function waterRectangle(a:readonly[number,number],b:readonly[number,number]):[number,number][]{const minX=Math.min(a[0],b[0]),minY=Math.min(a[1],b[1]),width=Math.abs(a[0]-b[0])+1,height=Math.abs(a[1]-b[1])+1;if(width*height>4096)throw Error('一次水域矩形最多 4096 格');return Array.from({length:width*height},(_,i)=>[minX+i%width,minY+Math.floor(i/width)]);}
+
+export function waterTilePlan(positions:Vec3[],waters:WaterView[],editable:(id:number)=>boolean){
+ const z=positions[0]?.[2]??0;
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const [x,y] of positions){
+  minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+ }
+ const matching=waters.filter(water=>!water.error&&(water.gridZ??water.z)===z&&
+  water.x<=maxX&&water.y<=maxY&&water.x+water.width>minX&&water.y+water.height>minY)
+  .map(water=>({water,canFill:(water.kind??0)===0&&editable(water.id)}));
+ const dry=new Map<number,[number,number][]>(),open=new Set<string>();
+ const cells=positions.slice().sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+ for(const [x,y] of cells){
+  let contained=false,wet=false,target:number|undefined;
+  for(const {water,canFill} of matching){
+   const index=waterIndex(water,x,y);
+   if(index<0)continue;
+   contained=true;
+   if(waterWet(water.cells[index])){wet=true;break;}
+   if(canFill)target??=water.id;
+  }
+  if(wet)continue;
+  if(target!==undefined){
+   const list=dry.get(target)??[];
+   list.push([x,y]);dry.set(target,list);
+  }else if(!contained){
+   open.add(x+','+y);
+  }
+ }
+ const operations:WaterPaintOp[]=[...dry].map(([id,cells])=>({kind:'water',id,mode:'water',direction:0,cells}));
+ const regions:Omit<WaterCreateOp,'id'>[]=[];
+ for(const [x,y] of cells){
+  if(!open.has(x+','+y))continue;
+  let width=1,height=1;
+  while(open.has((x+width)+','+y))width++;
+  const row=Array.from({length:width},(_,i)=>x+i);
+  while(row.every(col=>open.has(col+','+(y+height))))height++;
+  for(let offset=0;offset<height;offset++)for(const col of row)open.delete(col+','+(y+offset));
+  regions.push({kind:'waterCreate',position:[x,y,z],width,height});
+ }
+ return {operations,regions};
+}
 
 /** A visual cover index, never a change to the native water grid. A high bridge
  * does not remove the water below; only terrain intersecting the surface covers it. */

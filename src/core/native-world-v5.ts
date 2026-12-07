@@ -63,6 +63,15 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
  override region(r:NativeRegionRequest):NativeRegionResult {
   const start=performance.now();this.index(r.project);
   if(r.session!==r.project.id||!Number.isSafeInteger(r.revision)||r.revision<0)throw Error('预览会话或修订号无效');
+  if(r.homePreview&&r.cellId==='world'){
+   const file=this.snapshot(r.project),types=new Set(['Settings','Wall_Set','Ocean_Map','Level_Entry']);
+   const records=file.records.filter(record=>types.has(record.type));
+   // The home preview covers the whole design, including changes outside the editor's current window.
+   const bounds={min:[-Infinity,-Infinity,-Infinity] as Vec3,max:[Infinity,Infinity,Infinity] as Vec3};
+   const view=levelView(this.pkg,'overworld',{...file,records},this.codec,bounds);
+   view.entities=view.entities.filter(entity=>entity.type==='Level_Entry');
+   return {session:r.session,revision:r.revision,cellId:r.cellId,view,recordCount:records.length,elapsedMs:performance.now()-start};
+  }
   if(r.cellId.startsWith('level:')&&r.project.version===5){const name=r.cellId.slice(6),p=nativeScene(r.project,name);if(!p)throw Error('关卡已不存在');const file=compatiblePreview(p,candidate=>applyProject(this.pkg,candidate,this.codec));return {session:r.session,revision:r.revision,cellId:r.cellId,view:levelView(this.pkg,p.template,file,this.codec),recordCount:file.records.length,elapsedMs:performance.now()-start,nextId:this.availableId(file)};}
   if(!r.bounds&&r.cellId!=='world')return super.region({...r,project:this.plain(r.project)});
   const bounds=r.bounds??{min:[-1,-1,-100]as Vec3,max:[190,156,100]as Vec3};

@@ -25,7 +25,7 @@ import {suggestionsRoute} from '../community-suggestions';
 import {importAiLevel} from './ai-level-import';
 import {buildAiZipWorld,loadAiZip} from './ai-zip';
 
-const apiV2Route=/^\/api\/v2\/(?:catalog|(?:account|support|admin)\/[a-z-]{1,20}|(?:works|authors|comments|drafts|messages|blocks)(?:\/[a-f0-9]{32}(?:\/[a-z-]{1,20})?)?|notices|reports|suggestions(?:\/[a-f0-9]{32}\/reply)?)(?:\?[^#]{0,1200})?$/;
+const apiV2Route=/^\/api\/v2\/(?:catalog|(?:account|support|admin)\/[a-z-]{1,20}|(?:works|authors|comments|drafts|messages|blocks)(?:\/[a-f0-9]{32}(?:\/[a-z-]{1,20})?)?|notices|reports|suggestions(?:\/[a-f0-9]{32}(?:\/repl(?:y|ies))?)?|suggestion-replies\/[a-f0-9]{32})(?:\?[^#]{0,1200})?$/;
 const apiRoute=/^\/api\/(?:works(?:\/[a-f0-9]{32}(?:\/(?:report|cover|previews\/[\w.-]{1,100}|download))?)?|account\/(?:signup|login|logout|recover|session))(?:\?[^#]{0,1200})?$/;
 const defaultCommunity='https://sinking-star-community-preview.lingxiao-clubhub.workers.dev';
 const minute=60_000,day=24*60*minute,mib=1024*1024;
@@ -106,7 +106,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const ownCatalog=route.startsWith('/api/works?')&&new URLSearchParams(route.split('?',2)[1]).get('mine')==='1';
     return communityDeadline(communityTimeout,async signal=>{
       const social=route.startsWith('/api/v2/');
-      const publicSuggestionList=method==='GET'&&route.split('?',1)[0]===suggestionsRoute;
+      const publicSuggestionList=method==='GET'&&(route.split('?',1)[0]===suggestionsRoute||/^\/api\/v2\/suggestions\/[a-f0-9]{32}\/replies(?:\?|$)/.test(route));
       const publicFresh=publicSuggestionList||route==='/api/v2/account/start'||route==='/api/v2/account/claim'||route.startsWith('/api/v2/support/')&&!['queue','review'].includes(route.split('/').at(-1)!);
       const session=!publicFresh&&(social||ownCatalog||method!=='GET'&&!route.endsWith('/report'))?await author.restore(signal):publicFresh?undefined:author.current();
       return send(route,method,value,contentType,meta,session?.token,{...budget,signal}).catch(error=>{
@@ -352,7 +352,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     return windows.openPath(host,file);
   });
   handle('openImported',(host,key)=>manageItem({kind:'project',key},()=>windows.openPath(host,library.file(key))));
-  handle('thumbnail',(_host,key,level,source:ThumbnailSource='project')=>source==='library'?downloads.thumbnail(key):library.thumbnail(key,level));
+  handle('thumbnail',(_host,key,level,source:ThumbnailSource='project',sceneOnly=false)=>source==='library'?downloads.thumbnail(key):library.thumbnail(key,level,sceneOnly===true));
   handle('thumbnailSave',(_host,key,level,image:SceneThumbnail,signature,source:ThumbnailSource='project')=>{
     if(source!=='library')return library.thumbnailSave(key,level,image,signature);
     imageBytes(image.image);
@@ -376,7 +376,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       level=id==='world'?await engine.worldPreview(p):await engine.preview(p.levels.find(s=>s.id===id)!.project);
     }else{
       const p=await engine.adaptNativeWorld(document);
-      level=id==='world'?(await engine.nativeRegion({project:p,session:p.id,revision:0,cellId:'world',overview:true})).view:await engine.preview(nativeScene(p,id)!);
+      level=id==='world'?(await engine.nativeRegion({project:p,session:p.id,revision:0,cellId:'world',homePreview:true})).view:await engine.preview(nativeScene(p,id)!);
     }
     return {level,cameraKey:(document.format==='sinking-star-project'?'':document.id)+':'+id,signature};
   });

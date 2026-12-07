@@ -34,6 +34,7 @@ function ensureListener(){
   const target=e.target instanceof HTMLElement?e.target:null;
   for(const [id] of commandDefinitions){
    if(!bindings[id].includes(chord)||!commandScopes(id).includes(scope))continue;
+   if(id==='panels'&&chord==='Tab'&&scope!=='placing'&&target?.closest('.s-assets'))continue;
    const held=heldPan.get(e.code);
    if(e.repeat&&(!held||held.scope!==scope||held.id!==id))continue;
    if((target?.matches('input,select,textarea')||target?.isContentEditable)&&!['save','saveAs','cancel','help','helpSearch','palette'].includes(id))continue;

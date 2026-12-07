@@ -5,6 +5,7 @@ import {HubModal} from './hub-modal';
 import {HubPagination} from './hub-view';
 import {uiText,useEditorLanguage} from './language';
 import {Icon} from './studio-ui';
+import {SuggestionReplies} from './suggestion-replies';
 import './community-suggestions.css';
 
 const areas=[
@@ -56,7 +57,7 @@ export function CommunitySuggestions({request,account,signIn}:{request:Community
   const language=useEditorLanguage();
   const [page,setPage]=useState(0),[compose,setCompose]=useState<'new'|CommunitySuggestion|null>(null);
   const [notice,setNotice]=useState('');
-  const list=useRead(request,'suggestions?page='+page,{items:[] as CommunitySuggestion[],next:null as number|null});
+  const list=useRead(request,'suggestions?threaded=1&page='+page,{items:[] as CommunitySuggestion[],next:null as number|null});
   const loadError=list.error==='Route unavailable'||list.error==='新版社区暂未开放'?uiText('社区建议暂未上线。'):list.error;
   const listHeader=useRef<HTMLElement>(null);
   const formatDate=(value:string)=>new Date(value).toLocaleDateString(language);
@@ -93,12 +94,13 @@ export function CommunitySuggestions({request,account,signIn}:{request:Community
           <time dateTime={item.created}>{formatDate(item.created)}</time>
         </header>
         <dl>{fields.map(([name,label])=><React.Fragment key={name}><dt>{uiText(label)}</dt><dd>{item[name]}</dd></React.Fragment>)}</dl>
-        {item.reply&&<div className="suggestions-reply">
+        {item.reply&&item.replyCount===undefined&&<div className="suggestions-reply">
           <div className="hub-row"><strong>{uiText('官方回复')}</strong><span>{item.replyAuthor}</span>
             {item.repliedAt&&<time dateTime={item.repliedAt}>{formatDate(item.repliedAt)}</time>}</div>
           <p>{item.reply}</p>
         </div>}
-        {account?.admin&&<button type="button" className="hub-button suggestions-reply-button" onClick={()=>{setNotice('');setCompose(item);}}>
+        {item.replyCount!==undefined&&<SuggestionReplies request={request} account={account} signIn={signIn} item={item} changed={list.reload}/>}
+        {account?.admin&&(item.replyCount===undefined||item.reply)&&<button type="button" className="hub-button suggestions-reply-button" onClick={()=>{setNotice('');setCompose(item);}}>
           <Icon name="comment"/>{uiText(item.reply?'编辑官方回复':'回复')}
         </button>}
       </article>)}

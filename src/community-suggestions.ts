@@ -17,4 +17,19 @@ export interface CommunitySuggestion {
   reply:string;
   replyAuthor:string|null;
   repliedAt:string|null;
+  account?:string;
+  replyCount?:number;
+}
+
+export interface SuggestionReply {
+  id:string;
+  account:string|null;
+  author:string|null;
+  parent:string|null;
+  parentAuthor:string|null;
+  body:string;
+  created:string;
+  official:number;
+  deleted:number;
+  replyCount:number;
 }

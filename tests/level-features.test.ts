@@ -11,6 +11,7 @@ import {applyProject,buildChanges,levelView,validateProject} from '../src/core/p
 import {captureRegion,stampMaterials,stampPaint,validateBundle} from '../src/core/regions';
 import {appendVoxelTerrain,applyTerrain} from '../src/core/terrain';
 import {runtimeTerrainFaces} from '../src/core/terrain-paint';
+import {writeRuntimeEntities} from '../src/core/runtime-views';
 import {createBlank} from '../src/core/blank';
 import {configureCameraLayers} from '../src/core/camera';
 import {cameraFrame,patchPoseParameters} from '../src/camera-math';
@@ -42,6 +43,53 @@ test('验证时序字段与地形色，三棱镜保留非波段标志',()=>{
   assert.throws(()=>validateProject({...draft,operations:[{kind:'terrainPaint',id:0,faces:[{cell:[0,0,0],face:5,color:'#fff'}]}]}),/刷色数据无效/);
   assert.throws(()=>validateProject({...draft,operations:[{kind:'terrainPaint',id:0,materials:[{cell:[0,0,0],face:4,material:'unknown'}]}]}),/材质数据无效/);
   assert.equal(withPrismColors(4096+15,43),4096+43);
+});
+
+test('宝石计数器继承原版并可独立覆盖，空白关默认关闭',{skip:!native},()=>{
+ const {pkg,codec,hash}=source();
+ const read=(project:EditorProject)=>levelView(pkg,project.template,applyProject(pkg,project,codec),codec).levelSettings?.gemHud;
+ const blank=createBlank(hash,'test',8,8),original={...draft,sourceHash:hash,template:'promesst1_streamlined'};
+ const set=(p:EditorProject,gemHud:boolean):EditorProject=>({...p,operations:[{kind:'levelSettings',id:0,values:{gemHud}}]});
+ assert.equal(read(blank),false);
+ assert.equal(read(set(blank,true)),true);
+ assert.equal(read(original),true);
+ assert.equal(read(set(original,false)),false);
+});
+
+test('试玩白模开关只修改碰撞体素和编辑器地形贴面的渲染标志',{skip:!native},()=>{
+ const {pkg,codec,hash}=source();
+ const blank=createBlank(hash,'test',8,8);
+ const original={...draft,sourceHash:hash,template:'mirror_1'};
+ const setup=(project:EditorProject,showWhitebox?:boolean)=>applyProject(pkg,{
+  ...project,operations:showWhitebox===undefined?project.operations:[...project.operations,{kind:'levelSettings',id:0,values:{showWhitebox}}],
+ },codec);
+ const render=(file:ReturnType<typeof setup>)=>parseEntities(writeRuntimeEntities(file,codec)).records;
+ const flags=(r:ReturnType<typeof render>[number])=>BigInt(String(codec.get(r,'entity_flags',0)));
+ const walls=(records:ReturnType<typeof render>)=>records.filter(r=>r.type==='Wall_Set'&&Number(codec.get(r,'kind',0))===0);
+ const sourceFile=setup(blank);
+ assert.equal(levelView(pkg,blank.template,sourceFile,codec).levelSettings?.showWhitebox,true);
+ assert.equal(levelView(pkg,original.template,setup(original),codec).levelSettings?.showWhitebox,false);
+ const hiddenFile=setup(blank,false);
+ assert.deepEqual(hiddenFile.records,sourceFile.records);
+ const hidden=render(hiddenFile),shown=render(setup(blank,true));
+ assert.ok(walls(hidden).length>0);
+ for(const r of walls(hidden)){
+  const before=shown.find(row=>row.id===r.id)!;
+  assert.equal(flags(r),flags(before)|1n);
+  assert.deepEqual(codec.get(r,'wall_data.bits.slots'),codec.get(before,'wall_data.bits.slots'));
+  assert.deepEqual(position(r),position(before));
+ }
+ for(const r of shown.filter(row=>['Settings','Guy','Sun'].includes(row.type))){
+  assert.deepEqual(hidden.find(row=>row.id===r.id),r);
+ }
+ const originalFile=setup(original),originalShown=render(setup(original,true));
+ for(const r of walls(originalShown)){
+  const before=originalFile.records.find(row=>row.id===r.id)!;
+  assert.equal(flags(r),flags(before)&~1n);
+ }
+ const decorations=originalFile.records.filter(row=>row.type==='Inanimate'&&!row.diff.includes('editor_'));
+ assert.ok(decorations.length>0);
+ for(const r of decorations)assert.deepEqual(originalShown.find(row=>row.id===r.id),r);
 });
 
 test('分层拒绝重复镜头、倒置分界及超出楼层的基准 Z',()=>{

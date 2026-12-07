@@ -1,3 +1,27 @@
+# v0.14.12 · 装饰模式与素材库提速
+
+## 中文
+
+- **装饰模式。** 从画布的「装饰显示」旁开启。可选择、移动、放置和删除装饰，锁定角色、机关、水域及逻辑地形。摆放时仍可吸附地形，退出后恢复原显示与锁定设置。
+- **游戏内白模。** 关卡设置可选择显示或隐藏地板和墙壁白模，保留行走与阻挡。空白关默认显示，原版模板沿用场景设置。
+- **装饰素材更容易查找。** 按植物、建筑、地貌和其他用途分类，支持按模型名、材质及来源搜索。「常用素材」跨工程保存。变体按需展开，数量在鼠标悬停或键盘聚焦时显示。已缓存的缩略图直接读取，新缩略图优先生成可见项。
+- **新增水格子。** 单击铺一格，拖框铺一片，可一步撤销。已有湿格保留水流方向，新铺水格默认静水。
+- **工程预览。** 工程卡片保留自定义封面，大地图 3D 预览读取真实大地图，各小关单独显示对应场景。预览按湿格绘制水面，保留孔洞与地形遮挡，并用箭头标示流向。
+- **宝石计数器。** 可在关卡设置中独立开关。空白关默认关闭，原版模板沿用自身设置。
+- **社区建议。** 支持回复建议或已有回复、展开楼中楼及分页。用户可以删除自己的建议和回复，管理员可处理任意建议和回复。删除单条回复保留后续跟帖，已有官方回复保留标记。
+
+## English
+
+- **Decoration Mode.** Open it next to the decoration visibility controls. Select, move, place and delete decorations while gameplay objects and terrain stay locked. Placement still snaps to terrain. Exiting restores the previous visibility and locks.
+- **In-game blockout.** Choose whether to display blockout floors and walls in Level Settings while preserving collision. Blank levels show blockout by default, and original templates keep their source settings.
+- **Decoration library.** Browse categories and search by model, material or source. Pinned assets are shared across projects. Variants load on demand, and counts appear on hover or keyboard focus. Cached thumbnails are reused, and visible cards get thumbnail priority.
+- **Water tiles.** Place a single tile or drag to fill an area with one undo step. Existing currents are preserved and newly placed water is still.
+- **Project previews.** Project cards retain custom covers. The 3D world preview reads the actual world map, and each level previews its own scene. Water previews preserve gaps and terrain occlusion and show current direction with arrows.
+- **Gem counter.** Toggle it separately in Level Settings. It is off by default in blank levels and inherits original template settings.
+- **Community suggestions.** Reply to suggestions or to other replies. Expand and paginate threads. Authors can remove their own posts and replies, and administrators can moderate them. Replies to removed comments and official reply labels are preserved.
+
+---
+
 # v0.14.11 · 关卡光照与 AI v3 房间机制
 
 ## 中文

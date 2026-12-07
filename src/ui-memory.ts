@@ -8,7 +8,7 @@ const text=(v:unknown)=>typeof v==='string'?v.slice(0,512):'';
 const position=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?Math.max(0,v):0;
 export const emptyAssetTab=():AssetTab=>({query:'',all:false,scrollTop:0});
 export function readAssetBrowser(value:unknown,categories:string[],filtered=false):AssetBrowserMemory{
-  const v=object(value),category=categories.includes(String(v.category))?String(v.category):categories[0],allowed=filtered?['filtered','favorites']:[...categories,'recent','favorites'];
+  const v=object(value),category=categories.includes(String(v.category))?String(v.category):categories[0],allowed=filtered?['filtered','favorites']:[...categories,'recent','favorites','common'];
   const tabs:Record<string,AssetTab>={};
   for(const key of allowed){const t=object(object(v.tabs)[key]);tabs[key]={query:text(t.query),all:t.all===true,scrollTop:position(t.scrollTop),anchor:text(t.anchor)||undefined,offset:position(t.offset)};}
   return{active:allowed.includes(String(v.active))?String(v.active):allowed[0],category,tabs};

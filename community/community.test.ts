@@ -295,6 +295,34 @@ test('v2 preserves legacy authors and enforces device, moderation and message pe
     const {created,repliedAt,...visible}=publicSuggestions[0];
     assert.ok(Date.parse(created)>0&&Date.parse(repliedAt)>0);
     assert.deepEqual(visible,{...suggestion,author:member.username,reply:'已安排批量处理',replyAuthor:'admin'});
+    const threaded=await call(suggestionRoute+'?threaded=1');
+    assert.equal(threaded.items[0].account,member.id);
+    assert.equal(threaded.items[0].replyCount,1);
+    const replies=suggestionRoute+'/'+suggestion.id+'/replies';
+    assert.equal((await call(replies)).items[0].body,'已安排批量处理');
+    assert.equal((await call(replies)).items[0].official,1);
+    const rootReply={id:'a6'.repeat(16),body:'楼主补充'};
+    const nestedReply={id:'b6'.repeat(16),body:'楼中楼',parent:rootReply.id};
+    await call(replies,'POST',rootReply,undefined,401);
+    await call(replies,'POST',rootReply,member.token,201);
+    await call(replies,'POST',rootReply,member.token);
+    await call(replies,'POST',nestedReply,outsider.token,201);
+    const second={...suggestion,id:'b7'.repeat(16)};
+    await call(suggestionRoute,'POST',second,outsider.token,201);
+    await call(suggestionRoute+'/'+second.id+'/replies','POST',{...nestedReply,id:'c6'.repeat(16)},outsider.token,409);
+    const remove='v2/suggestion-replies/'+rootReply.id;
+    await call(remove,'DELETE',undefined,outsider.token,403);
+    await call(remove,'DELETE',undefined,member.token);
+    const [placeholder]=(await call(replies)).items.filter((row:{id:string})=>row.id===rootReply.id);
+    assert.equal(placeholder.deleted,1);
+    assert.equal(placeholder.body,'');
+    assert.equal(placeholder.replyCount,1);
+    const children=await call(replies+'?thread='+rootReply.id);
+    assert.equal(children.items[0].body,nestedReply.body);
+    await call(suggestionRoute+'/'+suggestion.id,'DELETE',undefined,outsider.token,403);
+    await call(suggestionRoute+'/'+suggestion.id,'DELETE',undefined,adminkey);
+    await call(replies,'GET',undefined,undefined,404);
+    assert.deepEqual((await call(suggestionRoute)).items.map((row:{id:string})=>row.id),[second.id]);
     await call(suggestionRoute+'?page=251','GET',undefined,undefined,400);
     const alias=await call('v2/account/start','POST',{username:credentials.username,proof:'d'.repeat(64)});
     assert.ok(alias.code&&!alias.token);
@@ -393,6 +421,33 @@ test('v2 preserves legacy authors and enforces device, moderation and message pe
     assert.equal((await call('v2/account/session','GET',undefined,alice.token)).id,null);
     await call('v2/support/recover','POST',ownerReceipt,undefined,404);
   }finally{db.close();}
+});
+
+test('suggestion migration preserves an existing official reply as the thread root',async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'sstar-suggestion-migrate-'));
+  const filename=path.join(folder,'community.sqlite');
+  const author='a'.repeat(32),staff='b'.repeat(32),suggestion='c'.repeat(32);
+  try{
+    const before=new DatabaseSync(filename);
+    try{
+      for(const migration of (await fs.readdir(new URL('./migrations/',import.meta.url))).filter(name=>/^000[1-5]_/.test(name)).sort()){
+        before.exec(await fs.readFile(new URL('./migrations/'+migration,import.meta.url),'utf8'));
+      }
+      before.exec('PRAGMA user_version=5');
+      const account=before.prepare('INSERT INTO accounts(id,username,login,password,recovery) VALUES(?,?,?,?,?)');
+      account.run(author,'player','player','legacy','legacy');
+      account.run(staff,'staff','staff','legacy','legacy');
+      before.prepare(`INSERT INTO community_suggestions(id,account,kind,scene,pain,expected,reply,reply_account,replied_at)
+        VALUES(?,?,'workflow','scene','pain','expected','既有官方回复',?,'2026-12-01T01:00:00.000Z')`).run(suggestion,author,staff);
+    }finally{before.close();}
+    const db=localDatabase(filename);
+    try{
+      const [reply]=await db.query('SELECT id,parent,thread_root,official,body,account,created FROM community_suggestion_replies');
+      assert.deepEqual({...reply},{id:suggestion,parent:null,thread_root:suggestion,official:1,body:'既有官方回复',account:staff,created:'2026-12-01T01:00:00.000Z'});
+      const [original]=await db.query('SELECT reply,deleted FROM community_suggestions WHERE id=?',[suggestion]);
+      assert.deepEqual({...original},{reply:'既有官方回复',deleted:0});
+    }finally{db.close();}
+  }finally{await fs.rm(folder,{recursive:true,force:true});}
 });
 
 test('v2 migration indexes existing catalogs and keeps legacy sessions and release files',async()=>{
