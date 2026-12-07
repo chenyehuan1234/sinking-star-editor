@@ -1,4 +1,23 @@
 import{Matrix4,Quaternion,Vector3}from'three';import type{MeshAsset}from'../asset-types';
+import type {GamePackage} from './package';
+
+const animationProfiles:Record<string,string>={
+ soko1_dragon:'sokodragon',
+ soko1_goblin:'goblin',
+ CHAR_Dragon_Adult_A:'promAdultDragon',
+ CHAR_Dragon_Baby_A:'promBabyDragon',
+};
+
+export function nativeIdlePose(data:GamePackage,mesh:MeshAsset):MeshAsset{
+ if(!mesh.skin)return mesh;
+ const prefix=Object.hasOwn(animationProfiles,mesh.name)?animationProfiles[mesh.name]:mesh.name;
+ const entry=data.entries.find(item=>item.name===`data/animations/${prefix}.animation_names`);
+ if(!entry)throw Error('该模型尚无可解析的原生待机配置：'+mesh.name);
+ const names=entry.data.toString('utf8');
+ const idle=names.match(/^inactive\s+([a-zA-Z0-9_]+)/m)?.[1]??names.match(/^active\s+([a-zA-Z0-9_]+)/m)?.[1];
+ if(!idle)throw Error('原生待机名称无法解析：'+mesh.name);
+ return bakeIdle(mesh,data.get(`data-common/${idle}.anim`),idle);
+}
 export function idleMatrices(b:Buffer){
  if(b.length<80||b.toString('ascii',0,4)!=='Anim'||b.readUInt16LE(4)!==12)throw new Error('尚不支持的原生动画版本');
  const count=b.readUInt32LE(10),samples=b.readUInt32LE(14),firstSize=b.readUInt32LE(18),nextSize=b.readUInt32LE(22);if(count<1||count>1024||samples<1||samples>100000)throw new Error('动画骨骼或采样数量无效');

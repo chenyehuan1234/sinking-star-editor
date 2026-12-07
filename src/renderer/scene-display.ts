@@ -1,9 +1,10 @@
 import {appearancePurpose} from '../render-purpose';
+import {logicMarkerKind} from './logic-marker';
 import {ordinaryChannelObject} from '../placement-edit';
 import {OBJECT_BY_TYPE} from '../core/object-definitions';
 import {entityKey,type ObjectKey} from '../editor-organization';
 import type{EntityView,LevelView}from'../shared';import{isAdded,isScenery}from'../editor-math';
-export const displayCategories=[['terrain','逻辑地形'],['terrainArt','地形外观'],['effects','环境特效'],['character','角色'],['monster','怪物'],['mechanism','机关／方块'],['water','水域'],['decoration','用户装饰'],['background','原版布景'],['helpers','远景／辅助']]as const;
+export const displayCategories=[['terrain','逻辑地形'],['terrainArt','地形外观'],['effects','环境特效'],['character','角色'],['monster','怪物'],['mechanism','机关／方块'],['water','水域'],['logic','逻辑标记'],['decoration','用户装饰'],['background','原版布景'],['helpers','远景／辅助']]as const;
 export type DisplayCategory=typeof displayCategories[number][0];export interface SceneDisplay{decorationMode?:true;objects?:Record<string,{hidden?:boolean;locked?:boolean}>;isolate?:ObjectKey[];mode:'all'|'current'|'range';rangeSet?:boolean;min:number;max:number;follow:boolean;upper:'fade'|'hide';cut:boolean;categories:Record<DisplayCategory,{visible:boolean;locked:boolean}>}
 export const sceneryCategories=['decoration','background','helpers','terrainArt','effects']as const;
 export type SceneryVisibility=Partial<Record<typeof sceneryCategories[number],boolean>>;
@@ -11,7 +12,7 @@ export const defaultSceneryVisibility=():SceneryVisibility=>({decoration:false,b
 export const defaultDisplay=():SceneDisplay=>({mode:'all',min:0,max:0,follow:true,upper:'fade',cut:false,categories:Object.fromEntries(displayCategories.map(([key])=>[key,{visible:key==='terrainArt'||!sceneryCategories.some(k=>k===key),locked:['background','terrainArt','effects','helpers'].includes(key)}]))as SceneDisplay['categories']});
 export function helperScenery(e:EntityView){return ['effect','helper'].includes(appearancePurpose(e));}
 export const decorativeType=(type:string)=>OBJECT_BY_TYPE.get(type)?.category==='decoration';
-export function categoryOf(e:EntityView):DisplayCategory{if(e.generatedSurface)return 'terrain';const purpose=appearancePurpose(e);return purpose==='helper'?'helpers':purpose==='effect'?'effects':purpose==='terrain-art'?'terrainArt':e.type==='Wall_Set'?'terrain':e.type==='Ocean_Map'?'water':e.type==='Guy'?'character':['Monster','Friendly_Dragon','Baby_Dragon','Egg'].includes(e.type)?'monster':isScenery(e)||decorativeType(e.type)?isAdded(e)?'decoration':'background':'mechanism';}
+export function categoryOf(e:EntityView):DisplayCategory{if(e.generatedSurface)return 'terrain';if(logicMarkerKind(e))return 'logic';const purpose=appearancePurpose(e);return purpose==='helper'?'helpers':purpose==='effect'?'effects':purpose==='terrain-art'?'terrainArt':e.type==='Wall_Set'?'terrain':e.type==='Ocean_Map'?'water':e.type==='Guy'?'character':['Monster','Friendly_Dragon','Baby_Dragon','Egg'].includes(e.type)?'monster':isScenery(e)||decorativeType(e.type)?isAdded(e)?'decoration':'background':'mechanism';}
 export const decorationCategory=(category:DisplayCategory)=>['decoration','background','terrainArt','effects'].includes(category);
 export function decorationDisplay(display:SceneDisplay):SceneDisplay{
  const categories={...display.categories};

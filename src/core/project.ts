@@ -156,10 +156,20 @@ function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:Prop
   if(checkpoint)reuse?.cache?.({...checkpoint,terrainPaint});
   return f;
 }
+export function areaLabelAnchors(codec:PropertyCodec,file:EntityFile):ReadonlySet<number>{
+ const ids=new Set<number>();
+ for(const record of file.records){
+  if(record.type!=='Area_Pin')continue;
+  const id=Number(codec.get(record,'map_label_marker_id',0));
+  if(id)ids.add(id);
+ }
+ return ids;
+}
 type PreviousLevelView = {file:EntityFile;view:LevelView};
 export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:PropertyCodec,bounds?:{min:Vec3;max:Vec3},previous?:PreviousLevelView):LevelView {
   if(!validName(name))throw new Error('无效关卡名称');
   const f=file??parseEntities(pkg.get(`data-common/${name}.entities`));
+  const labels=codec?f.areaLabelAnchors??areaLabelAnchors(codec,f):undefined;
   const walls=codec?f.records.filter(r=>r.type==='Wall_Set'):[];
   const previousWalls=previous&&!bounds&&f.terrainColors===previous.file.terrainColors&&f.terrainFaceMaterials===previous.file.terrainFaceMaterials?previous.file.records.filter(r=>r.type==='Wall_Set'):undefined;
   const reuseTerrain=previousWalls?.length===walls.length&&walls.every((record,index)=>record===previousWalls[index]);
@@ -184,6 +194,7 @@ export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:Pr
   const waters=reuseWater?previous!.view.waters??[]:codec?oceans.filter(r=>codec.parse(r).complete).map(r=>waterView(codec,f,r)):[];
   let earlier:Map<number,number>|undefined;
   return {name,typeCount:f.types.length,terrain,waters,replayIssues:f.replayIssues,managedSpawnId:f.managedSpawnId,managedEntryIds:f.managedEntryIds?Object.fromEntries(f.managedEntryIds):undefined,missingEntryTargets:f.missingEntryTargets?Object.fromEntries(f.missingEntryTargets):undefined,levelSettings:codec?levelSettingsView(codec,f):undefined,topology:codec?topologyView(codec,f):undefined,camera:codec?cameraView(codec,f):undefined,manifest:f.replayIssues?.length&&!pkg.entries.some(e=>e.name===`data-common/${name}.level_manifest`)?'':pkg.get(`data-common/${name}.level_manifest`).toString('utf8'),entities:f.records.map((r,index)=>{
+    const areaLabelAnchor=r.type==='Marker'&&labels?.has(r.id)?true:undefined;
     if(previous){
       let oldIndex:number|undefined=index;
       if(previous.file.records[index]?.id!==r.id){
@@ -193,7 +204,7 @@ export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:Pr
       }
       const source=oldIndex===undefined?undefined:previous.file.records[oldIndex];
       const entity=oldIndex===undefined?undefined:previous.view.entities[oldIndex];
-      if(entity&&source?.type===r.type&&(r.id===f.managedSpawnId)===(r.id===previous.file.managedSpawnId)&&
+      if(entity&&source?.type===r.type&&entity.areaLabelAnchor===areaLabelAnchor&&(r.id===f.managedSpawnId)===(r.id===previous.file.managedSpawnId)&&
           f.prismPresets?.get(r.id)===previous.file.prismPresets?.get(r.id)&&(source===r||r.diff.equals(source.diff)))return entity;
     }
     const field=baseFields(r.diff).fields.find(f=>f.id===0x1f);
@@ -202,7 +213,7 @@ export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:Pr
     const vector=(n:string,d:number)=>['x','y','z'].map(a=>Number(raw[n+'.'+a]??d))as[number,number,number];
     const prism=r.type==='Artifact'&&Number(raw.kind)===2;
     const nativeProperties=codec&&editable?objectFields(codec,r.type).filter(f=>f.access==='design'&&!/^(position|orientation|scale|visual_position|tint_color_[ab])\./.test(f.name)).map(field=>({field,value:raw[field.name]??(prism&&field.name==='p3_wand_flags'?defaultPrismColors:nativeFieldDefault(r.type,field.name,field.kind)),defaulted:raw[field.name]===undefined})):undefined;
-    return resolveEntityAppearance(pkg,{nativeFlags:String(raw.entity_flags??0),id:r.id,type:r.type,position:position(r),yaw:yawOf(r),editable,bytes:r.diff.length,mesh:codec?String(raw.mesh??''):field?r.diff.toString('utf8',field.value,field.end):'',cloneable:r.id!==f.managedSpawnId&&editable&&(codec?editableType(r.type):['Mirror','Rock'].includes(r.type)),properties:codec?mechanismProperties(codec,r):[],scale:vector('scale',1),rotation:[...vector('orientation',0),Number(raw['orientation.w']??1)]as[number,number,number,number],tint:vector('tint_color_a',1),materials:Array.isArray(raw.materials)?raw.materials as string[]:[],accessoryMask:r.type==='Monster'?Number(raw.accessory_mask??0):undefined,generatedSurface:['Inanimate','Wall_Set'].includes(r.type)&&String(raw.entity_name??'').startsWith('editor_voxel_'),nativeProperties,prismPreset:prism?(f.prismPresets?.get(r.id)??Number(raw.p3_wand_flags??defaultPrismColors)):undefined});
+    return resolveEntityAppearance(pkg,{...(areaLabelAnchor?{areaLabelAnchor}:{}),nativeFlags:String(raw.entity_flags??0),id:r.id,type:r.type,position:position(r),yaw:yawOf(r),editable,bytes:r.diff.length,mesh:codec?String(raw.mesh??''):field?r.diff.toString('utf8',field.value,field.end):'',cloneable:r.id!==f.managedSpawnId&&editable&&(codec?editableType(r.type):['Mirror','Rock'].includes(r.type)),properties:codec?mechanismProperties(codec,r):[],scale:vector('scale',1),rotation:[...vector('orientation',0),Number(raw['orientation.w']??1)]as[number,number,number,number],tint:vector('tint_color_a',1),materials:Array.isArray(raw.materials)?raw.materials as string[]:[],accessoryMask:r.type==='Monster'?Number(raw.accessory_mask??0):undefined,generatedSurface:['Inanimate','Wall_Set'].includes(r.type)&&String(raw.entity_name??'').startsWith('editor_voxel_'),nativeProperties,prismPreset:prism?(f.prismPresets?.get(r.id)??Number(raw.p3_wand_flags??defaultPrismColors)):undefined});
   })};
 }
 

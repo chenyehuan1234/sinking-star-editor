@@ -31,7 +31,7 @@ function encodeThumbnail(canvas:HTMLCanvasElement){
   },'image/png'));
 }
 async function thumbnailCacheKey(p:ObjectPreset){
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode((p.type==='Promesst_Light'?'thumbnail-beam-color-1:':p.type==='Gate'?'thumbnail-gate-colors-2:':p.type==='Switch'&&colorSwitchSourceKey(p.key)?'thumbnail-switch-texture-2:':p.type==='View_Giver'?'thumbnail-view-giver-1:':p.type==='Freezer'||p.type==='Level_Entry'?'thumbnail-association-1:':'thumbnail-alpha3-native-4:')+p.key));
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode((p.type==='Promesst_Light'?'thumbnail-beam-color-1:':p.type==='Gate'?'thumbnail-gate-colors-2:':p.type==='Switch'&&colorSwitchSourceKey(p.key)?'thumbnail-switch-texture-2:':['Friendly_Dragon','Baby_Dragon'].includes(p.type)?'thumbnail-dragon-idle-2:':p.type==='View_Giver'?'thumbnail-view-giver-1:':p.type==='Freezer'||p.type==='Level_Entry'?'thumbnail-association-1:':'thumbnail-alpha3-native-4:')+p.key));
   return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 }
 async function renderThumb(p:ObjectPreset,key:string){

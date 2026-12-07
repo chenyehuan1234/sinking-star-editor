@@ -1,3 +1,19 @@
+# v0.14.13 · 逻辑标记与友善龙预览修复
+
+## 中文
+
+- **逻辑标记可在画布上直接操作。** 宝石碗、蜥蜴路径点、地图区域图钉、区域文字位置、探索迷雾及揭雾点使用分辨清晰的图标。工具栏可统一显示或隐藏逻辑标记，默认显示。
+- **选取和移动逻辑标记。** 重叠时优先选取离鼠标最近的标记图标。横向拖动保持原来的高度，属性面板仍可精确调整坐标。区域文字位置按原版区域关联识别，镜头锚点仍由镜头工具管理。
+- **修复友善龙和幼龙的编辑器预览。** 素材缩略图、放置预览和落地模型采用各自的原版待机姿态。编辑器读取原版鳞片与头部贴图，以及翅膀和眼睛的基础颜色。
+
+## English
+
+- **Selectable logic markers.** Gem bowls, lizard waypoints, map area pins, map label anchors, fog-of-war markers and reveal markers have distinct viewport icons. Use the toolbar to show or hide logic markers. They are visible by default.
+- **Move markers directly.** When icons overlap, clicks prioritize the nearest marker icon. Horizontal dragging preserves height, and the inspector provides precise coordinate editing. Map label anchors follow native area references, and camera anchors retain their camera tools.
+- **Fixed friendly dragon and hatchling previews.** Thumbnails, placement ghosts and placed models use each creature's native idle pose. The editor reads the original scale and head textures, plus base colors for the wings and eyes.
+
+---
+
 # v0.14.12 · 装饰模式与素材库提速
 
 ## 中文

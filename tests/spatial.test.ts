@@ -1,5 +1,5 @@
 import{test}from'node:test';import assert from'node:assert/strict';import fs from'node:fs';
-import{overviewRegion,rectangleCells,cameraDragThreshold,designVisible,selectableObject,nativeQuaternion}from'../src/editor-math';import{GamePackage,sha256}from'../src/core/package';import{parseEntities,writeEntities}from'../src/core/entities';import{ExeReflection}from'../src/core/reflection';import{PropertyCodec}from'../src/core/properties';import{createBlank}from'../src/core/blank';import{applyProject,levelView,validateProject}from'../src/core/project';import{newWorld,WorldCompiler,worldIssues}from'../src/core/world';import{migrateEntrances}from'../src/core/entries';import{decodeMesh}from'../src/core/assets';import{bakeIdle,idleMatrices}from'../src/core/pose';import type{EntityView}from'../src/shared';
+import{overviewRegion,rectangleCells,cameraDragThreshold,designVisible,selectableObject,nativeQuaternion}from'../src/editor-math';import{GamePackage,sha256}from'../src/core/package';import{parseEntities,writeEntities}from'../src/core/entities';import{ExeReflection}from'../src/core/reflection';import{PropertyCodec}from'../src/core/properties';import{createBlank}from'../src/core/blank';import{applyProject,levelView,validateProject}from'../src/core/project';import{newWorld,WorldCompiler,worldIssues}from'../src/core/world';import{migrateEntrances}from'../src/core/entries';import{decodeMesh}from'../src/core/assets';import{NativeMaterials}from'../src/core/materials';import{bakeIdle,idleMatrices,nativeIdlePose}from'../src/core/pose';import type{EntityView}from'../src/shared';
 const root=process.env.SINKING_STAR_GAME??'',available=fs.existsSync(root+'/sinking_star.exe'),pkg=available?new GamePackage(fs.readFileSync(root+'/data/levels.package')):null,c=available?new PropertyCodec(new ExeReflection(fs.readFileSync(root+'/sinking_star.exe'))):null;
 const blank=()=>createBlank(sha256(pkg!.buffer),'26006400');
 test('整数坐标居中，反向与负坐标矩形去重，间距和高度固定',()=>{assert.deepEqual(rectangleCells([1,1,3],[-1,-1,8]),[[-1,-1,3],[0,-1,3],[1,-1,3],[-1,0,3],[0,0,3],[1,0,3],[-1,1,3],[0,1,3],[1,1,3]]);assert.deepEqual(rectangleCells([0,0,0],[4,2,0],[2,2]),[[0,0,0],[2,0,0],[4,0,0],[0,2,0],[2,2,0],[4,2,0]]);assert.throws(()=>rectangleCells([0,0,0],[500,500,0]),/最多/);assert.equal(cameraDragThreshold(10,10,13,14),false);assert.equal(cameraDragThreshold(10,10,16,10),true);});
@@ -13,3 +13,28 @@ test('全部角色及怪物原生待机姿态有限、紧凑，偶数骨骼对�
 test('空地形大地图草稿仍可生成有效相机和入口预览',{skip:!available},()=>{const w=newWorld(sha256(pkg!.buffer),'26006400');w.map.tiles.fill(0);w.levels=[{id:'blank',title:'空白',project:blank()}];w.map.entries=[{id:'entry',levelId:'blank',title:'入口',x:1,y:1}];const f=new WorldCompiler(pkg!,c!).previewMap(w);for(const r of f.records.filter(r=>r.type==='Camera_Control'))for(const a of ['x','y','z'])assert.ok(Number.isFinite(Number(c!.get(r,'position.'+a))));assert.ok(worldIssues(w).some(i=>i.severity==='error'));});
 
 test('原生总览锚点按高度匹配区域，缺少区域时按地形范围预览',{skip:!available},()=>{const p=blank();p.base={kind:'template',template:'magnitudes_v3'};p.template='magnitudes_v3';p.camera=undefined;const v=levelView(pkg!,p.template,applyProject(pkg!,p,c!),c!),camera=v.camera!.controls.find(c=>c.name==='overhead_underground')!,before=JSON.stringify(v.camera!.regions),frame=overviewRegion(v,camera);assert.ok(frame.center[2]<-20);assert.ok(frame.extents.every(n=>n>0));assert.equal(JSON.stringify(v.camera!.regions),before);const fallback=overviewRegion({...v,camera:{...v.camera!,regions:[]},terrain:[{x:-3,y:2,z:-26},{x:5,y:4,z:-26}]},camera);assert.deepEqual(fallback.center,[1,3,-26]);assert.deepEqual(fallback.extents,[4.5,1.5,2]);});
+
+test('友善龙和幼龙使用各自原版待机，成龙预览不再展开绑定姿势',{skip:!available},()=>{
+ const animations=new GamePackage(fs.readFileSync(root+'/data/animation.package'));
+ const materials=new NativeMaterials(new GamePackage(fs.readFileSync(root+'/data/materials.package')));
+ assert.equal(materials.material('Dragon_Iridescent_Scales').map,'DragonScales_01');
+ assert.equal(materials.material('Dragon_Iridescent_Head').map,'DragonHeadJaw_01');
+ assert.deepEqual(materials.material('Dragon_Iridescent_WingSkin').color.slice(0,3),materials.parameters('Dragon_Iridescent_WingSkin').base_color);
+ assert.deepEqual(materials.material('Dragon_Iridescent_Eyes').color.slice(0,3),materials.parameters('Dragon_Iridescent_Eyes').color_modulate);
+ const adult='CHAR_Dragon_Adult_A',baby='CHAR_Dragon_Baby_A';
+ for(const [name,clip] of [[adult,'promAdultDragon_inactive_idle_01'],[baby,'promBabyDragon_active_idle_01']]){
+  const mesh=decodeMesh(fs.readFileSync(root+'/data-pc/'+name+'.compressed_mesh'),name,1);
+  const posed=nativeIdlePose(animations,mesh);
+  assert.equal(posed.previewPose,clip);
+  assert.equal(posed.positions.length,mesh.positions.length);
+  assert.ok(posed.positions.every(Number.isFinite));
+  assert.notDeepEqual(posed.positions,mesh.positions);
+  assert.deepEqual(posed.materials,mesh.materials);
+  assert.deepEqual(posed.groups,mesh.groups);
+  assert.ok(posed.bounds[3]-posed.bounds[0]<2);
+  if(name===adult){
+   assert.ok(mesh.bounds[3]-mesh.bounds[0]>7);
+   assert.ok(posed.bounds[5]>1.3&&posed.bounds[5]<2.2);
+  }
+ }
+});

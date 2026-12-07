@@ -6,7 +6,7 @@ import {NativeWorldEngine,validateNativeWorld} from './native-world';
 import {sha256} from './package';
 import {parseEntities,position,type EntityFile,type EntityRecord} from './entities';
 import {writeRuntimeEntities} from './runtime-views';
-import {applyProject,levelView,projectSources} from './project';
+import {applyProject,areaLabelAnchors,levelView,projectSources} from './project';
 import {validateReferences} from './mechanisms';
 import {mergeManifests} from './manifests';
 import {terrainMaterialTextures} from './terrain-paint';
@@ -20,6 +20,7 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
  private windows=new Map<string,NativeRegionResult>();
  private associationCache=new WeakMap<EntityFile,IndexedAssociation[]>();
  private windowGroups=new WeakMap<EntityFile,Map<number,EntityRecord>>();
+ private areaLabels=new WeakMap<EntityFile,ReadonlySet<number>>();
  private originalReferenceIssues?:Set<string>;
  private changedWorldReferences(file:EntityFile){
   this.originalReferenceIssues??=new Set(validateReferences(this.codec,this.file,{transient:true,nativeWorld:true}));
@@ -93,7 +94,10 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
   for(let i=0;i<records.length;i++){const group=groups.get(Number(this.codec.get(records[i],'group_id',0)));if(group&&!ids.has(group.id)){ids.add(group.id);records.push(group);}}
   let view:LevelView;
   if(r.overview){view={name:'overworld',entities:levelView(this.pkg,'overworld',{...this.file,records},this.codec).entities.map(e=>({...e,mesh:''})),typeCount:this.file.types.length,manifest:'',topology:this.index(r.project).topology,terrain:[]};const terrain=levelView(this.pkg,'overworld',{...this.file,records:file.records.filter(e=>e.type==='Wall_Set')},this.codec,bounds).terrain??[],coarse=new Map<string,{x:number;y:number;z:number}>();for(const c of terrain){const x=Math.floor(c.x/4)*4+1.5,y=Math.floor(c.y/4)*4+1.5,key=x+','+y+','+Math.floor(c.z/4),old=coarse.get(key);if(!old||old.z<c.z)coarse.set(key,{x,y,z:c.z});}view.terrain=[...coarse.values()];view.overview=true;}
-  else {view=levelView(this.pkg,'overworld',{...file,records},this.codec,bounds);for(const w of view.waters??[]){const x=Math.max(w.x,Math.ceil(bounds.min[0])),y=Math.max(w.y,Math.ceil(bounds.min[1])),width=Math.max(0,Math.min(w.x+w.width,Math.ceil(bounds.max[0]))-x),height=Math.max(0,Math.min(w.y+w.height,Math.ceil(bounds.max[1]))-y),cells:number[]=[];for(let j=0;j<height;j++)for(let i=0;i<width;i++)cells.push(w.cells[(y+j-w.y)*w.width+x+i-w.x]);Object.assign(w,{x,y,width,height,cells});}}
+  else {
+   let labels=this.areaLabels.get(file);
+   if(!labels){labels=areaLabelAnchors(this.codec,file);this.areaLabels.set(file,labels);}
+   view=levelView(this.pkg,'overworld',{...file,records,areaLabelAnchors:labels},this.codec,bounds);for(const w of view.waters??[]){const x=Math.max(w.x,Math.ceil(bounds.min[0])),y=Math.max(w.y,Math.ceil(bounds.min[1])),width=Math.max(0,Math.min(w.x+w.width,Math.ceil(bounds.max[0]))-x),height=Math.max(0,Math.min(w.y+w.height,Math.ceil(bounds.max[1]))-y),cells:number[]=[];for(let j=0;j<height;j++)for(let i=0;i<width;i++)cells.push(w.cells[(y+j-w.y)*w.width+x+i-w.x]);Object.assign(w,{x,y,width,height,cells});}}
   view.replayIssues=file.replayIssues;view.partial=true;const visibleIds=new Set(view.entities.map(e=>e.id)),targets=new Set(view.entities.flatMap(e=>(e.nativeProperties??[]).filter(p=>p.field.kind==='reference'&&Number(p.value)&&!visibleIds.has(Number(p.value))).map(p=>Number(p.value))));view.externalTargets=file.records.filter(e=>targets.has(e.id)).map(e=>({id:e.id,type:e.type,position:position(e)??[0,0,0] as Vec3}));
   const result={session:r.session,revision:r.revision,cellId:'world',view,recordCount:records.length,elapsedMs:performance.now()-start,nextId:this.availableId(file)};
   this.windows.set(key,result);if(this.windows.size>6)this.windows.delete(this.windows.keys().next().value!);return result;

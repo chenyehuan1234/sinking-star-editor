@@ -5666,5 +5666,10 @@
   "游戏内白模": "In-game Blockout",
   "显示地面和墙壁白模": "Show Blockout Floors and Walls",
   "隐藏白模，使用场景装饰": "Hide Blockout and Use Scene Decorations",
-  "恢复场景白模设置": "Restore Scene Blockout Setting"
+  "恢复场景白模设置": "Restore Scene Blockout Setting",
+  "逻辑标记": "Logic Markers",
+  "显示逻辑标记": "Show Logic Markers",
+  "宝石碗": "Gem Bowl",
+  "蜥蜴路径点": "Lizard Waypoint",
+  "区域文字位置": "Map Label Anchor"
 }

@@ -84,3 +84,42 @@ test('装饰模式解锁布景，保留单件锁定及原有类别偏好',()=>{
  assert.equal(base.categories.background.visible,false);
  assert.equal(base.categories.background.locked,true);
 });
+
+import {logicMarkerKind,positionLogicMarker} from '../src/renderer/logic-marker';
+
+test('逻辑标记跨原生编辑图标分类并遵循独立的显示、锁定与高度',()=>{
+ const d=defaultDisplay();
+ const marker=(name:string,mesh='GAME_EX_CamControl_A'):EntityView=>({
+  ...entity('Marker',mesh),editable:true,
+  nativeProperties:[{field:{name:'entity_name'} as never,value:name}],
+ });
+ const controls=[
+  [marker('gem_bowl'),'gem'],[marker('eager2'),'path'],[marker('wander6'),'path'],
+  [marker('wait_spot'),'path'],[{...marker('','GAME_EX_CamControl_Scroll'),areaLabelAnchor:true},'label'],
+  [entity('Area_Pin','GAME_EX_CamControl_Map_Pin_A'),'area'],[entity('Fog_Of_War','editorUI_fog_of_war'),'fog'],
+  [entity('Fog_Of_War_Z','editorUI_fog_of_war_clear'),'height'],[entity('Fog_Of_War_Clear',''),'reveal'],
+ ] as const;
+ for(const [e,kind] of controls){
+  assert.equal(logicMarkerKind(e),kind);
+  assert.equal(categoryOf(e),'logic');
+  assert.equal(canModify(e,d,0),true);
+  assert.equal(canModify(e,decorationDisplay(d),0),false);
+ }
+ assert.equal(categoryOf(entity('Fog','editorUI_fog')),'helpers');
+ assert.match(entityLabel(marker('gem_bowl'),'标记'),/宝石碗.*gem_bowl/);
+ const elevated={...marker('wander6'),position:[0,0,4] as [number,number,number]};
+ assert.equal(visibility(elevated,{...d,mode:'current'},0),'faded');
+ d.categories.logic.visible=false;
+ assert.equal(visibility(elevated,d,4),'hidden');
+});
+test('逻辑图标位于原生锚点上方，原生缩放和旋转不改变实体参数',()=>{
+ const object=new T.Group(),badge=new T.Object3D();
+ badge.name='logic-marker';object.add(badge);
+ object.position.set(5,2,8);object.scale.set(8,4,2);object.rotation.set(.1,.4,.7);
+ const original=object.scale.toArray(),rotation=object.quaternion.toArray();
+ positionLogicMarker(object);
+ const delta=badge.getWorldPosition(new T.Vector3()).sub(object.position);
+ assert.ok(delta.distanceTo(new T.Vector3(0,0,.46))<1e-6);
+ assert.deepEqual(object.scale.toArray(),original);
+ assert.deepEqual(object.quaternion.toArray(),rotation);
+});
