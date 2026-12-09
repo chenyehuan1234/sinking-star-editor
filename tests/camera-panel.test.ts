@@ -1,10 +1,21 @@
 import {cameraFrame,cameraObjectFrame,cameraViewFrame} from '../src/camera-math';
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {cameraDisplayName,cameraPanelState,cameraPanelSelection,cameraNumber,cameraUsage,filterPanelCameras} from '../src/camera-panel-state';
-import type {CameraView,NativeCameraView,CameraObjectRequest} from '../src/shared';
+import type {CameraConfig,CameraView,LevelView,NativeCameraView,CameraObjectRequest} from '../src/shared';
 import {GamePackage,sha256} from '../src/core/package';import {ExeReflection} from '../src/core/reflection';import {PropertyCodec} from '../src/core/properties';
 import {createBlank} from '../src/core/blank';import {applyProject,levelView} from '../src/core/project';import {writeEntities} from '../src/core/entities';import {EditorService} from '../src/main/service';
 const camera=(id:number,name:string,primary=true,overview=false)=>({id,name,primary,overview,position:[1,2,3]}as NativeCameraView);
+test('游戏分屏预览用房间中心和楼层取景，保留编辑器的斜向构图',()=>{
+ const level={name:'Rooms',entities:[],typeCount:0,manifest:'',camera:{perScreen:true,screenSize:[8,8],origin:[0,0],margins:[0,0],regions:[],
+   layers:[{kind:'ground',cameraId:1,baseZ:3}],controls:[{...camera(1,'Room'),rotation:[0,0,0,1],upDistance:8,southDistance:4,fov:40}]}}as LevelView;
+ const config:CameraConfig={mode:'screens',controls:[{id:1,pose:{position:[3,-4,12],target:[0,-1,2],up:[0,0,1]}}]};
+ const before=JSON.stringify(config);
+ const editor=cameraFrame(level,config,1,[1,-1])!,game=cameraFrame(level,config,1,[1,-1],16/9,true)!;
+ assert.deepEqual(editor.position,[14.5,-8.5,12]);
+ assert.deepEqual(game.position,[11.5,-8.5,13]);
+ assert.deepEqual(game.target,[11.5,-5.5,3]);
+ assert.equal(JSON.stringify(config),before);
+});
 test('面板首次打开只有规则与清单展开，损坏偏好安全回退，不修改原对象',()=>{
  const a=cameraPanelState();assert.deepEqual(Object.keys(a.open).filter(k=>a.open[k as keyof typeof a.open]),['rules','list']);
  const value={open:{parameters:true,regions:true,list:false},selection:{kind:'camera',id:19},query:'side',search:true,scroll:180},before=JSON.stringify(value),next=cameraPanelState(value);

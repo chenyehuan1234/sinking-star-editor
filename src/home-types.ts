@@ -10,7 +10,7 @@ export type AiZipImportResult = {project:HomeProject}|{issues:import('./ai-level
 export interface LibraryItemRef {kind:ThumbnailSource; key:string}
 export interface LibraryRemoveResult {removed:LibraryItemRef[];failed:(LibraryItemRef&{reason:string})[]}
 export interface LibraryAddResult {saved:number;failed:{id:string;title:string;reason:string}[]}
-export type DownloadResult={kind:'project';project:HomeProject}|{kind:'level';item:DownloadedLevel};
+export type DownloadResult={kind:'project';project:HomeProject}|{kind:'level';item:DownloadedLevel}|{kind:'archive';path:string;warning:string};
 export interface SceneThumbnail {image:string;fallback?:boolean}
 export type ThumbnailSource='project'|'library';
 export type HomeShareSource={kind:ThumbnailSource;key:string;level?:string};
@@ -75,7 +75,7 @@ export interface HomeApi {
   importInto(project:WorldProject,choice:LevelImportChoice,folderId?:string):Promise<{project:WorldProject;primary:string;count:number}>;
   publish(input:{title:string;description:string;version:string;tags?:string[];id?:string;draftId?:string;images:boolean;cover?:boolean;previews?:string[]}):Promise<{id:string;warning?:string}>;
   publishedPreview(work:string,version:string,level:string,content?:string,source?:CommunityPreviewSource):Promise<LevelView|null>;
-  publishedThumbnail(work:string,version:string,level:string,image?:string):Promise<string|null>;
+  publishedThumbnail(work:string,content:string,level:string,image?:string):Promise<string|null>;
   sharePreview(level:string,draftId?:string):Promise<LevelView>;
   thumbnailSource(work:string,version:string,content:string,level:string):Promise<LevelView>;
   shareImage(level:string,image:string|CommunityImage,draftId?:string):Promise<void>;

@@ -318,7 +318,8 @@ export function community(database:Database,objects:Objects,config:{social?:bool
           title=level.title;
         }
         await takeQuota(database,'transfer:'+month(),bytes.length,maxTransfer);
-        if(!preview&&config.social!==false)await recordDownload(database,id,visitor,current?.id).catch(()=>{});
+        const designPreview=!selected&&url.searchParams.get('purpose')==='preview';
+        if(!preview&&!designPreview&&config.social!==false)await recordDownload(database,id,visitor,current?.id).catch(()=>{});
         return new Response(new Uint8Array(bytes),{headers:{'content-type':'application/gzip','cache-control':'no-store','x-content-type-options':'nosniff','x-design-sha256':digest(bytes),...(preview?{'x-sstar-scene-preview':'1','x-sstar-work-content':selectedRelease.manifest.sha256}:{}),'content-disposition':`attachment; filename*=UTF-8''${encodeURIComponent(title.replace(/[<>:"/\\|?*]/g,'_')+shareExtension)}`}});
       }
       throw inputError('找不到请求入口',404);

@@ -1,3 +1,21 @@
+# v0.14.14 · 大关卡试玩与社区缩略图
+
+## 中文
+
+- **修复大关卡误报逻辑范围超限。** 空白关按实际地形格计算范围，单关逻辑格上限提高到 300 万。超限时会显示出错的关卡名与三个轴的尺寸。已在原生游戏验证 297.6 万格的关卡可移动和自动切屏。
+- **大工程的小关可以在本机拆包。** 社区服务器无法拆出所选小关时，桌面端下载并校验完整包，再提取所需关卡与依赖。完整工程无法导入时仍可另存原始分享包。
+- **恢复社区小关缩略图。** 新工程随发布附带首批最多 12 张逐关图。桌面端按可见范围为旧作品生成并缓存缺图。作者展开关卡组可补传，网页端随后也能显示。
+- **分屏镜头新增「游戏分屏取景」。** 可切换对比游戏里按房间中心朝北的画面与编辑器自由构图。游戏继续使用原生房间追踪。
+
+## English
+
+- **Larger level bounds.** Blank levels calculate bounds from occupied terrain cells. The per-level limit is now 3 million logic cells, and errors identify the level and its dimensions. A 2.976-million-cell level was tested in the native game with movement and room transitions.
+- **Local extraction for large community projects.** If the server cannot extract a level, the desktop app verifies the full download and extracts that level with its dependencies. A project that cannot be imported can still be saved as its original share package.
+- **Community level thumbnails.** New projects publish up to 12 initial level thumbnails. The desktop app generates and caches missing images for visible levels in older projects. Authors can upload missing images by expanding a group, making them available on the web.
+- **In-game room framing preview.** Switch between the game's north-facing room view and free editor framing. The game retains native room tracking.
+
+---
+
 # v0.14.13 · 逻辑标记与友善龙预览修复
 
 ## 中文

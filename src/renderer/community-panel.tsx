@@ -16,7 +16,7 @@ import type {LevelView} from '../shared';
 import {CommunityConnectionError,communityDeadline,communityTimeout} from '../community-network';
 import {readPref,writePref} from './local-preferences';
 
-type Bridge=Pick<HomeApi,'request'|'browse'|'image'|'download'|'publish'|'shareSave'|'authorSignIn'|'authorRecovery'|'shareImage'|'replaceImage'|'publishedPreview'|'thumbnailSource'>;
+type Bridge=Pick<HomeApi,'request'|'browse'|'image'|'download'|'publish'|'shareSave'|'authorSignIn'|'authorRecovery'|'shareImage'|'replaceImage'|'publishedPreview'|'thumbnailSource'|'publishedThumbnail'>;
 type CommunityList={works:SharedWork[];more:boolean};
 type CommunityNotice={text:string;target?:'projects'|'library'|{id:string}};
 const recentPages=new Map<string,CommunityRead>();
@@ -105,17 +105,30 @@ export function Cover({src,alt='',className='',onError,zoomable=false,loadFull}:
     {large&&src&&<ImageViewer src={src} loadFull={loadFull} title={alt||uiText("关卡预览")} close={()=>setLarge(false)}/>}
   </>;
 }
-function RemoteCover({bridge,route,alt,className,version,imageRevision,fullPreview}:{bridge?:Bridge;route:string;alt?:string;className?:string;version?:string;imageRevision:number;fullPreview?:boolean}){
+function RemoteCover({bridge,route,alt,className,version,imageRevision,fullPreview,fallbackKey,generate}:{bridge?:Bridge;route:string;alt?:string;className?:string;version?:string;imageRevision:number;fullPreview?:boolean;fallbackKey?:string;generate?:(active:()=>boolean)=>Promise<string|null>}){
  useEditorLanguage();
-  const [src,setSrc]=useState(''),[visible,setVisible]=useState(false),[failed,setFailed]=useState(false),[attempt,retry]=useState(0);
+  const [visible,setVisible]=useState(false),[attempt,retry]=useState(0);
+  const [result,setResult]=useState<{key:string;src:string;failed:boolean}>();
+  const generateRef=useRef(generate);generateRef.current=generate;
   const holder=React.useRef<HTMLSpanElement>(null);
-  useEffect(()=>{if(!bridge||!holder.current)return;const observer=new IntersectionObserver(rows=>{if(rows.some(row=>row.isIntersecting)){setVisible(true);observer.disconnect();}},{rootMargin:'100px'});observer.observe(holder.current);return()=>observer.disconnect();},[bridge]);
+  const assetKey=JSON.stringify([route,version,imageRevision,fallbackKey,attempt]);
+  const current=result?.key===assetKey?result:undefined;
   useEffect(()=>{
-    let live=true;setSrc('');setFailed(false);
-    if(bridge&&route&&visible)void bridge.image(route,version,attempt>0||imageRevision>0)
-      .then(image=>{if(live){setSrc(image??'');setFailed(!image);}}).catch(()=>{if(live)setFailed(true);});
+    if(!bridge||!holder.current)return;
+    const observer=new IntersectionObserver(rows=>setVisible(rows.some(row=>row.isIntersecting)),{rootMargin:fallbackKey?'0px':'100px'});
+    observer.observe(holder.current);
+    return()=>observer.disconnect();
+  },[bridge,fallbackKey]);
+  useEffect(()=>{
+    if(!bridge||!visible||current||(!route&&!fallbackKey))return;
+    let live=true;
+    void (async()=>{
+      const src=(route?await bridge.image(route,version,attempt>0||imageRevision>0).catch(()=>null):null)
+        ??(live?await generateRef.current?.(()=>live):null);
+      if(live)setResult({key:assetKey,src:src??'',failed:!src});
+    })().catch(()=>{if(live)setResult({key:assetKey,src:'',failed:true});});
     return()=>{live=false;};
-  },[bridge,route,visible,attempt,version,imageRevision]);
+  },[bridge,route,visible,attempt,version,imageRevision,assetKey,current,fallbackKey]);
   async function loadFull(){
     const fullRoute=route+'?size=full';
     if(bridge)return bridge.image(fullRoute,version);
@@ -125,10 +138,10 @@ function RemoteCover({bridge,route,alt,className,version,imageRevision,fullPrevi
     });
   }
   return <span ref={holder} className="hub-cover-holder hub-remote-preview">
-    <Cover src={failed?'':bridge?src:route&&route+(attempt?'?retry='+attempt:'')} alt={alt} className={className} zoomable
+    <Cover src={current?.failed?'':bridge?current?.src??'':route&&route+(attempt?'?retry='+attempt:'')} alt={alt} className={className} zoomable
       loadFull={route&&fullPreview?loadFull:undefined}
-      onError={()=>setFailed(true)}/>
-    {failed&&<button type="button" className="hub-thumb-state" onClick={()=>{setFailed(false);retry(n=>n+1);}}>{uiText("加载失败 · 重试")}</button>}
+      onError={()=>setResult({key:assetKey,src:'',failed:true})}/>
+    {current?.failed&&<button type="button" className="hub-thumb-state" onClick={()=>retry(n=>n+1)}>{uiText("加载失败 · 重试")}</button>}
   </span>;
 }
 async function readPreview(file:File){
@@ -186,6 +199,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
   const [thumbnailStatus,setThumbnailStatus]=useState<Record<string,string>>({});
   const thumbnailJobs=useRef(new Map<string,{cancelled:boolean;work:string}>());
   const thumbnailQueue=useRef(Promise.resolve());
+  const visibleThumbnailQueue=useRef<Promise<unknown>>(Promise.resolve());
   const [username,setUsername]=useState(''),[auth,setAuth]=useState<''|'login'|'signup'|'recover'|'device'|'device-recover'|'legacy'|'account'>(''),[recovery,setRecovery]=useState('');
   const [tasks,setTasks]=useState<ReadonlySet<string>>(()=>new Set()),[error,setError]=useState(''),[notice,setNotice]=useState<CommunityNotice|null>(null);
   useEffect(()=>{
@@ -343,7 +357,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
     const existing=update&&update.id===draft.updateId?update:null;
     if(!draft.updateId){setUpdate(null);setDescription(savedDraft?.body??'');setTagInput('');setVersion('1.0');}
     setPublishing(true);setTitle(savedDraft?.title??existing?.title??(manifest.scope==='project'?manifest.title:manifest.levels.find(level=>level.id===manifest.primaryId)?.title??manifest.levels[0]?.title??manifest.title));
-    setReviewPublication(false);setPreviewLevel('world');setGenerated({});setImages(true);setSelectedImages(['world',...manifest.scope==='level'?Object.keys(draft.previews):[]]);
+    setReviewPublication(false);setPreviewLevel('world');setGenerated({});setImages(true);setSelectedImages(['world',...Object.keys(draft.previews)]);
   }},[draft]);
   useEffect(()=>()=>{if(imagePreview)URL.revokeObjectURL(imagePreview);},[imagePreview]);
 
@@ -419,6 +433,9 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
       if(result.kind==='project'){
         onImported?.(result.project);
         setNotice({text:'「'+result.project.name+'」已下载到我的工程。',target:'projects'});
+      }else if(result.kind==='archive'){
+        setNotice({text:uiText("已保存校验通过的工程分享包 {0}",result.path)});
+        setError(uiText("工程暂时无法导入。{0}",uiMessage(result.warning)));
       }else{
         onDownloaded?.();
         setNotice({text:'「'+result.item.name+'」已存入本机关卡库，可从其他工程导入。',target:'library'});
@@ -437,8 +454,26 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
   }
   function thumbnail(item:SharedWork,level?:string,className?:string){
     const route=level?item.previews.includes(level)?workUrl(item.id)+'/previews/'+encodeURIComponent(level):'':workCover(item);
+    const canGenerate=Boolean(bridge&&renderGroupThumbnail&&visible&&level&&!item.localSample);
     return <RemoteCover bridge={bridge} route={route} alt={level?item.manifest.levels.find(row=>row.id===level)?.title:item.title}
-      version={item.version} className={className} imageRevision={imageRevision} fullPreview={item.fullImagePreview}/>;
+      version={item.version} className={className} imageRevision={imageRevision} fullPreview={item.fullImagePreview}
+      fallbackKey={canGenerate?JSON.stringify([item.id,item.manifest.sha256,level]):undefined}
+      generate={canGenerate?active=>localThumbnail(item,level!,active):undefined}/>;
+  }
+  function localThumbnail(item:SharedWork,level:string,active:()=>boolean){
+    const get=visibleThumbnailQueue.current.then(async()=>{
+      if(!active()||!bridge||!renderGroupThumbnail)return null;
+      const {id,version,manifest:{sha256}}=item;
+      const cached=await bridge.publishedThumbnail(id,sha256,level);
+      if(cached||!active())return cached;
+      const scene=await bridge.thumbnailSource(id,version,sha256,level);
+      if(!active())return null;
+      const image=renderGroupThumbnail(scene);
+      await bridge.publishedThumbnail(id,sha256,level,image);
+      return image;
+    });
+    visibleThumbnailQueue.current=get.catch(()=>null);
+    return get;
   }
   function playAction(item:SharedWork,level?:string){
     if(!onTemporaryPlay||item.localSample)return null;
@@ -483,9 +518,10 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
           status(`正在补图 ${uploaded+skipped+1} / ${missing.length}`);
           let image:string;
           try{
-            const scene=await bridge.thumbnailSource(item.id,item.version,item.manifest.sha256,level.id);
+            const cached=await localThumbnail(item,level.id,()=>!job.cancelled);
             if(job.cancelled)return;
-            image=renderGroupThumbnail(scene);
+            if(!cached){skipped++;continue;}
+            image=cached;
           }catch(error){
             if(/Steam|社区|网络|超时/.test(errorText(error)))throw error;
             skipped++;
@@ -530,9 +566,9 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
   const canFilterDirectory=Boolean(workMatch&&!workMatch.rootMatch&&workMatch.count&&workMatch.count!==work?.manifest.levels.length);
   const directory=(item:SharedWork,inSearch=false)=>{
     const match=matchingLevels(item,inSearch?query:'');
-    return <GroupedLevels columns={columns} sections={match.sections} query={inSearch?query:''} reveal={inSearch&&!match.rootMatch}
+    return <GroupedLevels key={item.id+':'+item.manifest.sha256} columns={columns} sections={match.sections} query={inSearch?query:''} reveal={inSearch&&!match.rootMatch}
       openKeys={openGroups[item.id]??[]} onOpenKeys={keys=>setOpenGroups(old=>({...old,[item.id]:keys}))}
-      onSectionToggle={(group,open)=>toggleGroupThumbnails(item,group,open)}
+      onSectionToggle={bridge&&renderGroupThumbnail&&visible&&(item.owner||username===item.author)&&!item.localSample?(group,open)=>toggleGroupThumbnails(item,group,open):undefined}
       sectionStatus={group=>thumbnailStatus[groupKey(item,group)]&&<small role="status">{thumbnailStatus[groupKey(item,group)]}</small>}
       renderLevel={level=>columns?<HubGridCard title={level.title} cover={thumbnail(item,level.id)}
         metadata={level.requires?.length?uiText('还需 {0} 关',level.requires.length):undefined}
@@ -638,9 +674,8 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
               await bridge.shareImage('world',thumbnail,draft.id);
             }catch{noThumbnail=true;}
           }
-          const previews=new Set(images?selectedImages.filter(id=>id!=='world'&&(draft.manifest.scope==='level'||Object.hasOwn(generated,id))):[]);
-          // Complete projects publish their cover first. Opening a group runs its own image queue.
-          const missing=draft.manifest.scope==='level'?draft.manifest.levels.filter(level=>!draftImages[level.id]):[];
+          const previews=new Set(images?selectedImages.filter(id=>id!=='world'):[]);
+          const missing=draft.manifest.levels.slice(0,12).filter(level=>!draftImages[level.id]);
           if(images&&generatePreview){
             for(const [index,level] of missing.entries()){
               setPreviewProgress(`正在生成关卡缩略图 ${index+1} / ${missing.length}`);
@@ -690,7 +725,7 @@ export function CommunityPanel({bridge,mine=false,visible=true,suggestions=false
         {draft&&<fieldset className="hub-image-choice"><legend>{uiText("生成并选择预览")}</legend>
           <div className="hub-actions"><select aria-label={uiText("要生成的预览")} value={previewLevel} onChange={e=>setPreviewLevel(e.target.value)}><option value="world">{uiText("作品封面")}</option>{draft.manifest.levels.map(level=><option key={level.id} value={level.id}>{level.title}</option>)}</select><button type="button" className="hub-button" disabled={draftBusy} onClick={()=>void run(generateImage,'draft')}>{uiText("生成预览")}</button></div>
           <label className="hub-image-enabled"><input type="checkbox" checked={images} onChange={e=>setImages(e.target.checked)}/>{uiText("公开选中的图片")}</label>
-          {Object.keys(draftImages).length>0&&<div className="hub-image-tray">{Object.entries(draftImages).filter(([id])=>id==='world'||draft.manifest.scope==='level'||Object.hasOwn(generated,id)).map(([id,src])=><label key={id} className="hub-preview-choice">
+          {Object.keys(draftImages).length>0&&<div className="hub-image-tray">{Object.entries(draftImages).map(([id,src])=><label key={id} className="hub-preview-choice">
             <Cover src={src}/>
             <span className="hub-preview-toggle"><input type="checkbox" aria-label={id==='world'?uiText("选择作品封面"):uiText("选择 {0}", draft.manifest.levels.find(l=>l.id===id)?.title)} checked={selectedImages.includes(id)} disabled={!images||draftBusy} onChange={e=>selectImage(id,e.target.checked)}/><span>{id==='world'?uiText("作品封面"):draft.manifest.levels.find(l=>l.id===id)?.title}</span></span>
           </label>)}</div>}

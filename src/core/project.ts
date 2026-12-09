@@ -66,6 +66,11 @@ export type ProjectReplayCheckpoint={
   count:number;file:EntityFile;settings:LevelSettings;palette:TerrainPalette;paint:Map<string,TerrainFacePaint>;materials:Map<string,TerrainFaceMaterial>;terrainPaint?:TerrainPaintReplay;
 };
 type ProjectReplayReuse={from?:ProjectReplayCheckpoint;cache?:(checkpoint:ProjectReplayCheckpoint)=>void};
+export function applyNamedProject(pkg:GamePackage,project:EditorProject,title:string,codec:PropertyCodec){
+  try{return applyProject(pkg,project,codec);}
+  catch(error){throw Error('「'+title+'」'+(error as Error).message,{cause:error});}
+}
+
 export function applyProject(pkg:GamePackage,project:EditorProject,codec?:PropertyCodec,base?:EntityFile,reuse?:ProjectReplayReuse):EntityFile {
   validateProject(project);
   return applyValidatedProject(pkg,project,codec,base,reuse);

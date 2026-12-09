@@ -2,11 +2,18 @@ import type{TopologyConfig,NativeTopologyView}from'../shared';
 import type{EntityFile}from'./entities';
 import type{PropertyCodec}from'./properties';
 
+export const maxLogicVolume=3_000_000;
+export function validateLogicVolume(size:readonly number[]){
+ const volume=size.reduce((a,b)=>a*b,1);
+ if(!Number.isSafeInteger(volume)||volume<1||volume>maxLogicVolume)throw Error(`关卡逻辑范围过大（${size.join(' × ')}，上限 ${maxLogicVolume} 格），请收拢物件或缩小地形`);
+}
+
 export function validateTopology(value:TopologyConfig|undefined){
  if(value===undefined)return;
  if(!value||typeof value.wrapping!=='boolean'||typeof value.forceWrappingOverride!=='boolean'||!Number.isInteger(value.wrappingOverride)||value.wrappingOverride<0||value.wrappingOverride>15)throw Error('原生循环配置无效');
  if(!Array.isArray(value.corner)||value.corner.length!==3||!value.corner.every(n=>Number.isInteger(n)&&Math.abs(n)<=10000))throw Error('逻辑边界起点必须是整数格');
- if(!Array.isArray(value.size)||value.size.length!==3||!value.size.every((n,i)=>Number.isInteger(n)&&n>=1&&n<=(i===2?128:512))||value.size.reduce((a,b)=>a*b,1)>1_000_000)throw Error('逻辑边界尺寸无效，单关最多 100 万个逻辑格');
+ if(!Array.isArray(value.size)||value.size.length!==3||!value.size.every((n,i)=>Number.isInteger(n)&&n>=1&&n<=(i===2?128:512)))throw Error('逻辑边界尺寸无效');
+ validateLogicVolume(value.size);
 }
 export function topologyView(c:PropertyCodec,file:EntityFile):NativeTopologyView|undefined{
  const r=file.records.find(r=>r.type==='Settings');if(!r)return;

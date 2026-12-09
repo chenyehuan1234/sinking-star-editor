@@ -6,6 +6,8 @@ import type {EditorProject} from '../shared';
 import {OBJECT_BY_TYPE} from './object-definitions';
 import {aimCamera} from './camera';
 import {plainTerrainMaterial} from '../terrain-paint';
+import {solidTerrainBounds} from './terrain';
+import {validateLogicVolume} from './topology';
 
 export const blankHeroId=898*0x100000+1;
 
@@ -32,7 +34,7 @@ export function blankFile(pkg:GamePackage,c:PropertyCodec,width:number,height:nu
   return{prefix:Buffer.from(source.prefix),types:[...source.types],records};
 }
 const boundsCategories=new Set(['character','monster','block','mechanism','terrain','world']);
-const boundsCache=new WeakMap<PropertyCodec,WeakMap<EntityRecord,number[]>>();
+const boundsCache=new WeakMap<PropertyCodec,WeakMap<EntityRecord,number[]|null>>();
 
 export function updateBlankBounds(c:PropertyCodec,file:EntityFile){
   let cache=boundsCache.get(c);
@@ -42,22 +44,24 @@ export function updateBlankBounds(c:PropertyCodec,file:EntityFile){
   for(const record of file.records){
     if(!boundsCategories.has(OBJECT_BY_TYPE.get(record.type)?.category??''))continue;
     let box=cache.get(record);
-    if(!box){
+    if(box===undefined){
       if(record.type==='Ocean_Map'){
         const w=waterLayout(c,record);
         box=[w.x,w.y,w.gridZ,w.worldWidth,w.worldHeight,1];
+      }else if(record.type==='Wall_Set'){
+        box=solidTerrainBounds(c,record);
       }else{
         const point=axes.map(a=>Number(c.get(record,'position.'+a)));
-        box=record.type==='Wall_Set'?[...point.map((n,i)=>n+Number(c.get(record,'wall_data.corner.'+axes[i]))),
-          ...axes.map(a=>Number(c.get(record,'wall_data.dimensions.'+a,1)))]:[...point,1,1,1];
+        box=[...point,1,1,1];
       }
       cache.set(record,box);
     }
+    if(!box)continue;
     found=true;
     for(let i=0;i<3;i++){lower[i]=Math.min(lower[i],box[i]);upper[i]=Math.max(upper[i],box[i]+box[i+3]);}
   }
   if(!found)return;
   const min=lower.map(n=>Math.floor(n)-2),size=upper.map((n,i)=>Math.ceil(n)+2-min[i]);
-  if(size[0]*size[1]*size[2]>1_000_000)throw new Error('关卡逻辑范围过大，请收拢物件或缩小地形');
+  validateLogicVolume(size);
   file.records=file.records.map(r=>r.type==='Settings'?c.patch(r,{'grid.corner.x':min[0],'grid.corner.y':min[1],'grid.corner.z':min[2],'grid.squares_x':size[0],'grid.squares_y':size[1],'grid.num_squares':size[0]*size[1],squares_z:size[2]}):r);
 }

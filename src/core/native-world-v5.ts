@@ -6,7 +6,7 @@ import {NativeWorldEngine,validateNativeWorld} from './native-world';
 import {sha256} from './package';
 import {parseEntities,position,type EntityFile,type EntityRecord} from './entities';
 import {writeRuntimeEntities} from './runtime-views';
-import {applyProject,areaLabelAnchors,levelView,projectSources} from './project';
+import {applyNamedProject,applyProject,areaLabelAnchors,levelView,projectSources} from './project';
 import {validateReferences} from './mechanisms';
 import {mergeManifests} from './manifests';
 import {terrainMaterialTextures} from './terrain-paint';
@@ -132,7 +132,7 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
   for(const r of file.records)if(r.type==='Level_Entry'&&!names.has(String(this.codec.get(r,'level_name',''))))throw Error('入口 #'+r.id+' 关联的关卡不存在，请先处理入口');
   if(nativeOperations(p).length||p.camera||p.topology){changes.set('data-common/overworld.entities',writeRuntimeEntities(file,this.codec));const sources=projectSources(this.worldProject(p));const textures=terrainMaterialTextures(file);if(textures.length||sources.some(n=>n!=='overworld'))changes.set('data-common/overworld.level_manifest',mergeManifests(sources.map(n=>this.pkg.get('data-common/'+n+'.level_manifest').toString()),textures.length?['Shape_Plane_Square_1']:[],textures));}
   for(const l of p.scenes!){const project=l.project,original=base.levels.includes(l.id);if(original&&project.template===l.id&&project.base?.kind!=='blank'&&!project.operations.length&&!project.camera&&!project.topology)continue;
-   const f=applyProject(this.pkg,project,this.codec),before=original?new Set(validateReferences(this.codec,parseEntities(this.pkg.get('data-common/'+l.id+'.entities')),{transient:true})):new Set<string>();
+   const f=applyNamedProject(this.pkg,project,l.title,this.codec),before=original?new Set(validateReferences(this.codec,parseEntities(this.pkg.get('data-common/'+l.id+'.entities')),{transient:true})):new Set<string>();
    const issues=validateReferences(this.codec,f,{transient:true}).filter(v=>!before.has(v));if(issues.length)throw Error(l.title+' 无效引用：'+issues.slice(0,8).join('；'));
    const textures=terrainMaterialTextures(f);
    changes.set('data-common/'+l.id+'.entities',writeRuntimeEntities(f,this.codec));changes.set('data-common/'+l.id+'.level_manifest',mergeManifests(projectSources(project).map(n=>this.pkg.get('data-common/'+n+'.level_manifest').toString()),textures.length?['Shape_Plane_Square_1']:[],textures));

@@ -373,6 +373,8 @@ test('v2 preserves legacy authors and enforces device, moderation and message pe
     await call('v2/works/'+id+'/notes','POST',longNote,alice.token);
     assert.equal((await call('v2/works/'+id+'/notes')).items[0].solution.length,4000);
     await call('works/'+id+'/download?level=start&preview=1');
+    const fullPreview=await call('works/'+id+'/download?version=1.0&purpose=preview');
+    assert.deepEqual(Buffer.from(await fullPreview.arrayBuffer()),packed.bytes);
     assert.equal((await call('v2/works/'+id+'/social')).downloads,0);
     const former=await call('works/'+id+'/download?version=1.0');
     assert.equal(former.headers.get('x-design-sha256'),digest(packed.bytes));

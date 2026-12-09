@@ -85,6 +85,32 @@ function terrainWall(codec:PropertyCodec,record:EntityRecord){
   return decoded;
 }
 
+/** Tight bounds of the solid cells, without the empty padding of a terrain chunk. */
+export function solidTerrainBounds(codec:PropertyCodec,record:EntityRecord){
+  const wall=terrainWall(codec,record);
+  if(!wall)return null;
+  const {origin,size,slots,volume}=wall;
+  if(!wall.integerBounds)return [...origin,...size];
+  const [width,height]=size,plane=width*height;
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  for(let start=0;start<volume&&start<slots.length*64;start+=64){
+    const slot=slots[start/64];
+    if(!slot)continue;
+    for(let half=0;half<2;half++){
+      let bits=Number((slot>>BigInt(half*32))&0xffffffffn);
+      while(bits){
+        const index=start+half*32+31-Math.clz32(bits&-bits);
+        if(index>=volume)break;
+        const x=index%width,y=Math.floor(index/width)%height,z=Math.floor(index/plane);
+        min[0]=Math.min(min[0],x); min[1]=Math.min(min[1],y); min[2]=Math.min(min[2],z);
+        max[0]=Math.max(max[0],x); max[1]=Math.max(max[1],y); max[2]=Math.max(max[2],z);
+        bits=(bits&(bits-1))>>>0;
+      }
+    }
+  }
+  return min[0]===Infinity?null:[...origin.map((n,i)=>n+min[i]),...max.map((n,i)=>n-min[i]+1)];
+}
+
 const terrainTemplates=new WeakMap<GamePackage,WeakMap<PropertyCodec,EntityRecord>>();
 function terrainTemplate(pkg:GamePackage,codec:PropertyCodec){
   let byCodec=terrainTemplates.get(pkg);

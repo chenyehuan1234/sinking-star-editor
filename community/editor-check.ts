@@ -382,7 +382,6 @@ app.whenReady().then(async()=>{
     assert.equal(draft.manifest.editorVersion,editorVersion);
     let published:{id:string;warning?:string};
     if(i){
-      // Browse lazily repairs only explicitly opened groups.
       await home(`(() => {
         const input=document.querySelector('[aria-label="发布作品"] form input[required]');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(names[i])});
@@ -399,22 +398,25 @@ app.whenReady().then(async()=>{
       await clickHome('确认发布');
       const found=await until(async()=>{
         const result=await home('window.workbenchHome.request("/api/works?q="+encodeURIComponent('+JSON.stringify(names[i])+'))');
-        return result.works.find((work:{author:string;previews:string[]})=>work.author===account.username&&work.previews.length===0);
-      },'发布工程时尚未上传任何组的逐关图');
+        return result.works.find((work:{author:string;previews:string[]})=>work.author===account.username&&levels.every((level:{id:string})=>work.previews.includes(level.id)));
+      },'发布工程自带首批逐关图');
       published={id:found.id};
       await until(()=>home('document.querySelector(".hub-work h2")?.textContent==='+JSON.stringify(names[i])),'工程作品详情');
       await home('document.querySelector(".hub-work .hub-group-toggle").click()');
       await home('document.querySelector(".hub-work .hub-group-levels").scrollIntoView({block:"center"})');
       const details=()=>home('window.workbenchHome.request("/api/works/"+'+JSON.stringify(found.id)+')');
-      await until(async()=>((await details()).previews as string[]).includes(levels[0].id),'打开第一组后上传缺图');
-      assert.deepEqual((await details()).previews,[levels[0].id],'未打开的组没有上传');
+      assert.deepEqual((await details()).previews.slice().sort(),levels.map((level:{id:string})=>level.id).sort());
       await until(()=>home(`(() => {
         const row=document.querySelector('.hub-work .hub-level-row');
         row?.scrollIntoView({block:'center'});
         return Boolean(row?.querySelector('img')?.naturalWidth);
       })()`),'第一组缩略图即时显示');
       await home('document.querySelectorAll(".hub-work .hub-group-toggle")[1].click()');
-      await until(async()=>((await details()).previews as string[]).length===levels.length,'打开第二组后上传其缩略图').catch(async error=>{
+      await until(()=>home(`(() => {
+        const row=document.querySelectorAll('.hub-work .hub-level-row')[1];
+        row?.scrollIntoView({block:'center'});
+        return Boolean(row?.querySelector('img')?.naturalWidth);
+      })()`),'显示第二组的逐关图').catch(async error=>{
         console.error(await home(`Array.from(document.querySelectorAll('.hub-work .hub-level-group'),group=>group.innerText)`));
         throw error;
       });

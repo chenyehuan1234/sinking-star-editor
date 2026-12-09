@@ -1,10 +1,27 @@
 import {nativeVerticalFov} from './native-camera-rules';
 import {offsetPose,nativeScreenParameters,transformPose,normalizedPose} from './camera-pose';
 import {cameraFloorAt} from './camera-layers';
+import {selectedScreenCamera} from './screen-camera';
 import * as T from'three';import type{CameraConfig,LevelView,NativeCameraView,Vec3}from'./shared';import{overviewCameraForPreview,overviewRegion}from'./editor-math';import{cameraLayer,screenLayout}from'./camera-layout';
 export function cameraOffset(up:number,south:number,yaw=0):Vec3{const a=yaw*Math.PI/180;return[Math.sin(a)*south,-Math.cos(a)*south,up];}
-export function cameraFrame(level:LevelView,config:CameraConfig|undefined,id:number,room:[number,number]=[0,0],aspect=16/9){
+export function cameraFrame(level:LevelView,config:CameraConfig|undefined,id:number,room:[number,number]=[0,0],aspect=16/9,gameScreen=false){
  const c=effectiveCamera(level,config,id);if(!c)return null;const screens=c.primary&&!c.overview&&screenLayout(level,config).enabled,{size,origin}=screenLayout(level,config),override=config?.controls?.find(o=>o.id===id),fov=nativeVerticalFov(screens?override?.screenFov??c.fov:c.fov,aspect);
+ if(screens&&gameScreen){
+  const source=level.camera!.controls.find(camera=>camera.id===id)!;
+  const driver=config?.mode==='screens'&&!level.camera?.layered?selectedScreenCamera(level.camera,config):undefined;
+  const binding=config?.controls?.find(control=>control.id===driver?.id);
+  const shared=driver&&(binding?.pose||config?.screenCameraId===driver.id)?driver:undefined;
+  const base=shared??source,control=shared?binding:config?.mode==='template'?undefined:override;
+  const parameters=control?.pose?nativeScreenParameters(control.pose):control?.nativePose?undefined:control;
+  const lens={upDistance:parameters?.upDistance??base.upDistance,southDistance:parameters?.southDistance??base.southDistance,
+   lookAtSouthDistance:parameters?.lookAtSouthDistance??base.lookAtSouthDistance??0};
+  const z=level.camera?.layers?.find(layer=>layer.cameraId===id)?.baseZ??cameraTarget(level,source)[2];
+  const x=origin[0]+(room[0]+.5)*size[0]-.5,y=origin[1]+(room[1]+.5)*size[1]-.5;
+  const position:Vec3=[x,y-lens.southDistance,z+lens.upDistance],target:Vec3=[x,y-lens.lookAtSouthDistance,z];
+  const up:Vec3=Math.abs(position[1]-target[1])<.000001?[0,1,0]:[0,0,1];
+  const gameFov=control?.screenFov??(control?.pose||!control?.nativePose?control?.fov:undefined)??base.fov;
+  return {position,target,up,fov:nativeVerticalFov(gameFov,aspect)};
+ }
  const target:Vec3=screens?[origin[0]+(room[0]+.5)*size[0]-.5,origin[1]+(room[1]+.5)*size[1]-.5,level.camera?.layers?.find(layer=>layer.cameraId===id)?.baseZ??c.target[2]]:[...c.target];
  if(!screens&&override?.nativePose)return{...offsetPose(override.nativePose,[0,0,0]),fov};
  if(override?.pose&&(screens||!screenLayout(level,config).enabled&&override.screenFov===undefined&&config?.screenCameraId!==id))return{...offsetPose(override.pose,screens?[target[0],target[1],0]:[0,0,0]),fov};

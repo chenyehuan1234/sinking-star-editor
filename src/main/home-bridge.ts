@@ -30,9 +30,11 @@ const apiRoute=/^\/api\/(?:works(?:\/[a-f0-9]{32}(?:\/(?:report|cover|previews\/
 const defaultCommunity='https://sinking-star-community-preview.lingxiao-clubhub.workers.dev';
 const minute=60_000,day=24*60*minute,mib=1024*1024;
 class CommunityResponseTooLarge extends Error {}
-type RequestBudget={limit?:number;signal?:AbortSignal};
+type RequestBudget={limit?:number;signal?:AbortSignal;timeout?:number};
 const offlineCacheAllowed=(error:unknown)=>error instanceof CommunityConnectionError||
   error instanceof CommunityHttpError&&(error.status===429||error.status>=500);
+const canExtractLocally=(error:unknown)=>error instanceof CommunityResponseTooLarge||error instanceof CommunityConnectionError||
+  error instanceof CommunityHttpError&&(error.status===413||error.status>=500);
 const communityImageKey=(route:string,version:string='')=>JSON.stringify([route,version]);
 function connectUrl(value:string){
   const url=new URL(value.trim());
@@ -88,7 +90,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(token)headers.Authorization='Bearer '+token;
     if(value!==undefined)headers['Content-Type']=contentType;
     if(meta)headers['x-work-meta']=meta;
-    return communityDeadline(communityTimeout,async signal=>{
+    return communityDeadline(budget.timeout??communityTimeout,async signal=>{
       let response:Response,bytes:Buffer;
       try{
         response=await net.fetch(url.toString(),{method,headers,cache:'no-store',credentials:'omit',body:value===undefined?undefined:typeof value==='string'?value:new Uint8Array(value),redirect:'error',signal});
@@ -104,7 +106,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   }
   async function request(route:string,method='GET',value?:string|Buffer,contentType?:string,meta?:string,budget:RequestBudget={}){
     const ownCatalog=route.startsWith('/api/works?')&&new URLSearchParams(route.split('?',2)[1]).get('mine')==='1';
-    return communityDeadline(communityTimeout,async signal=>{
+    return communityDeadline(budget.timeout??communityTimeout,async signal=>{
       const social=route.startsWith('/api/v2/');
       const publicSuggestionList=method==='GET'&&(route.split('?',1)[0]===suggestionsRoute||/^\/api\/v2\/suggestions\/[a-f0-9]{32}\/replies(?:\?|$)/.test(route));
       const publicFresh=publicSuggestionList||route==='/api/v2/account/start'||route==='/api/v2/account/claim'||route.startsWith('/api/v2/support/')&&!['queue','review'].includes(route.split('/').at(-1)!);
@@ -158,9 +160,13 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(!removed)catalogs.expire();
     await Promise.all([removed?catalogs.invalidate():undefined,details.invalidate('/api/works/'+id)]);
   }
-  async function fetchCommunityShare(id:string,level?:string,signal?:AbortSignal){
-    const route='/api/works/'+id+'/download'+(level?'?level='+encodeURIComponent(level):'');
-    const reply=await request(route,'GET',undefined,undefined,undefined,{limit:shareLimit,signal});
+  async function fetchCommunityShare(id:string,version?:string,level?:string,forPreview=false){
+    const query=new URLSearchParams();
+    if(version)query.set('version',version);
+    if(level)query.set('level',level);
+    if(forPreview)query.set('purpose','preview');
+    const route='/api/works/'+id+'/download'+(query.size?'?'+query:'');
+    const reply=await request(route,'GET',undefined,undefined,undefined,{limit:shareLimit,timeout:level?communityTimeout:minute});
     if(reply.headers.get('x-design-sha256')!==digest(reply.bytes))throw Error('下载校验值不匹配');
     return reply.bytes;
   }
@@ -168,18 +174,31 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     const response=await request('/api/works/'+id,'GET',undefined,undefined,undefined,{signal});
     return JSON.parse(response.bytes.toString()) as SharedWork;
   }
-  async function loadCommunityDesign(id:string,content:string){
+  async function loadCommunityDesign(id:string,content:string,version?:string,forPreview=false){
     if(!/^[a-f0-9]{32}$/.test(id)||!/^[a-f0-9]{64}$/.test(content))throw Error('作品标识无效');
     const entry=await communityDesigns.get(id+':'+content,async()=>{
-      const bytes=await fetchCommunityShare(id);
+      const bytes=await fetchCommunityShare(id,version,undefined,forPreview);
       if(parseShare(bytes).manifest.sha256!==content)throw Error('作品内容已更新，请刷新后重试');
       return bytes;
     },{canUseStale:offlineCacheAllowed});
     if(!entry.bytes)throw Error('无法读取作品设计');
     return entry.bytes;
   }
-  async function installShare(bytes:Buffer){
-    const {manifest,design}=parseShare(bytes);
+  async function loadCommunitySelection(work:SharedWork,level?:string){
+    if(level&&!work.manifest.levels.some(row=>row.id===level))throw Error('找不到此关卡');
+    if(level&&work.manifest.scope!=='level'){
+      try{
+        const bytes=await fetchCommunityShare(work.id,work.version,level);
+        const {manifest}=parseShare(bytes);
+        if(manifest.sourceHash!==work.manifest.sourceHash||manifest.scope==='project'||(manifest.primaryId??manifest.levels[0]?.id)!==level)throw Error('下载关卡与所选版本不一致');
+        return bytes;
+      }catch(error){if(!canExtractLocally(error))throw error;}
+      const {design,manifest}=parseShare(await loadCommunityDesign(work.id,work.manifest.sha256,work.version));
+      return shareLevel(design,manifest,level).bytes;
+    }
+    return loadCommunityDesign(work.id,work.manifest.sha256,work.version);
+  }
+  async function checkImportedShare({manifest,design}:ReturnType<typeof parseShare>){
     if(!await backgroundGame())throw Error(`请先连接 Steam 游戏再导入。作品使用 Build ${manifest.sourceBuild}`);
     const engine=service();
     const copy=independentDesign(design);
@@ -187,9 +206,11 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     if(copy.format==='sinking-star-world'){
       const adapted=await engine.adaptWorld(copy);
       for(const scene of adapted.levels){
-        if(!scene.project.base&&!engine.pkg.entries.some(e=>e.name===`data-common/${scene.project.template}.entities`))throw Error('缺少原版关卡 '+scene.project.template);
-        const preview=await engine.preview(scene.project);
-        if(preview.replayIssues?.length)throw Error('「'+scene.title+'」'+preview.replayIssues.join('；'));
+        try{
+          if(!scene.project.base&&!engine.pkg.entries.some(e=>e.name===`data-common/${scene.project.template}.entities`))throw Error('缺少原版关卡 '+scene.project.template);
+          const preview=await engine.preview(scene.project);
+          if(preview.replayIssues?.length)throw Error(preview.replayIssues.join('；'));
+        }catch(error){throw Error('「'+scene.title+'」'+(error as Error).message,{cause:error});}
       }
       const overview=await engine.worldPreview(adapted);
       if(overview.replayIssues?.length)throw Error(overview.replayIssues.join('；'));
@@ -199,6 +220,10 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       const errors=await engine.nativeValidate(adapted);
       if(errors.some(e=>e.severity==='error'))throw Error(errors.find(e=>e.severity==='error')!.message);
     }
+    return {engine,copy};
+  }
+  async function installShare(bytes:Buffer){
+    const {engine,copy}=await checkImportedShare(parseShare(bytes));
     return saveImportedProject(engine,copy);
   }
   async function saveImportedProject(engine:EditorService,copy:ReturnType<typeof independentDesign>){
@@ -426,20 +451,30 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     await atomicWrite(choice.filePath,bytes);
     return true;
   });
-  handle('download',async(_host,id,level)=>{
-    const {work,source,isLevel,cached,bytes}=await communityDeadline(communityTimeout,async signal=>{
-      const metadata=await request('/api/works/'+id,'GET',undefined,undefined,undefined,{signal});
-      const work=JSON.parse(metadata.bytes.toString()) as SharedWork;
-      if(work.localSample)throw Error('此样本可在桌面首页打开');
-      const isLevel=Boolean(level)||work.manifest.scope!=='project',source=community!.origin;
-      if(isLevel){
-        const cached=(await downloads.list()).find(row=>row.work===id&&row.source===source&&row.level===level&&row.version===work.version);
-        if(cached&&await downloads.bytes(cached.key).catch(()=>null))return {work,source,isLevel,cached};
-      }
-      return {work,source,isLevel,bytes:await fetchCommunityShare(id,level,signal)};
-    });
-    if(cached)return {kind:'level',item:cached};
-    return isLevel?{kind:'level',item:await downloads.save(bytes,work,source,level)}:{kind:'project',project:await installShare(bytes)};
+  handle('download',async(host,id,level)=>{
+    const work=await readCommunityWork(id);
+    if(work.localSample)throw Error('此样本可在桌面首页打开');
+    const source=community!.origin;
+    if(level||work.manifest.scope!=='project'){
+      const cached=(await downloads.list()).find(row=>row.work===id&&row.source===source&&row.level===level&&row.version===work.version);
+      if(cached&&await downloads.bytes(cached.key).catch(()=>null))return {kind:'level',item:cached};
+      return {kind:'level',item:await downloads.save(await loadCommunitySelection(work,level),work,source,level)};
+    }
+    const bytes=await loadCommunitySelection(work);
+    const verified=parseShare(bytes);
+    try{
+      const {engine,copy}=await checkImportedShare(verified);
+      return {kind:'project',project:await saveImportedProject(engine,copy)};
+    }catch(error){
+      const choice=await dialog.showSaveDialog(host.window,{title:windows.text('保存已校验的社区工程分享包'),
+        defaultPath:path.join(app.getPath('downloads'),'SinkingStar-'+work.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100)+shareExtension),
+        filters:[{name:windows.text('沉星之序社区分享包'),extensions:['gz']}]});
+      if(choice.canceled||!choice.filePath)throw error;
+      const file=choice.filePath.toLowerCase().endsWith(shareExtension)?choice.filePath:choice.filePath.replace(/\.gz$/i,'')+shareExtension;
+      if(file===choice.filePath)await atomicWrite(file,bytes);
+      else await fs.writeFile(file,bytes,{flag:'wx'});
+      return {kind:'archive',path:file,warning:(error as Error).message};
+    }
   });
   handle('downloadSave',async(host,key)=>{
     const item=(await downloads.list()).find(row=>row.key===key);
@@ -559,7 +594,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       if(!/^[a-f0-9]{32}$/.test(source.id)||!/^[a-f0-9]{64}$/.test(source.content))throw Error('解法来源无效。');
       const work=await readCommunityWork(source.id);
       if(work.manifest.sha256!==source.content)throw Error('作品内容已更新，请刷新后重试');
-      bytes=source.level&&work.manifest.scope!=='level'?await fetchCommunityShare(source.id,source.level):await loadCommunityDesign(source.id,source.content);
+      bytes=await loadCommunitySelection(work,source.level);
     }else bytes=await downloads.bytes(source.key);
     const {manifest,design}=parseShare(bytes),level=source.level??manifest.primaryId??manifest.levels[0]?.id;
     const scene=level&&previewScene(design,manifest,level);
@@ -637,8 +672,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       }
       if(!host.window.isDestroyed())host.window.webContents.send('home:libraryPlayProgress','正在读取社区作品…');
       const item=await readCommunityWork(source.id);
-      if(source.level&&!item.manifest.levels.some(level=>level.id===source.level))throw Error('找不到要试玩的关卡');
-      const {design,manifest}=parseShare(await (source.level&&item.manifest.scope!=='level'?fetchCommunityShare(item.id,source.level):loadCommunityDesign(item.id,item.manifest.sha256)));
+      const {design,manifest}=parseShare(await loadCommunitySelection(item,source.level));
       const selected=(source.level||manifest.scope!=='project')?manifest.primaryId??manifest.levels[0].id:undefined;
       return playDesign(engine,design,undefined,selected,manifest.levels[0]?.title);
     });
@@ -741,13 +775,45 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   });
   handle('shareDraft',host=>{const draft=drafts.get(hostId(host));if(!draft)return null;const {id,manifest,size,cover,previews,fullImages,hasSolution,updateId}=draft;return {id,manifest,size,cover,previews,fullImages,hasSolution,updateId};});
   handle('shareClear',(host,id?:string)=>{const key=hostId(host);if(id===undefined||drafts.get(key)?.id===id)drafts.delete(key);});
-  handle('publishedThumbnail',async(_host,id:string,version:string,level:string,image?:string)=>{
-    if(!/^[a-f0-9]{32}$/.test(id)||typeof version!=='string'||version.length>40||typeof level!=='string'||level.length>100)throw Error('预览来源无效');
-    const key=JSON.stringify(['generated',id,version,level]);
+  handle('publishedThumbnail',async(_host,id:string,content:string,level:string,image?:string)=>{
+    if(!/^[a-f0-9]{32}$/.test(id)||!/^[a-f0-9]{64}$/.test(content)||!/^[-\w.]{1,100}$/.test(level))throw Error('预览来源无效');
+    const key=JSON.stringify(['generated',id,content,level]);
     if(image!==undefined){await images.store(key,imageBytes(image));return null;}
     const bytes=await images.peek(key);
     return bytes?'data:image/webp;base64,'+bytes.toString('base64'):null;
   });
+  let thumbnailDesign:{key:string;data:ReturnType<typeof parseShare>}|undefined;
+  async function fullPreviewScene(id:string,version:string,content:string,level:string){
+    const key=id+':'+content;
+    if(thumbnailDesign?.key!==key)thumbnailDesign={key,data:parseShare(await loadCommunityDesign(id,content,version,true))};
+    const {design,manifest}=thumbnailDesign.data;
+    const scene=previewScene(design,manifest,level);
+    if(!scene)throw Error('找不到要预览的关卡');
+    return scene;
+  }
+  async function onlinePreviewScene(id:string,version:string,content:string,level:string){
+    if(thumbnailDesign?.key===id+':'+content)return fullPreviewScene(id,version,content,level);
+    const key=JSON.stringify([id,content,level]);
+    try{
+      const entry=await sceneDesigns.get(key,async()=>{
+        const query=new URLSearchParams({version,level,preview:'1'});
+        const reply=await request('/api/works/'+id+'/download?'+query,'GET',undefined,undefined,undefined,{limit:scenePreviewLimit});
+        if(reply.headers.get('x-design-sha256')!==digest(reply.bytes))throw Error('关卡预览文件校验失败');
+        if(reply.headers.get('x-sstar-scene-preview')!=='1')throw new CommunityResponseTooLarge('社区未返回单关预览');
+        if(reply.headers.get('x-sstar-work-content')!==content)throw Error('作品已更新，请刷新后再试');
+        const {manifest,design}=parseShare(reply.bytes);
+        if(manifest.scope!=='level'||design.format!=='sinking-star-project')throw Error('预览文件不是单关');
+        return reply.bytes;
+      },{canUseStale:offlineCacheAllowed});
+      if(!entry.bytes)throw Error('没有可用的关卡预览');
+      const {design}=parseShare(entry.bytes);
+      if(design.format!=='sinking-star-project')throw Error('预览文件不是单关');
+      return design;
+    }catch(error){
+      if(!canExtractLocally(error)&&!(error instanceof CommunityHttpError&&error.status===404))throw error;
+      return fullPreviewScene(id,version,content,level);
+    }
+  }
   handle('publishedPreview',async(_host,id:string,version:string,level:string,content?:string,source:CommunityPreviewSource='scene')=>{
     if(!/^[a-f0-9]{32}$/.test(id)||typeof version!=='string'||version.length>40||typeof level!=='string'||!/^[-\w.]{1,100}$/.test(level)||
       content!==undefined&&!/^[a-f0-9]{64}$/.test(content)||!['scene','standalone','stage','local'].includes(source))throw Error('预览来源无效');
@@ -760,46 +826,18 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       const {design,manifest}=parseShare(bytes),scene=previewScene(design,manifest,level);
       if(scene)return engine.preview(await engine.adaptProject(scene));
     }
-    const key=JSON.stringify([id,content??version,level]);
-    const entry=await sceneDesigns.get(key,async()=>{
-      if(source==='local')throw Error('当前社区接口只能在线预览可独立下载的单关。这一关有依赖，可下载到关卡库预览。');
-      const route='/api/works/'+id;
-      return communityDeadline(communityTimeout,async signal=>{
-        const query=(source==='scene'?'preview=1&':'')+'level='+encodeURIComponent(level);
-        const reply=await request(route+'/download?'+query,'GET',undefined,undefined,undefined,{limit:scenePreviewLimit,signal}).catch(error=>{
-          if(error instanceof CommunityResponseTooLarge)throw Error('关卡预览超过 512 KiB，可下载到关卡库预览');
-          throw error;
-        });
-        if(reply.headers.get('x-design-sha256')!==digest(reply.bytes))throw Error('关卡预览文件校验失败');
-        const {manifest}=parseShare(reply.bytes);
-        if(manifest.scope!=='level')throw Error('此关需要其他关卡，可下载到关卡库预览');
-        if(source==='scene'){
-          if(reply.headers.get('x-sstar-scene-preview')!=='1')throw Error('社区服务暂未开放实时 3D 预览，请刷新作品详情');
-          if(content&&reply.headers.get('x-sstar-work-content')!==content)throw Error('作品已更新，请刷新后再试');
-        }else if(source==='standalone'){
-          if(content&&manifest.sha256!==content)throw Error('作品已更新，请刷新后再试');
-        }else{
-          const current=await request(route,'GET',undefined,undefined,undefined,{signal});
-          const work=JSON.parse(current.bytes.toString()) as SharedWork;
-          if(manifest.levels[0]?.id!==level||work.version!==version||work.manifest.sha256!==content)throw Error('作品已更新，请刷新后再试');
-        }
-        return reply.bytes;
-      });
-    },{canUseStale:offlineCacheAllowed});
-    if(!entry.bytes)throw Error('没有可用的关卡预览');
-    const {design}=parseShare(entry.bytes);
-    if(design.format!=='sinking-star-project')throw Error('预览文件不是单关');
-    return engine.preview(await engine.adaptProject(design));
+    if(!content){
+      const work=await readCommunityWork(id);
+      if(work.version!==version)throw Error('作品已更新，请刷新后再试');
+      content=work.manifest.sha256;
+    }
+    const scene=await (source==='scene'||source==='stage'?onlinePreviewScene(id,version,content,level):fullPreviewScene(id,version,content,level));
+    return engine.preview(await engine.adaptProject(scene));
   });
-  let thumbnailDesign:{key:string;data:ReturnType<typeof parseShare>}|undefined;
   handle('thumbnailSource',async(_host,id:string,version:string,content:string,level:string)=>{
-    if(!/^[-\w.]{1,100}$/.test(level)||typeof version!=='string'||version.length>40)throw Error('缩略图来源无效');
+    if(!/^[a-f0-9]{32}$/.test(id)||!/^[a-f0-9]{64}$/.test(content)||!/^[-\w.]{1,100}$/.test(level)||typeof version!=='string'||version.length>40)throw Error('缩略图来源无效');
     if(!await backgroundGame())throw Error('请先连接 Steam 原游戏');
-    const key=id+':'+content;
-    if(thumbnailDesign?.key!==key)thumbnailDesign={key,data:parseShare(await loadCommunityDesign(id,content))};
-    const {design,manifest}=thumbnailDesign.data;
-    const scene=previewScene(design,manifest,level);
-    if(!scene)throw Error('找不到要补图的关卡');
+    const scene=await onlinePreviewScene(id,version,content,level);
     const engine=service();
     return engine.preview(await engine.adaptProject(scene));
   });

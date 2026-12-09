@@ -4,7 +4,7 @@ import {validateEditor,gameplayWorld,gameplayProject} from '../editor-organizati
 import { GamePackage,sha256 } from './package';
 import {parseEntities,type EntityFile,type EntityRecord}from './entities';
 import{PropertyCodec}from './properties';
-import{applyProject,validateProject,validName,projectSources,levelManifest}from './project';
+import{applyNamedProject,applyProject,validateProject,validName,projectSources,levelManifest}from './project';
 import type{EditorProject,Vec3,WorldProject,WorldIssue}from '../shared';
 import{validateReferences}from'./mechanisms';
 import {cellKey,mapOrigin,mapSpawn,spatialEntryId,worldContains,worldVoxels,worldVerticalBounds,worldXYLimit} from '../world-space';
@@ -201,7 +201,7 @@ export class WorldCompiler {
     };
     for(const l of w.levels)levelNames[l.id]=`ed_${w.id}_${l.id}`;
     for(const l of w.levels){
-      const name=`ed_${w.id}_${l.id}`;levelNames[l.id]=name;const f=applyProject(this.pkg,l.project,this.codec);f.records=f.records.map(r=>{if(r.type!=='Door')return r;const values:Record<string,string>={};for(const field of ['target_level','switch_to_level_set']){const target=String(this.codec.get(r,field,'')),level=w.levels.find(l=>l.id===target||l.project.name===target);if(level)values[field]=levelNames[level.id];}return Object.keys(values).length?this.codec.patch(r,values):r;});
+      const name=`ed_${w.id}_${l.id}`;levelNames[l.id]=name;const f=applyNamedProject(this.pkg,l.project,l.title,this.codec);f.records=f.records.map(r=>{if(r.type!=='Door')return r;const values:Record<string,string>={};for(const field of ['target_level','switch_to_level_set']){const target=String(this.codec.get(r,field,'')),level=w.levels.find(l=>l.id===target||l.project.name===target);if(level)values[field]=levelNames[level.id];}return Object.keys(values).length?this.codec.patch(r,values):r;});
       const refs=validateReferences(this.codec,f);if(refs.length)throw new Error(`「${l.title}」：${refs.join('；')}`);
       if(!f.records.some(r=>r.type==='Guy'))throw new Error(`「${l.title}」缺少主角`);
       if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))throw new Error(`「${l.title}」缺少出口`);
