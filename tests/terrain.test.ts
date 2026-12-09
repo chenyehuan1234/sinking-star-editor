@@ -1,7 +1,24 @@
 import {test}from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import{GamePackage,sha256}from'../src/core/package';import{ExeReflection}from'../src/core/reflection';import{PropertyCodec}from'../src/core/properties';import{parseEntities}from'../src/core/entities';import{applyProject,levelView,buildChanges}from'../src/core/project';import{WorldCompiler,newWorld}from'../src/core/world';import type{EditorProject}from'../src/shared';
-import {applyTerrain} from '../src/core/terrain';
+import {applyTerrain,TerrainReplay} from '../src/core/terrain';
+import {writeEntities} from '../src/core/entities';
+import type {TerrainOp} from '../src/shared';
 const root=process.env.SINKING_STAR_GAME??'',available=fs.existsSync(root+'/sinking_star.exe');const pkg=available?new GamePackage(fs.readFileSync(root+'/data/levels.package')):null,c=available?new PropertyCodec(new ExeReflection(fs.readFileSync(root+'/sinking_star.exe'))):null;
 function project():EditorProject{return{format:'sinking-star-project',version:1,sourceHash:sha256(pkg!.buffer),sourceBuild:'fixture',template:'mirror_1',name:'mirror_1',operations:[]};}
+test('连续体素操作保留碰撞、实体顺序及擦除后复用的编号',{skip:!available},()=>{
+  const pack=pkg!,codec=c!,source=parseEntities(pack.get('data-common/mirror_1.entities'));
+  const edits:TerrainOp[]=[
+    {kind:'terrain',id:1,cells:[{x:-1,y:-1,z:0,solid:true},{x:0,y:-1,z:0,solid:true}]},
+    {kind:'terrain',id:2,cells:[{x:-1,y:-1,z:0,solid:false},{x:2,y:2,z:-1,solid:false}]},
+    {kind:'terrain',id:3,cells:[{x:1,y:-1,z:1,solid:true},{x:0,y:-1,z:0,solid:false}]},
+    {kind:'terrain',id:4,cells:[{x:0,y:-1,z:0,solid:true},{x:1,y:-1,z:1,solid:true}]},
+  ];
+  const sequential={...source,records:[...source.records]},batched={...source,records:[...source.records]};
+  for(const edit of edits)applyTerrain(pack,codec,sequential,edit);
+  const replay=new TerrainReplay(pack,codec,batched);
+  for(const edit of edits)replay.apply(edit);
+  replay.finish();
+  assert.deepEqual(writeEntities(batched),writeEntities(sequential));
+});
 test('矩形擦除逐一清除跨 64 位的重叠原生记录，保留远处记录引用',{skip:!available},()=>{
   const codec=c!,pack=pkg!,original=parseEntities(pack.get('data-common/3d_intro_heroes.entities'));
   const proto=original.records.find(r=>r.type==='Wall_Set'&&Number(codec.get(r,'wall_data.bits.count'))===1)!;

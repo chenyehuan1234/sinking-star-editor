@@ -1,3 +1,19 @@
+# v0.14.15 · 本地试玩增量构建提速
+
+## 中文
+
+- **大关卡改一处再试玩，整工程约 7.1 秒、独立单关约 5.7 秒。** 使用《升降机与双倍光束》实测。移动最重一关的一个方块后，启动含 6 关的完整工程用时 7.1 秒、工程内直接进入该关用时 7.5 秒、独立单关用时 5.7 秒。整工程没有改动时再次启动用时 3.3 秒。计时从发起试玩到游戏窗口出现，以上复测使用已有隔离试玩副本和当前编辑器会话缓存。
+- **试玩校验和打包共用一份关卡构建结果。** 未改动的关卡复用已校验的构建结果，修改过的关卡可以从有效的编辑记录检查点继续。首次构建仍需处理完整数据，试玩继续使用独立存档。
+- **大关卡导入也更快。** 地形和区域编辑记录复用索引。在同一导入流程中，实测样本最重一关的记录重放从约 122 秒降到 20 秒，输出的原生实体数据逐字节一致。
+
+## English
+
+- **Local playtesting after one edit took 7.1 seconds for a full project and 5.7 seconds for a standalone level.** Moving one block in the heaviest level of the six-level benchmark project took 7.1 seconds to launch the whole project or 7.5 seconds to jump directly into that level. Relaunching the unchanged project took 3.3 seconds. Timings end when the game window appears, using an existing isolated playtest copy and a warm editor session cache.
+- **Validation and packaging share the same build output.** Unchanged levels reuse verified output, and edited levels can resume from valid edit-history checkpoints. First builds still process the complete data, and playtest saves remain isolated.
+- **Faster large-level imports.** Terrain and region edits reuse indexes. Replay for the heaviest benchmark level dropped from about 122 seconds to 20 seconds in the same import pipeline, with byte-identical native entity output.
+
+---
+
 # v0.14.14 · 大关卡试玩与社区缩略图
 
 ## 中文

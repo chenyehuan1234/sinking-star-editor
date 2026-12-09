@@ -46,7 +46,7 @@ import { writeEntities } from '../core/entities';
 import type { Catalog, EditorProject } from '../shared';
 import type{WorldProject,WorldIssue}from'../shared';
 import{ExeReflection}from'../core/reflection';import{PropertyCodec}from'../core/properties';
-import{WorldCompiler,newWorld,validateWorld,worldIssues}from'../core/world';
+import{WorldCompiler,newWorld,validateWorld,worldIssues,type WorldBuild}from'../core/world';
 import{prefabs,validateReferences}from'../core/mechanisms';import{CampaignManager,playtestCampaignName,type PlaytestCampaign}from'./campaigns';
 import {buildObjectCatalog,currentCatalogLabels} from '../core/object-catalog';
 import type {ObjectCatalog} from '../catalog-types';
@@ -614,15 +614,29 @@ export class EditorService {
     return issues;
   }
   async worldBuild(w:WorldProject){await this.checkWorld(w);await this.verifySourceHash();const b=this.compiler!.build(w),output=this.pkg.rebuild(b.changes),name=`world-${w.id}-${Date.now()}`,out=path.join(this.workspace,'exports',name+'.package');await atomicWrite(out,output);await atomicWrite(path.join(this.workspace,'exports',name+'.sstar-world.json'),JSON.stringify(w,null,2));return{path:out,hash:sha256(output)};}
-  async worldDeploy(w:WorldProject,quickEntry?:string,timing?:PlaytestTiming,validate?:()=>Promise<void>,remember=true){
+  async worldDeploy(w:WorldProject,quickEntry?:string,timing?:PlaytestTiming,playtest?:{checkExits:boolean;remember:boolean;validate?:()=>Promise<void>}){
     await this.checkWorld(w);
     await (timing?timing.measure('sourceCheck',()=>this.checkDeploymentSource()):this.checkDeploymentSource());
     const key=timing?await this.deploymentKey({kind:'world',world:w,quickEntry}):undefined;
+    let prepared:WorldBuild|undefined;
+    const validate=playtest?async()=>{
+      this.onPlaytestProgress?.('检查并构建试玩关卡…');
+      await playtest.validate?.();
+      const worker=await this.previewWorker();
+      if(worker){
+        const built=await worker.request<WorldBuild>('build-playtest',{world:w,quickEntry,checkExits:playtest.checkExits,exeHash:this.exeHash});
+        const buffers=(map:Map<string,Uint8Array>)=>new Map([...map].map(([name,bytes])=>[name,Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength)]));
+        prepared={...built,changes:buffers(built.changes),sceneData:buffers(built.sceneData)};
+      }else{
+        const errors=(await this.worldValidate(w,playtest.checkExits)).filter(issue=>issue.severity==='error');
+        if(errors.length)throw Error(errors.map(issue=>issue.message).join('；'));
+      }
+    }:undefined;
     const {state,reusable}=await this.prepareDeployment(key,validate,timing);
     if(reusable)return '已复用所选范围的试玩包';
     const build=async()=>{
-      this.onPlaytestProgress?.('构建所选范围…');
-      const built=this.compiler!.build(w,quickEntry),output=this.pkg.rebuild(built.changes);
+      this.onPlaytestProgress?.(prepared?'写入试玩关卡包…':'构建所选范围…');
+      const built=prepared??this.compiler!.build(w,quickEntry),output=this.pkg.rebuild(built.changes);
       const resources=[...built.resources];
       const pc=await fs.readdir(path.join(this.gamePath,'data-pc'));
       for(const l of w.levels){
@@ -633,7 +647,7 @@ export class EditorService {
         }
       }
       await this.writeDeployment(state,output,key,resources,built.sceneData,{id:w.id,revision:built.revision,quickEntry});
-      if(remember)await atomicWrite(path.join(this.workspace,'projects',`${w.id}.last-deployed.sstar-world.json`),JSON.stringify(w,null,2));
+      if(playtest?.remember!==false)await atomicWrite(path.join(this.workspace,'projects',`${w.id}.last-deployed.sstar-world.json`),JSON.stringify(w,null,2));
     };
     await (timing?timing.measure('buildAndDeploy',build):build());
     return `已整体部署 ${w.levels.length} 个小关卡和 ${w.map.entries.length} 个入口。所有入口可直接进入。`;
@@ -797,11 +811,7 @@ export class EditorService {
       throw Error('当前游戏版本尚未验证通关记录，暂时无法录制解法。');
     const scoped=scopedWorld(w,r);
     if(entryLevel&&!scoped.levels.some(level=>level.id===entryLevel))throw Error('试玩关卡不在所选范围内');
-    await this.worldDeploy(scoped,undefined,timing,async()=>{
-      this.onPlaytestProgress?.('检查试玩范围与原生依赖…');
-      const errors=(await this.runValidate(w,r)).filter(i=>i.severity==='error');
-      if(errors.length)throw Error(errors.map(i=>i.message).join('；'));
-    },choice?.temporary!==true);
+    await this.worldDeploy(scoped,undefined,timing,{checkExits:r.mode!=='world',remember:choice?.temporary!==true});
     const initial=entryLevel??(r.mode==='single'?scoped.levels[0].id:undefined);
     const campaign=entryLevel?'library':r.mode==='single'?'single':fresh?'fresh':'resume';
     return this.startPlaytest(initial?['ed',scoped.id,initial].join('_'):'overworld',campaign,timing,choice?.temporary===true,record,playback);
@@ -828,11 +838,7 @@ export class EditorService {
       const name=r.levelIds[0],w=newWorld(p.sourceHash,p.sourceBuild);w.id=p.id;
       w.levels=[{id:'native_scene',title:name,project:nativeScene(p,name)!}];
       const scoped=scopedWorld(w,{mode:'single',levelIds:['native_scene']});
-      await this.worldDeploy(scoped,undefined,timing,async()=>{
-        await validate();
-        const errors=(await this.worldValidate(scoped)).filter(i=>i.severity==='error');
-        if(errors.length)throw Error(errors.map(i=>i.message).join('；'));
-      },choice?.temporary!==true);
+      await this.worldDeploy(scoped,undefined,timing,{checkExits:false,remember:choice?.temporary!==true,validate});
       return this.startPlaytest('ed_'+scoped.id+'_native_scene','single',timing,choice?.temporary===true);
     }
     await this.nativeDeploy(p,timing,validate);

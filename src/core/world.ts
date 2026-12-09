@@ -5,7 +5,7 @@ import { GamePackage,sha256 } from './package';
 import {parseEntities,type EntityFile,type EntityRecord}from './entities';
 import{PropertyCodec}from './properties';
 import{applyNamedProject,applyProject,validateProject,validName,projectSources,levelManifest}from './project';
-import type{EditorProject,Vec3,WorldProject,WorldIssue}from '../shared';
+import type{EditorProject,Vec3,WorldProject,WorldIssue,WorldLevel}from '../shared';
 import{validateReferences}from'./mechanisms';
 import {cellKey,mapOrigin,mapSpawn,spatialEntryId,worldContains,worldVoxels,worldVerticalBounds,worldXYLimit} from '../world-space';
 import {waterLayout} from './water';
@@ -15,6 +15,13 @@ import {plainTerrainMaterial} from '../terrain-paint';
 import {legacyMapSurface,terrainMaterialTextures} from './terrain-paint';
 export type{WorldProject,WorldIssue}from'../shared';
 export interface WorldBuild {changes:Map<string,Buffer>;resources:{source:string;target:string}[];sceneData:Map<string,Buffer>;issues:WorldIssue[];levelNames:Record<string,string>;revision:number}
+interface BuiltLevel {entities:Buffer;manifest:Buffer}
+interface PlaytestBuild {
+  checkExits:boolean;
+  validateMap:()=>void;
+  replayLevel:(level:WorldLevel)=>EntityFile;
+  onReusedLevel?:(id:string)=>void;
+}
 import {mergeManifests} from './manifests';
 export {mergeManifests} from './manifests';
 const HUB_NAMESPACE=800;
@@ -87,6 +94,8 @@ export function worldIssues(w:WorldProject):WorldIssue[]{
 }
 export class WorldCompiler {
   private files=new Map<string,EntityFile>();
+  private playtestLevels=new Map<string,BuiltLevel>();
+  private playtestLevelBytes=0;
   constructor(readonly pkg:GamePackage,readonly codec:PropertyCodec){}
   file(n:string){let f=this.files.get(n);if(!f){f=parseEntities(this.pkg.get(`data-common/${n}.entities`));this.files.set(n,f);}return f;}
   find(level:string,type:string,predicate?:(r:EntityRecord)=>boolean){const r=this.file(level).records.find(r=>r.type===type&&(!predicate||predicate(r)));if(!r)throw new Error(`模板 ${level} 中缺少 ${type}`);return r;}
@@ -187,9 +196,47 @@ export class WorldCompiler {
     }
     return built;
   }
-  build(w:WorldProject,quickEntry?:string):WorldBuild{
+  private buildLevel(w:WorldProject,level:WorldLevel,levelNames:Record<string,string>,playtest?:PlaytestBuild):BuiltLevel{
+    const {project,title}=level;
+    const source=playtest?playtest.replayLevel(level):applyNamedProject(this.pkg,project,title,this.codec);
+    // Preview checkpoints can still refer to the unlinked scene.
+    const file={...source,records:source.records.map(record=>{
+      if(record.type!=='Door')return record;
+      const values:Record<string,string>={};
+      for(const field of ['target_level','switch_to_level_set']){
+        const target=String(this.codec.get(record,field,''));
+        const destination=w.levels.find(row=>row.id===target||row.project.name===target);
+        if(destination)values[field]=levelNames[destination.id];
+      }
+      return Object.keys(values).length?this.codec.patch(record,values):record;
+    })};
+    const refs=validateReferences(this.codec,file);
+    if(refs.length)throw Error(`「${title}」：${refs.join('；')}`);
+    if(!file.records.some(r=>r.type==='Guy'))throw Error(`「${title}」缺少主角`);
+    if(project.base?.kind==='blank'&&!file.records.some(r=>r.type==='Door'))throw Error(`「${title}」缺少出口`);
+    const revision=Number.parseInt(sha256('world-compiler-5'+JSON.stringify(gameplayProject(project))).slice(0,7),16)+1000;
+    file.records=file.records.map(record=>record.type==='Settings'?this.codec.patch(record,{level_data_version:revision}):record);
+    return {entities:writeRuntimeEntities(file,this.codec),manifest:levelManifest(this.pkg,project,file,this.codec)};
+  }
+
+  private rememberPlaytestLevel(key:string,compiled:BuiltLevel){
+    const limit=128*1024*1024,size=compiled.entities.length+compiled.manifest.length;
+    if(size>limit)return;
+    this.playtestLevels.set(key,compiled);
+    this.playtestLevelBytes+=size;
+    while(this.playtestLevelBytes>limit||this.playtestLevels.size>512){
+      const [oldest,level]=this.playtestLevels.entries().next().value!;
+      this.playtestLevels.delete(oldest);
+      this.playtestLevelBytes-=level.entities.length+level.manifest.length;
+    }
+  }
+
+  build(w:WorldProject,quickEntry?:string,playtest?:PlaytestBuild):WorldBuild{
     const issues=worldIssues(w);if(issues.some(i=>i.severity==='error'))throw new Error(issues.filter(i=>i.severity==='error').map(i=>i.message).join('\n'));
     const selected=quickEntry?w.map.entries.find(e=>e.id===quickEntry):undefined;if(quickEntry&&!selected)throw new Error('快速选关入口不存在');
+    playtest?.validateMap();
+    // Door aliases use directory order. Scoped exit validation also accepts template names.
+    const bindings=playtest?sha256(JSON.stringify([w.id,playtest.checkExits,w.levels.map(l=>[l.id,l.project.name,l.project.template])])):undefined;
     const spawn:Vec3=selected?[selected.x,selected.y,selected.z??0]:mapSpawn(w.map);
     const revision=(Number.parseInt(sha256('world-compiler-6'+JSON.stringify(gameplayWorld(w))).slice(0,7),16)%0x3fffffff)+1000;
     const changes=new Map<string,Buffer>(),resources:WorldBuild['resources']=[],levelNames:Record<string,string>={};
@@ -201,13 +248,19 @@ export class WorldCompiler {
     };
     for(const l of w.levels)levelNames[l.id]=`ed_${w.id}_${l.id}`;
     for(const l of w.levels){
-      const name=`ed_${w.id}_${l.id}`;levelNames[l.id]=name;const f=applyNamedProject(this.pkg,l.project,l.title,this.codec);f.records=f.records.map(r=>{if(r.type!=='Door')return r;const values:Record<string,string>={};for(const field of ['target_level','switch_to_level_set']){const target=String(this.codec.get(r,field,'')),level=w.levels.find(l=>l.id===target||l.project.name===target);if(level)values[field]=levelNames[level.id];}return Object.keys(values).length?this.codec.patch(r,values):r;});
-      const refs=validateReferences(this.codec,f);if(refs.length)throw new Error(`「${l.title}」：${refs.join('；')}`);
-      if(!f.records.some(r=>r.type==='Guy'))throw new Error(`「${l.title}」缺少主角`);
-      if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))throw new Error(`「${l.title}」缺少出口`);
-      const localRevision=Number.parseInt(sha256('world-compiler-5'+JSON.stringify(gameplayProject(l.project))).slice(0,7),16)+1000;
-      f.records=f.records.map(r=>r.type==='Settings'?this.codec.patch(r,{level_data_version:localRevision}):r);
-      changes.set(`data-common/${name}.entities`,writeRuntimeEntities(f,this.codec));changes.set(`data-common/${name}.level_manifest`,levelManifest(this.pkg,l.project,f,this.codec));
+      const name=levelNames[l.id];
+      const key=bindings?sha256(JSON.stringify([bindings,l.id,l.project])):undefined;
+      let compiled=key?this.playtestLevels.get(key):undefined;
+      if(compiled&&key){
+        this.playtestLevels.delete(key);
+        this.playtestLevels.set(key,compiled);
+        playtest?.onReusedLevel?.(l.id);
+      }else{
+        compiled=this.buildLevel(w,l,levelNames,playtest);
+        if(key)this.rememberPlaytestLevel(key,compiled);
+      }
+      changes.set(`data-common/${name}.entities`,compiled.entities);
+      changes.set(`data-common/${name}.level_manifest`,compiled.manifest);
       changes.set(`data/level_sets/${name}.level_set`,Buffer.from(`[1]\n${name}\n`));
       if(l.project.base?.kind==='blank')emptySceneData(name);
       else for(const ext of['all_paint_data','all_lightmap_data'])resources.push({source:`data-common/${l.project.template}.${ext}`,target:`data-common/${name}.${ext}`});

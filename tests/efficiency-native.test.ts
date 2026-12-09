@@ -7,6 +7,7 @@ import type {EditorApi,LevelView,Vec3,WorldIssue} from '../src/shared';import as
 import {createBlank,blankHeroId} from '../src/core/blank';
 import {scopedWorld} from '../src/core/runs';
 import type {ProjectReplayCheckpoint} from '../src/core/project';
+import type {WorldBuild} from '../src/core/world';
 import {GamePackage,sha256} from '../src/core/package';import {ExeReflection} from '../src/core/reflection';import {PropertyCodec} from '../src/core/properties';import {applyProject,levelView} from '../src/core/project';import {WorldCompiler} from '../src/core/world';import {exampleFixture} from './native-fixture';import {parseEntities,writeEntities} from '../src/core/entities';import {arrayOperations} from '../src/batch-edit';import {entityKey} from '../src/editor-organization';import {PreviewWorker} from '../src/main/preview-client';import {mergePreview,type PreviewDelta} from '../src/preview-delta';
 const game=process.env.SINKING_STAR_GAME??'',available=fs.existsSync(path.join(game,'sinking_star.exe'));const pkg=available?new GamePackage(fs.readFileSync(path.join(game,'data/levels.package'))):null,c=available?new PropertyCodec(new ExeReflection(fs.readFileSync(path.join(game,'sinking_star.exe')))):null;
 test('native: 编辑分组不改变任何生成记录、战役修订或原生对象身份',{skip:!available},()=>{const w=exampleFixture('studio-v05',pkg,c),compiler=new WorldCompiler(pkg!,c!),before=compiler.build(w),p=w.levels[0].project,f=applyProject(pkg!,p,c!),id=f.records.find(r=>r.type==='Guy')!.id;p.editor={groups:[{id:'organize',name:'只用于编辑',members:[entityKey(id)]}]};w.map.editor={groups:[]};const after=compiler.build(w);assert.equal(before.revision,after.revision);for(const[k,v]of before.changes)assert.ok(after.changes.get(k)?.equals(v),k);assert.ok(writeEntities(f).equals(writeEntities(applyProject(pkg!,p,c!))));});
@@ -46,6 +47,31 @@ test('native: 试玩范围外的出口在后台校验中仍会报告',{skip:!ava
     const scoped=scopedWorld(world,{mode:'single',levelIds:[level.id]});
     const issues=await worker.request<import('../src/shared').WorldIssue[]>('validate-run-scope',scoped);
     assert.ok(issues.some(issue=>issue.entityId===door.id&&issue.message.includes('出口依赖范围外关卡 outside_test_scope')));
+  }finally{await worker.dispose();}
+});
+
+test('native: 本地试玩只重建改过的关卡，复用结果仍符合完整构建与范围校验',{skip:!available||!fs.existsSync('dist/main/preview-worker.cjs')},async()=>{
+  const worker=new PreviewWorker(game,path.resolve('dist/main/preview-worker.cjs'));
+  try{
+    const world=exampleFixture('studio-v05',pkg,c);
+    const first=world.levels[0],unchanged='playtest_cache_peer';
+    world.levels.push({id:unchanged,title:'相邻关卡',project:{...structuredClone(first.project),name:unchanged}});
+    const exeHash=sha256(fs.readFileSync(path.join(game,'sinking_star.exe')));
+    const build=(checkExits=false)=>worker.request<WorldBuild&{reusedLevels:string[]}>('build-playtest',{world,checkExits,exeHash});
+    const cold=await build();
+    assert.deepEqual(cold.reusedLevels,[]);
+    const hero=applyProject(pkg!,first.project,c!).records.find(record=>record.type==='Guy')!;
+    first.project.operations.push({kind:'transform',id:hero.id,position:[4,5,0]});
+    const warm=await build(),reference=new WorldCompiler(pkg!,c!).build(world);
+    assert.deepEqual(warm.reusedLevels,world.levels.slice(1).map(level=>level.id));
+    assert.equal(warm.revision,reference.revision);
+    assert.deepEqual(warm.resources,reference.resources);
+    for(const [name,bytes] of reference.changes)assert.ok(Buffer.from(warm.changes.get(name)!).equals(bytes),name);
+    for(const [name,bytes] of reference.sceneData)assert.ok(Buffer.from(warm.sceneData.get(name)!).equals(bytes),name);
+    const door=applyProject(pkg!,first.project,c!).records.find(record=>record.type==='Door')!;
+    first.project.operations.push({kind:'properties',id:door.id,values:{target_level:'outside_test_scope'}});
+    await build();
+    await assert.rejects(build(true),/出口依赖范围外关卡 outside_test_scope/);
   }finally{await worker.dispose();}
 });
 

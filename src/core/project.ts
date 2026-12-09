@@ -18,7 +18,7 @@ import {validateLevelSettings,type LevelSettings} from '../level-settings';
 import {applyTerrainPaint,generatedTerrainName,paintSurfaceTemplate,terrainMaterialTextures,type TerrainPaintReplay} from './terrain-paint';
 import {faceKey,faceNormals,validateTerrainFaces,validateTerrainMaterials,validateTerrainPalette,type TerrainFaceMaterial,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import {defaultPrismColors} from '../prism-settings';
-import {applyTerrain} from './terrain';
+import {applyTerrain,TerrainReplay} from './terrain';
 import {writeRuntimeEntities} from './runtime-views';
 import {mergeManifests} from './manifests';
 import {blankFile,updateBlankBounds} from './blank';
@@ -90,6 +90,7 @@ function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:Prop
   let palette:TerrainPalette=prior?.palette??{};
   let paint=prior?.paint??new Map<string,TerrainFacePaint>();
   let materials=prior?.materials??new Map<string,TerrainFaceMaterial>();
+  let terrainReplay:TerrainReplay|undefined;
   const editMaterials=()=>{if(materials===prior?.materials)materials=new Map(materials);};
   const applyMaterials=(rows:TerrainFaceMaterial[])=>{editMaterials();for(const row of rows){const key=faceKey(row.cell,row.face);if(row.material===null)materials.delete(key);else materials.set(key,row);}};
   function editPaint(){if(paint===prior?.paint)paint=new Map(paint);}
@@ -102,7 +103,20 @@ function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:Prop
     if(o.kind==='control'){if(!codec)throw Error('角色同步控制需要原生类型信息');applyCharacterControl(codec,f,o);continue;}
     if(o.kind==='stamp'){if(!codec)throw new Error('区域放置需要类型信息');applyStamp(pkg,codec,f,o);if(o.bundle.terrainPaint?.length)applyPaint(stampPaint(o));if(o.bundle.terrainMaterials?.length)applyMaterials(stampMaterials(o));continue;}
     if(o.kind==='duplicate'){if(!codec)throw new Error('批量复制需要类型信息');if(o.copies.some(p=>!editableType(f.records.find(r=>r.id===p.id)?.type??'')))throw new Error('不能复制内部对象');duplicateRecords(codec,f,o);continue;}
-    if(o.kind==='terrain'){if(!codec)throw new Error('地形编辑需要游戏类型信息');applyTerrain(pkg,codec,f,o);for(const {x,y,z,solid} of o.cells)if(!solid){editPaint();editMaterials();faceNormals.forEach((_,face)=>{const key=faceKey([x,y,z],face);paint.delete(key);materials.delete(key);});}continue;}
+    if(o.kind==='terrain'){
+      if(!codec)throw new Error('地形编辑需要游戏类型信息');
+      const continues=project.operations[operationIndex+1]?.kind==='terrain';
+      if(continues||terrainReplay){
+        terrainReplay??=new TerrainReplay(pkg,codec,f);
+        terrainReplay.apply(o);
+        if(!continues){terrainReplay.finish();terrainReplay=undefined;}
+      }else applyTerrain(pkg,codec,f,o);
+      for(const {x,y,z,solid} of o.cells)if(!solid){
+        editPaint();editMaterials();
+        faceNormals.forEach((_,face)=>{const key=faceKey([x,y,z],face);paint.delete(key);materials.delete(key);});
+      }
+      continue;
+    }
     if(o.kind==='prefab'){
       if(!codec)throw new Error('机关预设需要游戏反射信息');
       placeNative(pkg,codec,f,o);continue;

@@ -135,25 +135,54 @@ function mapDiagnostics(w:WorldProject,signature?:string):WorldIssue[]{
   }
 }
 
-function levelDiagnostics(level:WorldProject['levels'][number],allowed?:ReadonlySet<string>,backgroundBases?:Map<string,EntityFile>,cache?:{scope:string;signature:string}){
+function inspectLevel(level:WorldProject['levels'][number],compiled:EntityFile,allowed?:ReadonlySet<string>){
   const issues:WorldIssue[]=[];
-  try{
-    const compiled=file(level.project,{backgroundBases});
-    if(allowed&&codec)issues.push(...outOfScopeExits(codec,compiled,level,allowed));
-    for(const message of compiled.replayIssues??[]){
-      issues.push({severity:'error',levelId:level.id,message:level.title+'：'+message});
-    }
-    if(codec)issues.push(...mechanismIssues(codec,compiled).map(issue=>({...issue,levelId:level.id,message:level.title+'：'+issue.message})));
-    if(!compiled.records.some(record=>record.type==='Guy'))issues.push({severity:'error',levelId:level.id,message:level.title+'：缺少主角'});
-    if(level.project.base?.kind==='blank'&&!compiled.records.some(record=>record.type==='Door'))issues.push({severity:'error',levelId:level.id,message:level.title+'：缺少出口'});
-    if(codec)for(const message of validateReferences(codec,compiled)){
-      issues.push({severity:'error',levelId:level.id,entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:level.title+'：'+message});
-    }
-    if(cache)rememberIssues(backgroundLevelIssues,cache.scope,cache.signature,issues,512);
-  }catch(error){
-    issues.push({severity:'error',levelId:level.id,message:level.title+'：'+String(error)});
+  if(allowed&&codec)issues.push(...outOfScopeExits(codec,compiled,level,allowed));
+  for(const message of compiled.replayIssues??[]){
+    issues.push({severity:'error',levelId:level.id,message:level.title+'：'+message});
+  }
+  if(codec)issues.push(...mechanismIssues(codec,compiled).map(issue=>({...issue,levelId:level.id,message:level.title+'：'+issue.message})));
+  if(!compiled.records.some(record=>record.type==='Guy'))issues.push({severity:'error',levelId:level.id,message:level.title+'：缺少主角'});
+  if(level.project.base?.kind==='blank'&&!compiled.records.some(record=>record.type==='Door'))issues.push({severity:'error',levelId:level.id,message:level.title+'：缺少出口'});
+  if(codec)for(const message of validateReferences(codec,compiled)){
+    issues.push({severity:'error',levelId:level.id,entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:level.title+'：'+message});
   }
   return issues;
+}
+
+function levelDiagnostics(level:WorldProject['levels'][number],allowed?:ReadonlySet<string>,backgroundBases?:Map<string,EntityFile>,cache?:{scope:string;signature:string}){
+  try{
+    const issues=inspectLevel(level,file(level.project,{backgroundBases}),allowed);
+    if(cache)rememberIssues(backgroundLevelIssues,cache.scope,cache.signature,issues,512);
+    return issues;
+  }catch(error){
+    return [{severity:'error',levelId:level.id,message:level.title+'：'+String(error)}] satisfies WorldIssue[];
+  }
+}
+
+let playtestSource:{packageHash:string;exeHash:string}|undefined;
+function buildPlaytest({world,quickEntry,checkExits,exeHash}:{world:WorldProject;quickEntry?:string;checkExits:boolean;exeHash:string}){
+  if(!compiler)throw Error('当前游戏缺少已验证的类型信息');
+  playtestSource??={packageHash:sha256(pkg.buffer),exeHash:sha256(exe)};
+  if(playtestSource.packageHash!==world.sourceHash||playtestSource.exeHash!==exeHash)throw Error('游戏源文件已变化，请重新连接原游戏后再试玩');
+  const allowed=checkExits?runExitDependencies(world):undefined,reusedLevels:string[]=[];
+  const requireValid=(issues:WorldIssue[])=>{
+    const errors=issues.filter(issue=>issue.severity==='error');
+    if(errors.length)throw Error(errors.map(issue=>issue.message).join('；'));
+  };
+  const built=compiler.build(world,quickEntry,{
+    checkExits,
+    validateMap:()=>requireValid(mapDiagnostics(world)),
+    replayLevel:level=>{
+      let compiled:EntityFile;
+      try{compiled=file(level.project,{retainCheckpoint:true});}
+      catch(error){throw Error(level.title+'：'+String(error),{cause:error});}
+      requireValid(inspectLevel(level,compiled,allowed));
+      return compiled;
+    },
+    onReusedLevel:id=>reusedLevels.push(id),
+  });
+  return {...built,reusedLevels};
 }
 
 function* validationSteps(w:WorldProject,checkExits:boolean,background=false):Generator<void,WorldIssue[]>{
@@ -240,4 +269,4 @@ parentPort!.on('message',({id,method,value})=>{
  if(request.scene==='world'){if(updated.native)nativeEngine(value).regionFile(nativeDocument(updated));else compiler!.previewMap(updated);}
  else file(updated.levels.find(l=>l.id===request.scene)!.project);
  progress();result=updated;
-}else if(method==='native-validate')result=nativeEngine(value).validate(value.project);else if(method==='native-impact')result=nativeEngine(value).impact(value.project,value.name);else if(method==='native-search')result=nativeEngine(value).search(value.project,value.query);else if(method==='native-index')result=nativeEngine(value).index(value.project);else if(method==='native-region')result=nativeEngine(value).region(value);else if(method==='native-preview-update')result=updatePreview(nativeEngine(value).region(value).view,value,start,(value.previewOwner??'')+':native:'+value.scene);else if(method==='native-build')result=nativeEngine(value).build(value.project);else if(method==='preview')result=preview(value);else if(method==='worldPreview')result=worldPreview(value);else if(method==='validate'||method==='validate-run-scope')result=validate(value,method==='validate-run-scope');else result=updateProjectPreview(value,start);if(method==='native-build'&&(result as {changed:string[]}).changed.length){const buffer=(result as {buffer:Buffer}).buffer;parentPort!.postMessage({id,value:result},[buffer.buffer as ArrayBuffer]);}else parentPort!.postMessage({id,value:result});}catch(e){parentPort!.postMessage({id,error:String(e)});}});
+}else if(method==='build-playtest')result=buildPlaytest(value);else if(method==='native-validate')result=nativeEngine(value).validate(value.project);else if(method==='native-impact')result=nativeEngine(value).impact(value.project,value.name);else if(method==='native-search')result=nativeEngine(value).search(value.project,value.query);else if(method==='native-index')result=nativeEngine(value).index(value.project);else if(method==='native-region')result=nativeEngine(value).region(value);else if(method==='native-preview-update')result=updatePreview(nativeEngine(value).region(value).view,value,start,(value.previewOwner??'')+':native:'+value.scene);else if(method==='native-build')result=nativeEngine(value).build(value.project);else if(method==='preview')result=preview(value);else if(method==='worldPreview')result=worldPreview(value);else if(method==='validate'||method==='validate-run-scope')result=validate(value,method==='validate-run-scope');else result=updateProjectPreview(value,start);if(method==='native-build'&&(result as {changed:string[]}).changed.length){const buffer=(result as {buffer:Buffer}).buffer;parentPort!.postMessage({id,value:result},[buffer.buffer as ArrayBuffer]);}else parentPort!.postMessage({id,value:result});}catch(e){parentPort!.postMessage({id,error:String(e)});}});

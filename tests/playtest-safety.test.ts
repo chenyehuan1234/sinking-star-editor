@@ -45,13 +45,15 @@ test('工作台直接校验并隔离启动指定范围，无需选择存档',asy
   assert.equal(world.name.length,worldNameLimit);
   const events:string[]=[];
   const temporaryFlags:boolean[]=[];
+  let validationError='';
   service.assertStopped=async()=>{events.push('stopped');};
-  service.runValidate=async()=>{events.push('validate');return [];};
-  service.worldDeploy=async (scoped,_entry,_timing,validate)=>{
+  service.worldDeploy=async (scoped,_entry,_timing,playtest)=>{
     validateWorld(scoped);
     assert.equal(scoped.name,scoped.id===world.id?world.name:'a'.repeat(92)+(scoped.levels.length===1?' · 单关测试':' · 临时关卡组'));
     await service.assertStopped();
-    await validate?.();
+    assert.equal(playtest?.checkExits,scoped.id!==world.id);
+    if(validationError)throw Error(validationError);
+    events.push('validate');
     events.push(scoped.levels.map(level=>level.id).join(','));
     return 'deployed';
   };
@@ -69,7 +71,7 @@ test('工作台直接校验并隔离启动指定范围，无需选择存档',asy
   assert.equal(await service.runLaunch(world,{mode:'world',levelIds:[],start:'fresh'},{temporary:true}),'started');
   assert.deepEqual(temporaryFlags,[false,false,false,true]);
   await assert.rejects(()=>service.runLaunch(world,{mode:'single',levelIds:['a'],start:'fresh'}),/从头试玩只适用于整个工程/);
-  service.runValidate=async()=>[{severity:'error',message:'missing exit'}];
+  validationError='missing exit';
   events.length=0;
   await assert.rejects(()=>service.runLaunch(world,{mode:'single',levelIds:['a']}),/missing exit/);
   assert.deepEqual(events,['stopped']);

@@ -134,10 +134,32 @@ function stampTerrainAppearance<T extends TerrainFacePaint|TerrainFaceMaterial>(
  });
 }
 export function applyStamp(pkg:GamePackage,c:PropertyCodec,file:EntityFile,op:StampOp){
- validateBundle(op.bundle);const preserve=op.bundle.copyPolicy==='preserve'&&!!op.bundle.origin&&op.bundle.origin===op.context,shared=op.bundle.copyPolicy?op.bundle.copyPolicy==='preserve':op.bundle.associations==='shared';const used=new Set(file.records.map(r=>r.id)),ids=new Map<number,number>();let next=op.id;for(const r of op.bundle.records){while(used.has(next))next++;if(next>901*0x100000-1)throw Error('新增对象编号空间已满');ids.set(r.id,next);used.add(next++);}
+ validateBundle(op.bundle);
+ const preserve=op.bundle.copyPolicy==='preserve'&&!!op.bundle.origin&&op.bundle.origin===op.context;
+ const shared=op.bundle.copyPolicy?op.bundle.copyPolicy==='preserve':op.bundle.associations==='shared';
+ const maxId=901*0x100000-1,used=new Set<number>(),ids=new Map<number,number>();
+ if(op.bundle.records.length)for(const {id} of file.records)if(id>=op.id&&id<=maxId)used.add(id);
+ let next=op.id;
+ for(const r of op.bundle.records){
+   while(used.has(next))next++;
+   if(next>maxId)throw Error('新增对象编号空间已满');
+   ids.set(r.id,next++);
+ }
  for(const warning of op.bundle.warnings){const match=warning.match(/#(\d+)：外部关联 (\S+)/);if(match&&ids.has(Number(match[1])))(file.analysisWarnings??=[]).push({entityId:ids.get(Number(match[1]))!,field:match[2],message:'复制时清除了外部关联 '+match[2]+'，请重新关联或确认无需使用'});}
  const angle=op.yaw*Math.PI/180,co=Math.round(Math.cos(angle)),si=Math.round(Math.sin(angle)),at=(v:Vec3)=>[v[0]*co-v[1]*si+op.position[0],v[0]*si+v[1]*co+op.position[1],v[2]+op.position[2]]as Vec3;
- const occupied=new Set(file.records.filter(r=>['Switch','Gate'].includes(r.type)).map(r=>String(c.get(r,'flavor')))),channels=new Map<string,number>();for(const r of op.bundle.records.filter(r=>!shared&&['Switch','Gate'].includes(r.type))){const raw={...r,typeIndex:file.types.indexOf(r.type),diff:Buffer.from(r.diff,'base64')},old=String(c.get(raw,'flavor'));if(!channels.has(old)){let n=1;while(occupied.has(String(n)))n++;channels.set(old,n);occupied.add(String(n));}}
+ const channels=new Map<string,number>();
+ const switches=shared?[]:op.bundle.records.filter(r=>r.type==='Switch'||r.type==='Gate');
+ if(switches.length){
+   const occupied=new Set<string>();
+   for(const r of file.records)if(r.type==='Switch'||r.type==='Gate')occupied.add(String(c.get(r,'flavor')));
+   let channel=1;
+   for(const r of switches){
+     const raw={...r,typeIndex:file.types.indexOf(r.type),diff:Buffer.from(r.diff,'base64')},old=String(c.get(raw,'flavor'));
+     if(channels.has(old))continue;
+     while(occupied.has(String(channel)))channel++;
+     channels.set(old,channel++);
+   }
+ }
  const controls=copiedControlValues(c,op.bundle.records.map(r=>({...r,typeIndex:file.types.indexOf(r.type),diff:Buffer.from(r.diff,'base64')})),ids,op.bundle.copyPolicy? !preserve:op.bundle.associations!=='shared',preserve);
  for(const snap of op.bundle.records){let r:EntityRecord={...snap,id:ids.get(snap.id)!,typeIndex:file.types.indexOf(snap.type),diff:Buffer.from(snap.diff,'base64')};if(r.typeIndex<0||!c.parse(r).complete)throw Error('组合包含当前游戏无法解析的对象');const values:Record<string,PropertyValue>={};for(const f of c.parse(r).fields){if(op.bundle.copyPolicy&&f.schema.pid&&Number(f.value)&&!ids.has(Number(f.value))&&!['turn_order_id','transmute_stashed_turn_order_id'].includes(f.schema.name)&&(!preserve||!file.records.some(r=>r.id===Number(f.value))))(file.analysisWarnings??=[]).push({entityId:r.id,field:f.schema.name,message:'跨关或独立副本清除了外部关联 '+f.schema.name+' → #'+f.value+'，请重新关联'});if(f.schema.pid)values[f.schema.name]=ids.get(Number(f.value))??((op.bundle.copyPolicy?preserve&&file.records.some(r=>r.id===Number(f.value)):op.bundle.associations==='shared')?Number(f.value):0);if(f.schema.pidArray)values[f.schema.name]=(f.value as number[]).flatMap(n=>ids.has(n)?[ids.get(n)!]:(op.bundle.copyPolicy?preserve&&file.records.some(r=>r.id===n):op.bundle.associations==='shared')?[n]:[]);}Object.assign(values,controls.get(snap.id));
   if(r.type==='Switch'){
