@@ -69,6 +69,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [collected,setCollected]=useState<{key:string;result:LibraryAddResult}|null>(null);
   const [menu,setMenu]=useState(false),[draft,setDraft]=useState<ShareDraft|null>(null);
   const [workspaceSettings,setWorkspaceSettings]=useState(false);
+  const [indexWarning,setIndexWarning]=useState('');
   const [releaseHistoryOpen,setReleaseHistoryOpen]=useState(false);
   const [aiImport,setAiImport]=useState(false);
   const [zipBusy,setZipBusy]=useState(false),zipWorking=useRef(false),[zipIssues,setZipIssues]=useState<AiLevelIssue[]>([]);
@@ -99,7 +100,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     setLoading(true);
     try{
       const result=await api.catalog();
-      if(ticket===generation.current){setEntries(result.projects);setDirectories(result.directories);setRevision(n=>n+1);}
+      if(ticket===generation.current){setEntries(result.projects);setDirectories(result.directories);setIndexWarning(result.indexWarning??'');setRevision(n=>n+1);}
     }catch(e){if(ticket===generation.current)setError(String(e));}
     finally{if(ticket===generation.current)setLoading(false);}
   }
@@ -357,6 +358,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
         <HomeImportMenu library disabled={busy} onAi={()=>setAiImport(true)} onFile={()=>void action(async()=>{if(await api.libraryAddFile()){setDownloads(await api.downloads());setLibraryFilter('local');}})}/>
       </div></header>
       {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
+      {indexWarning&&<p className="hub-message hub-error" role="alert">{uiMessage(indexWarning)}</p>}
       {playback}
       <div className="hub-library-toolbar">
         <label className="hub-search"><Icon name="search"/><input value={downloadQuery} onChange={e=>setDownloadQuery(e.target.value)} aria-label={uiText('搜索关卡库')} placeholder={uiText('搜索关卡、分组或作者')}/></label>
@@ -408,6 +410,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
         </div>}</div>
       </div></header>
       {error&&<p className="hub-message hub-error" role="alert">{uiMessage(error)}</p>}
+      {indexWarning&&<p className="hub-message hub-error" role="alert">{uiMessage(indexWarning)}</p>}
       {playback}
       {zipBusy&&<p className="hub-message" role="status">{uiText('正在导入 AI 压缩包…')}</p>}
       {selected&&<div className="hub-card hub-row"><strong>{uiText("已导入 ")}{selected.name}</strong><button className="hub-button" onClick={()=>void action(()=>api.openImported(selected.key))}>{uiText("打开工程 ")}<Icon name="chevron"/></button><button className="hub-icon" aria-label={uiText("关闭导入提示")} onClick={()=>setSelected(null)}><Icon name="close"/></button></div>}

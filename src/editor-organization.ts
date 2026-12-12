@@ -13,6 +13,15 @@ export function validateEditor(v:EditorMetadata|undefined){
  const ids=new Set<string>(),members=new Set<string>();
  for(const g of v.groups){if(!g||typeof g.id!=='string'||!g.id||g.id.length>256||ids.has(g.id)||typeof g.name!=='string'||!g.name.trim()||g.name.length>100||!Array.isArray(g.members)||g.members.length>10000)throw Error('编辑分组名称或标识无效');ids.add(g.id);for(const k of g.members){if(typeof k!=='string'||!/^entity:[1-9]\d*$|^entry:[a-zA-Z0-9_-]+$/.test(k)||members.has(k))throw Error('编辑分组成员重复或无效');if(k.startsWith('entity:')&&Number(k.slice(7))>0xffffffff)throw Error('物件标识越界');members.add(k);}}
 }
+/** Keep undo snapshots immutable without cloning every unrelated level and operation. */
+export function withSceneEditor(world:WorldProject,scene:string,editor:EditorMetadata):WorldProject {
+ if(scene==='world')return world.map.editor===editor?world:{...world,map:{...world.map,editor}};
+ const index=world.levels.findIndex(level=>level.id===scene);
+ if(index<0||world.levels[index].project.editor===editor)return world;
+ const levels=world.levels.slice(),level=levels[index];
+ levels[index]={...level,project:{...level.project,editor}};
+ return {...world,levels};
+}
 export function removeMembers(meta:EditorMetadata|undefined,keys:Set<ObjectKey>):EditorMetadata|undefined{return meta?{...meta,groups:meta.groups.map(g=>({...g,members:g.members.filter(k=>!keys.has(k))}))}:undefined;}
 export function copyGroups(meta:EditorMetadata|undefined,map:Map<ObjectKey,ObjectKey>,suffix:string):EditorGroup[]{return(meta?.groups??[]).flatMap((g,index)=>{const members=g.members.flatMap(k=>map.has(k)?[map.get(k)!]:[]);return members.length?[{id:'copy_'+suffix+'_'+index,name:g.name.slice(0,97)+' 副本',members}]:[];});}
 export function organizeOperations(meta:EditorMetadata|undefined,ops:EditOp[]){

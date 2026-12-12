@@ -1,5 +1,7 @@
 import {nativeRegions} from '../core/native-regions';
 import {nativeWorkbench,nativeDocument} from '../native-project';
+import {projectFileText} from './project-file-text';
+import {shareExpandedLimit} from '../share-types';
 import {exportDocument} from '../core/export-scope';
 import {exportFormats,type ExportRequest} from '../export-types';
 import {StorageManager} from './storage';
@@ -25,7 +27,7 @@ import { EditorService, atomicWrite } from './service';
 import { validateProject } from '../core/project';
 import type { Catalog,EditorProject,WorldProject } from '../shared';
 import {upgradeProject,upgradeWorld} from '../core/migrate';
-import {HomeLibrary,titleFromFilename} from './home-library';
+import {HomeLibrary,homeTitle,titleFromFilename} from './home-library';
 import {registerHome} from './home-bridge';
 import {digest,singleWorld} from '../core/share';
 import {defaultEditorLanguage,isEditorLanguage,translate} from '../language';
@@ -104,6 +106,7 @@ if(lock)app.whenReady().then(async()=>{
   const pathKey=(id:string)=>tab().id+':'+id;
   projectWindows=new ProjectWindows(path.join(__dirname,'../renderer/index.html'),path.join(__dirname,'preload.cjs'),
     ()=>path.join(service.workspace,'projects'),closed=>{
+      service.dropValidation(closed.id);
       for(const entries of [projectPaths,nativePaths])
         for(const key of entries.keys())if(key.startsWith(closed.id+':'))entries.delete(key);
     },language,value=>atomicWrite(languageFile,JSON.stringify(value)));
@@ -113,7 +116,7 @@ if(lock)app.whenReady().then(async()=>{
     if(tab().libraryFile===file)return;
     tab().libraryFile=undefined;
     await atomicWrite(lastProject,JSON.stringify({file}));
-    await library.remember(file);
+    await library.rememberOpened(file);
   };
   const standaloneWorld=(p:EditorProject,id:string)=>{
     const w=singleWorld(upgradeProject(p),p.title??p.name,p.name==='world'?'current_level':p.name);
@@ -166,6 +169,8 @@ if(lock)app.whenReady().then(async()=>{
     const saved={...upgradeProject(project),title};
     await service.checkProject(saved);
     file=await projectWindows.fileAvailable(tab(),file);
+    saved.sourceEvidence={...service.evidence(saved),history:project.sourceEvidence?.history};
+    const text=projectFileText(saved,true);
     try{
       const previous=await library.readFile(file);
       if(previous.format!=='sinking-star-project')throw Error('请选择新的单关文件名，保留现有工程');
@@ -173,9 +178,6 @@ if(lock)app.whenReady().then(async()=>{
       await store.saveRecovery(backup,file,'manual');
       if(previous.sourceHash!==saved.sourceHash||previous.sourceBuild!==saved.sourceBuild||previous.version!==saved.version)await atomicWrite(file+'.previous.bak',await fs.readFile(file,'utf8'));
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-    saved.sourceEvidence={...service.evidence(saved),history:project.sourceEvidence?.history};
-    const text=JSON.stringify(saved,null,2);
-    if(Buffer.byteLength(text)>64_000_000)throw Error('单关文件超过可保存的 64 MB');
     const snapshot={...w,name:title,levels:[{...w.levels[0],title,project:{...project,title}}]};
     await store.commitProject(snapshot,file,()=>atomicWrite(file,text));
     await rememberProject(snapshot,file);
@@ -236,6 +238,7 @@ if(lock)app.whenReady().then(async()=>{
       file=choice.filePath;
     }
     const target=await projectWindows.fileAvailable(tab(),file);
+    const text=projectFileText(p,true);
     const index=await service.nativeIndex(p),world=nativeWorkbench(p,index);
     try{
       const previous=await library.readFile(target);
@@ -244,7 +247,7 @@ if(lock)app.whenReady().then(async()=>{
       if(backup.id===world.id)await store.saveRecovery(backup,target,'manual');
       await atomicWrite(target+'.previous.bak',await fs.readFile(target,'utf8'));
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-    await store.commitProject(world,target,()=>atomicWrite(target,JSON.stringify(p,null,2)));
+    await store.commitProject(world,target,()=>atomicWrite(target,text));
     nativePaths.set(pathKey(p.id),target);
     await rememberProject(world,target);
     return target;
@@ -254,7 +257,7 @@ if(lock)app.whenReady().then(async()=>{
     const choice=await dialog.showOpenDialog(parent(),{defaultPath:path.join(service.workspace,'projects'),filters:[{name:projectWindows.text('原版世界 v4／v5'),extensions:['json']}],properties:['openFile']});
     if(choice.canceled)return null;
     const file=await projectWindows.fileAvailable(tab(),choice.filePaths[0]);
-    if((await fs.stat(file)).size>64_000_000)throw Error('工程超过 64 MB');
+    if((await fs.stat(file)).size>shareExpandedLimit)throw Error('工程文件超过 64 MiB');
     const p=await service.adaptNativeWorld(JSON.parse(await fs.readFile(file,'utf8')));
     const w=nativeWorkbench(p,await service.nativeIndex(p));
     nativePaths.set(pathKey(p.id),file);
@@ -310,6 +313,7 @@ if(lock)app.whenReady().then(async()=>{
   handle('preparationEstimate',()=>service.preparationEstimate());
   handle('cameraObject',(p,r)=>service.cameraObject(p,r));handle('viewGiverLink',(p,r)=>service.viewGiverLink(p,r));
   handle('previewUpdate',r=>service.previewUpdate(r,tab().id));handle('openLevel',n=>service.openLevel(n));handle('preview',p=>service.preview(p));
+  handle('validationUpdate',request=>service.validationUpdate(request,tab().id));
   handle('objectCatalog',()=>service.objectCatalog());handle('worldPreview',w=>service.worldPreview(w));
   handle('levelCreateBlank',(w,h)=>service.levelCreateBlank(w,h));handle('presetPreview',k=>service.presetPreview(k));handle('thumbnailRead',k=>service.thumbnailRead(k));handle('thumbnailWrite',(k,p)=>service.thumbnailWrite(k,p));
   handle('worldExample',()=>service.worldExample());
@@ -336,6 +340,7 @@ if(lock)app.whenReady().then(async()=>{
   handle('regionCapture',(p,selection)=>service.regionCapture(p,selection));handle('regionPreview',b=>service.regionPreview(b));
   handle('regionObjectTurn',(bundle,yaw,reverse,step)=>service.regionObjectTurn(bundle,yaw,reverse,step));
   handle('assemblyList',()=>store.assemblies());handle('assemblySave',async b=>{await service.regionPreview(b);return store.saveAssembly(b);},true);handle('assemblyRemove',id=>store.removeAssembly(id),true);
+  handle('assemblyRename',(id,name)=>store.renameAssembly(id,homeTitle(name),bundle=>service.regionPreview(bundle)),true);
   handle('assemblyImport',async()=>{const r=await dialog.showOpenDialog(parent(),{filters:[{name:projectWindows.text('原生组合'),extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const st=await fs.stat(r.filePaths[0]);if(st.size>20_000_000)throw Error('组合文件超过20MB');const b=JSON.parse(await fs.readFile(r.filePaths[0],'utf8'));validateBundle(b);await service.regionPreview(b);return store.saveAssembly(b);},true);
   handle('assemblyExport',async b=>{validateBundle(b);const r=await dialog.showSaveDialog(parent(),{defaultPath:b.name+'.sstar-assembly.json',filters:[{name:projectWindows.text('原生组合'),extensions:['json']}]});if(!r.canceled&&r.filePath)await atomicWrite(r.filePath,JSON.stringify(b,null,2));},true);
   handle('recoveryWrite',async(w:WorldProject)=>{const file=projectPaths.get(pathKey(w.id));await service.checkWorld(w);await store.saveRecovery(w,file);});
@@ -366,17 +371,16 @@ if(lock)app.whenReady().then(async()=>{
       if(!savedPath&&['我的大地图','My Overworld',projectWindows.text('我的大地图')].includes(title))title=titleFromFilename(file)||title;
     }
     const target=await projectWindows.fileAvailable(tab(),file);
+    const snapshot=title===w.name?w:{...w,name:title};
+    const saved=upgradeWorld(snapshot);
+    if(!saved.native)saved.sourceEvidence={...service.evidence(saved),history:w.sourceEvidence?.history};
+    const text=projectFileText(saved,saved.version!==4);
     try{
       const previous=await library.readFile(target);
       if(previous.format!=='sinking-star-world')throw Error('请选择新的大地图工程文件名');
       await store.saveRecovery(upgradeWorld(previous),target,'manual');
       if(previous.sourceHash!==w.sourceHash||previous.sourceBuild!==w.sourceBuild||previous.version!==w.version)await atomicWrite(target+'.previous.bak',await fs.readFile(target,'utf8'));
     }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-    const snapshot=title===w.name?w:{...w,name:title};
-    const saved=upgradeWorld(snapshot);
-    if(!saved.native)saved.sourceEvidence={...service.evidence(saved),history:w.sourceEvidence?.history};
-    const text=JSON.stringify(saved,null,saved.version===4?undefined:2);
-    if(Buffer.byteLength(text)>64_000_000)throw Error('工程超过可保存的 64 MB，请缩小范围');
     await store.commitProject(snapshot,target,()=>atomicWrite(target,text));
     await rememberProject(snapshot,target);
     return {path:target,title};

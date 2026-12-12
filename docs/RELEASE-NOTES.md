@@ -1,3 +1,27 @@
+# v0.14.16 · 大工程编辑提速与本地文件保护
+
+## 中文
+
+- **修改物品、镜头和分屏更流畅。** 只复制当前编辑涉及的数据，保留其他关卡和撤销历史。用 40 关、约 8,000 条地形编辑记录的工程连续操作，修改闸门属性到预览返回的中位耗时从 12.5 毫秒降到 0.7 毫秒，调整镜头和分屏从 12.7 毫秒降到 0.8 毫秒。
+- **后台校验减少重复传输。** 只改一关时，后台可复用上次确认的工程数据，继续检查完整工程和跨关关联。相同测试规模下，校验往返中位耗时从 37.6 毫秒降到 5.8 毫秒。重排关卡或缓存失效时自动重新发送完整工程。单关试玩仍会严格检查出口。
+- **自动恢复更快。** 恢复列表复用快照摘要，索引缺失或损坏时从原快照重建。约 585 KB 的工程保留 30 份记录时，索引就绪后新增快照的中位耗时从 150 毫秒降到 8 毫秒。仍保留最多 20 份自动记录和 10 份手动记录。
+- **保护本地文件。** 同名组合可以独立保存。资料库索引损坏时保留原文件并给出提示。工程保存、改名和导出按 UTF-8 字节数检查大小，必要时自动使用紧凑 JSON，避免写出超出读取上限的文件。
+- **地形选取更准确。** 修正鼠标经过格子边角、镜头位于地形内部和远距离取点时的选格问题。
+
+以上为同机分项实测，未计入界面绘制或游戏启动时间。实际耗时随工程内容、设备和缓存状态变化。
+
+## English
+
+- **Faster property, camera and split-screen edits.** Edits now copy only the affected data and preserve undo history. In a 40-level project with about 8,000 terrain operations, median time from a gate property change to a preview response fell from 12.5 ms to 0.7 ms. Camera and split-screen edits fell from 12.7 ms to 0.8 ms.
+- **Less data transferred for background validation.** The worker reuses acknowledged project data and still checks the full project and cross-level links. Median round-trip time fell from 37.6 ms to 5.8 ms after editing one level. A directory reorder or cache miss triggers a full resend. Standalone playtests retain strict exit checks.
+- **Faster recovery snapshots.** The recovery list reuses summaries and can rebuild a missing or damaged index from the original snapshots. With a 585 KB project and 30 records, writing a new snapshot took a median of 8 ms with a warm index, down from 150 ms. Retention remains 20 automatic and 10 manual snapshots.
+- **Local file protection.** Assemblies with identical names can coexist. A damaged library index is preserved and reported. Save, rename and export operations check UTF-8 byte size and use compact JSON when needed to stay within the reader limit.
+- **More accurate terrain picking** at cell edges and corners, from inside terrain and over long distances.
+
+These measurements cover individual operations on the same machine. They exclude UI rendering and game startup. Results vary by project, hardware and cache state.
+
+---
+
 # v0.14.15 · 本地试玩增量构建提速
 
 ## 中文

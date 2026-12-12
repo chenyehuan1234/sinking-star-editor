@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {atomicWrite} from './service';
 import {digest,encodeShare,parseShare} from '../core/share';
-import {shareLimit,type SharedWork} from '../share-types';
+import {shareExpandedLimit,shareLimit,type SharedWork} from '../share-types';
+import {projectFileText} from './project-file-text';
 import type {DownloadedLevel,SceneThumbnail} from '../home-types';
 import type {EditorProject} from '../shared';
 import {validateProject} from '../core/project';
@@ -14,7 +15,7 @@ export class DownloadLibrary {
   private async editStat(key:string){
     const stat=await fs.lstat(this.filename(key,'sstar.json')).catch(error=>{if(error.code!=='ENOENT')throw error;});
     if(!stat)return;
-    if(!stat.isFile()||stat.isSymbolicLink()||stat.size>64_000_000)throw Error('本机关卡文件无效');
+    if(!stat.isFile()||stat.isSymbolicLink()||stat.size>shareExpandedLimit)throw Error('本机关卡文件无效');
     return stat;
   }
   private async readEdit(key:string){
@@ -92,7 +93,7 @@ export class DownloadLibrary {
     if(await this.editStat(key))return file;
     const {design}=parseShare(await fs.readFile(this.filename(key,'gz')));
     if(design.format!=='sinking-star-project')return;
-    await atomicWrite(file,JSON.stringify({...design,title:item.name},null,2));
+    await atomicWrite(file,projectFileText({...design,title:item.name},true));
     return file;
   }
   async rename(key:string,title:string){
@@ -101,7 +102,7 @@ export class DownloadLibrary {
     await this.materializing.get(key);
     if(item.origin==='local'&&await this.editStat(key)){
       const local=await this.readEdit(key);
-      await atomicWrite(this.filename(key,'sstar.json'),JSON.stringify({...local,title:item.name},null,2));return;
+      await atomicWrite(this.filename(key,'sstar.json'),projectFileText({...local,title:item.name}));return;
     }
     await atomicWrite(this.filename(key,'json'),JSON.stringify(item));
   }

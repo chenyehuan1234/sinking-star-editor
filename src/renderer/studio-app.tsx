@@ -13,7 +13,7 @@ import {terrainFaceAppearance,type TerrainAppearance,terrainPlacementFaces,terra
 import {UnifiedCameraPanel} from './unified-camera-panel';
 import {ChannelPanel,type ChannelMember,type ChannelProposal} from './channel-panel';
 import {AssociationPicker} from './association-picker';
-import {sceneProject} from '../scene-project';
+import {sceneProject,withSceneCamera,withLinkedCamera,withSceneParameters,withScenePlan} from '../scene-project';
 import {WorldEntryInspector} from './world-entry-inspector';
 import type {ReferenceControls} from './reference-controls';
 import {freezerTargetTypes,isFreezerCondition,levelAssociationTargets,nativeValue,objectName,type AssociationTarget,type IndexedAssociation} from '../association';
@@ -57,6 +57,7 @@ import{useQuickSlots}from'./use-quick-slots';import{QuickBar}from'./quick-bar';i
 import{rememberedView}from'../ui-memory';
 import {PreviewSession} from './preview-session';
 import {LatestValidation} from './latest-validation';
+import {ValidationSession} from './validation-session';
 import {LevelLighting,isLevelLight} from './level-lighting';
 import {VirtualList} from './virtual-list';
 import {OrganizationPanel} from './organization-panel';
@@ -64,7 +65,7 @@ import {ArrayPanel} from './array-panel';
 import {CommandPalette} from './command-palette';
 import {executeCommand} from './commands';
 import {arrayOperations,type ArraySpec} from '../batch-edit';
-import {removeWorldLevel,reservedEntityIds,nextEntityId,operationTargets,entityKey,entryKey,organizeOperations,removeMembers,copyGroups,type EditorMetadata,type ObjectKey} from '../editor-organization';
+import {removeWorldLevel,reservedEntityIds,nextEntityId,operationTargets,withSceneEditor,entityKey,entryKey,organizeOperations,removeMembers,copyGroups,type EditorMetadata,type ObjectKey} from '../editor-organization';
 import {terrainTouchesLocked,objectLocked,keyLocked,keyVisible,decorationDisplay,decorationCategory,decorativeType,displayCategories} from './scene-display';
 import './studio-v079.css';
 import{channelLinkOperations,ordinaryChannelObject}from'../placement-edit';
@@ -304,7 +305,42 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
     if(previewOps.length){pendingRef.current=[...pendingRef.current,...previewOps];setPendingEdits(pendingRef.current);}
     setDraft([]);update(w,true,original);return true;
   }
-  function applyParameters(ops:EditOp[],lighting=false){if(currentView.current==='world'&&ops.some(op=>op.id===level?.managedSpawnId||entryKeysByEntity.has(op.id)))return Promise.resolve(append(ops));const inputGroup=currentInputGroup(),submittedDraft=draftRef.current;if(ops.some(op=>operationTargets(op).some(id=>{const e=level?.entities.find(e=>e.id===id);return !e?decorationMode:(lighting&&!decorationMode&&isLevelLight(e)?Boolean(display.objects?.[entityKey(id)]?.locked):objectLocked(e,display));}))){setError('操作涉及锁定对象，请先解锁');return Promise.resolve(false);}let submitted=false;const target=currentView.current,epoch=editEpoch.current;parameterQueue.current=parameterQueue.current.then(async()=>{for(let attempt=0;attempt<3;attempt++){const before=current.current;if(!before||epoch!==editEpoch.current)return;const w=clone(before);if(target==='world'){w.map.objects??=[];w.map.objects.push(...ops);}else{const l=w.levels.find(l=>l.id===target);if(!l)return;l.project.operations.push(...ops);}try{const result=await previewSession.current.request(w.id+':'+target,target==='world'?{world:w}:{project:w.levels.find(l=>l.id===target)!.project});if(epoch!==editEpoch.current)return;if(current.current!==before)continue;preparedPreview.current.set(w,{view:target,level:result});if(currentView.current===target){previewSeq.current++;setLevel(result);setLoadedView(target);clearPending();}update(w,true,before,false,inputGroup);if(draftRef.current===submittedDraft)setDraft([]);submitted=true;return;}catch(e){setError(String(e).replace(/^Error: /,''));if(draftRef.current===submittedDraft)setDraft([]);return;}}setError('场景正在变化，请重新应用此项参数');}).catch(e=>setError(String(e)));return parameterQueue.current.then(()=>submitted);}
+  function applyParameters(ops:EditOp[],lighting=false){
+    if(currentView.current==='world'&&ops.some(op=>op.id===level?.managedSpawnId||entryKeysByEntity.has(op.id)))return Promise.resolve(append(ops));
+    const inputGroup=currentInputGroup(),submittedDraft=draftRef.current;
+    if(ops.some(op=>operationTargets(op).some(id=>{
+      const e=level?.entities.find(e=>e.id===id);
+      return !e?decorationMode:(lighting&&!decorationMode&&isLevelLight(e)?Boolean(display.objects?.[entityKey(id)]?.locked):objectLocked(e,display));
+    }))){
+      setError('操作涉及锁定对象，请先解锁');return Promise.resolve(false);
+    }
+    let submitted=false;
+    const target=currentView.current,epoch=editEpoch.current;
+    parameterQueue.current=parameterQueue.current.then(async()=>{
+      for(let attempt=0;attempt<3;attempt++){
+        const before=current.current;
+        if(!before||epoch!==editEpoch.current)return;
+        const w=withSceneParameters(before,target,ops);
+        if(w===before)return;
+        try{
+          const result=await previewSession.current.request(w.id+':'+target,target==='world'?{world:w}:{project:sceneProject(w,target)!});
+          if(epoch!==editEpoch.current)return;
+          if(current.current!==before)continue;
+          preparedPreview.current.set(w,{view:target,level:result});
+          if(currentView.current===target){previewSeq.current++;setLevel(result);setLoadedView(target);clearPending();}
+          update(w,true,before,false,inputGroup);
+          if(draftRef.current===submittedDraft)setDraft([]);
+          submitted=true;return;
+        }catch(e){
+          setError(String(e).replace(/^Error: /,''));
+          if(draftRef.current===submittedDraft)setDraft([]);
+          return;
+        }
+      }
+      setError('场景正在变化，请重新应用此项参数');
+    }).catch(e=>setError(String(e)));
+    return parameterQueue.current.then(()=>submitted);
+  }
 
  const numericHistory=useRef<{key:string;after:WorldProject}|null>(null),draftRef=useRef(draft);draftRef.current=draft;
  const worldReturn=useRef<{projectId:string;camera:unknown;selection:number[];entry:string|null;entries:string[];layer:number;display:SceneDisplay}|null>(null),returnPending=useRef(false),navigationTicket=useRef(0);
@@ -323,18 +359,22 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   }
   function toggleCamera(){if(decorationMode){setError(decorationLock);return;}setCameraRegionId(0);setCameraRegionsMode(false);if(!editingProject||!level?.camera)return;cancel();const picked=selected.find(e=>e.type==='Camera_Control');const id=picked?.id??cameraId;if(isSplitOverview(id)){editCameraObject(id);return;}if(picked)setCameraId(picked.id);setCameraEdit(v=>cameraEditSource==='screen'?true:!v);setCameraEditSource('camera');setCameraDraft(null);setCameraLayoutDraft(undefined);setWorkshop('camera');}
   function cameraParameters(camera:CameraConfig,regionOnly=false,plan?:import('../editor-organization').CameraPlan){if(decorationMode){setError(decorationLock);return;}
-    if(nativeWorld){edit(w=>{w.native!.camera=camera;if(plan){w.map.editor??={groups:[]};w.map.editor.cameraPlan=plan;}});setCameraDraft(null);setCameraLayoutDraft(undefined);return;}
+    if(nativeWorld){
+      const before=current.current;
+      if(!before?.native||currentView.current!=='world')return;
+      update(withSceneCamera(before,'world',camera,plan),true,before);
+      setCameraDraft(null);setCameraLayoutDraft(undefined);return;
+    }
     setCameraDraft(camera);if(plan)setCameraLayoutDraft(plan);
     const target=view,base=editingProject?.camera,epoch=editEpoch.current,inputGroup=currentInputGroup();
     parameterQueue.current=parameterQueue.current.then(async()=>{
       for(let attempt=0;attempt<3;attempt++){
         const before=current.current;if(!before||editEpoch.current!==epoch)return;
-        const w=clone(before),design=target==='world'?w.map:w.levels.find(l=>l.id===target)?.project;
+        const design=sceneProject(before,target);
         if(!design)return;
-        const previousMode=design.camera?.mode;
-        design.camera=mergeCameraChange(base,camera,design.camera);
-        if(plan){design.editor??={groups:[]};design.editor.cameraPlan=plan;}
-        if(regionOnly)design.camera.mode=previousMode??base?.mode??'template';
+        const merged=mergeCameraChange(base,camera,design.camera);
+        if(regionOnly)merged.mode=design.camera?.mode??base?.mode??'template';
+        const w=withSceneCamera(before,target,merged,plan);
         try{
           const preview=await previewSession.current.request(w.id+':'+target,target==='world'?{world:w}:{project:sceneProject(w,target)!});
           if(editEpoch.current!==epoch)return;if(current.current!==before)continue;
@@ -361,10 +401,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
       const camera=await api.cameraObject(target==='world'&&!before.native?before:p,request);
       if(epoch!==editEpoch.current||target!==currentView.current)return false;
       if(current.current!==before)throw Error('场景已变化，请重新执行镜头操作');
-      const next=clone(before);
-      if(target==='world'){if(next.native)next.native.camera=camera;else next.map.camera=camera;}
-      else next.levels.find(l=>l.id===target)!.project.camera=camera;
-      update(next);
+      update(withSceneCamera(before,target,camera),true,before);
       setCameraEdit(false);setCameraDraft(null);setCameraLayoutDraft(undefined);
       if(request.action==='configure-layers'){
         setCameraId(camera.layerSettings?.ground.cameraId??0);
@@ -416,6 +453,8 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   const previewTrigger=useRef<{world:WorldProject|null;view:string;sceneRevision:number;catalog:Catalog|null;rangeTick:number}|null>(null);
   const automaticValidation=useRef<LatestValidation<WorldIssue[]>|null>(null);
   automaticValidation.current??=new LatestValidation();
+  const validationSession=useRef<ValidationSession|null>(null);
+  validationSession.current??=new ValidationSession(api);
   useEffect(()=>{
     const previous=previewTrigger.current;
     previewTrigger.current={world,view,sceneRevision,catalog,rangeTick};
@@ -444,7 +483,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
     const queue=automaticValidation.current!;
     setValidationState('checking');
     const timer=setTimeout(()=>{
-      void queue.submit(()=>singleLevel?api.runValidate(world,{mode:'single',levelIds:[world.levels[0].id]}):api.worldValidate(world,true))
+      void queue.submit(()=>validationSession.current!.check(world,singleLevel))
         .then(list=>{if(!cancelled&&list){setIssues(list);setValidationState('ready');}})
         .catch(e=>{if(!cancelled){setError(String(e));setValidationState('failed');}});
     },700);
@@ -452,7 +491,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   },[sceneRevision]);
   useEffect(()=>{if(placementMemory.current.mechanism?.placing?.gatePair)delete placementMemory.current.mechanism;setSelectedEntries([]);setArrayPreview([]);setOverlapMode(false);sampleEpoch.current++;clearPending();temporaryDisplay.current=null;setCameraRegionId(0);setCameraProbing(false);setCameraProbe(null);setCameraId(0);setCameraDraft(null);setCameraLayoutDraft(undefined);setCameraEdit(false);setSampling(false);setLevel(null);setSelection([]);setEntryId(null);setPlacing(null);setPicking(null);setDraft([]);setLayer(0);setSampledTerrain(null);setTool('select');setStrokeCells([]);stroke.current=null;},[view]);
   useEffect(()=>{if(world&&(view==='world'||world.levels.some(l=>l.id===view)))writePref('lastView:'+world.id,view);},[world?.id,view]);
-  async function linkScroll(request:import('../shared').ViewGiverLinkRequest){const target=currentView.current,epoch=editEpoch.current;if(request.ids.some(id=>{const e=level?.entities.find(e=>e.id===id);return !e||objectLocked(e,display);})){setError('卷轴已锁定或未加载');return;}await task(async()=>{await parameterQueue.current;const before=current.current;if(!before||epoch!==editEpoch.current||target!==currentView.current)return;const p=sceneProject(before,target);if(!p)return;const result=await api.viewGiverLink(target==='world'&&!before.native?before:p,request);if(epoch!==editEpoch.current||target!==currentView.current)return;if(current.current!==before)throw Error('场景已变化，请重新选择卷轴镜头');const next=clone(before);if(target==='world'){next.map.objects=result.project.operations;if(next.native)next.native.camera=result.project.camera;else next.map.camera=result.project.camera;}else next.levels.find(l=>l.id===target)!.project=result.project;update(next);setCameraDraft(null);setCameraLayoutDraft(undefined);setStatus(result.copied?'已复制主镜头为辅助视角并关联卷轴，可一步撤销':'卷轴镜头关联已更新，可一步撤销');});}
+  async function linkScroll(request:import('../shared').ViewGiverLinkRequest){const target=currentView.current,epoch=editEpoch.current;if(request.ids.some(id=>{const e=level?.entities.find(e=>e.id===id);return !e||objectLocked(e,display);})){setError('卷轴已锁定或未加载');return;}await task(async()=>{await parameterQueue.current;const before=current.current;if(!before||epoch!==editEpoch.current||target!==currentView.current)return;const p=sceneProject(before,target);if(!p)return;const result=await api.viewGiverLink(target==='world'&&!before.native?before:p,request);if(epoch!==editEpoch.current||target!==currentView.current)return;if(current.current!==before)throw Error('场景已变化，请重新选择卷轴镜头');update(withLinkedCamera(before,target,result.project),true,before);setCameraDraft(null);setCameraLayoutDraft(undefined);setStatus(result.copied?'已复制主镜头为辅助视角并关联卷轴，可一步撤销':'卷轴镜头关联已更新，可一步撤销');});}
   function reservedIds(){return reservedEntityIds((view==='world'?world?.map.objects:selectedLevel?.project.operations)??[],level?.entities.map(e=>e.id)??[],editingProject?.camera);}
   function nextId(count=1){return nextEntityId(reservedIds(),count);}
   const [associationIndex,setAssociationIndex]=useState<{world:WorldProject;rows:IndexedAssociation[]}|null>(null);
@@ -604,8 +643,22 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
   function organizationAllowed(key:ObjectKey){if(keyLocked(key,display)||!keyVisible(key,display))return false;if(key.startsWith('entry:'))return Boolean(world?.map.entries.some(e=>entryKey(e.id)===key));const e=level?.entities.find(e=>entityKey(e.id)===key);return Boolean(e&&e.cloneable&&canModify(e,display,layer)&&!protectedCameraIds.has(e.id)&&!['Wall_Set','Ocean_Map'].includes(e.type)&&(view!=='world'||native||(e.id>>>20)===900));}
   function toggleObjectStates(keys:ObjectKey[],kind:'hidden'|'locked',value:boolean){if(decorationMode&&kind==='locked'&&!value&&keys.some(key=>{const entity=knownEntities.get(Number(key.slice(7)));return !entity||!decorationCategory(categoryOf(entity));})){setError(decorationLock);return;}window.dispatchEvent(new Event('sstar:cancel-gesture'));const objects={...display.objects};for(const k of keys)objects[k]={...objects[k],[kind]:value};const categories={...display.categories};if(kind==='locked'&&!value){for(const key of keys){const e=level?.entities.find(e=>entityKey(e.id)===key);if(e){const cat=categoryOf(e);if(categories[cat].locked){if(!confirm(uiText("该物件受分类锁定，解除所属分类锁定？")))return;categories[cat]={...categories[cat],locked:false};}}}}changeDisplay({...display,categories,objects});}
   const cameraPlan=cameraLayoutDraft??(view==='world'?world?.map.editor:selectedLevel?.project.editor)?.cameraPlan;
-  function changeCameraPlan(plan:import('../editor-organization').CameraPlan|undefined){if(decorationMode){setError(decorationLock);return;}const target=currentView.current,projectId=current.current?.id,inputGroup=currentInputGroup();parameterQueue.current=parameterQueue.current.then(()=>{if(current.current?.id!==projectId)return;edit(w=>{const p=target==='world'?w.map:w.levels.find(l=>l.id===target)?.project;if(!p)return;p.editor??={groups:[]};if(plan)p.editor.cameraPlan=plan;else delete p.editor.cameraPlan;},true,inputGroup);});}
-  function setOrganization(meta:EditorMetadata){const w=clone(current.current!);if(view==='world')w.map.editor=meta;else w.levels.find(l=>l.id===view)!.project.editor=meta;update(w,true,current.current,true);}
+  function changeCameraPlan(plan:import('../editor-organization').CameraPlan|undefined){
+    if(decorationMode){setError(decorationLock);return;}
+    const target=currentView.current,projectId=current.current?.id,inputGroup=currentInputGroup(),epoch=editEpoch.current;
+    parameterQueue.current=parameterQueue.current.then(()=>{
+      const before=current.current;
+      if(!before||before.id!==projectId||epoch!==editEpoch.current)return;
+      const next=withScenePlan(before,target,plan);
+      if(next!==before)update(next,true,before,true,inputGroup);
+    });
+  }
+  function setOrganization(meta:EditorMetadata){
+    const before=current.current;
+    if(!before||currentView.current!==view)return;
+    const next=withSceneEditor(before,view,meta);
+    if(next!==before)update(next,true,before,true);
+  }
   function selectOrganization(keys:ObjectKey[]){setSelection(keys.filter(k=>k.startsWith('entity:')).map(k=>Number(k.slice(7))));const entries=keys.filter(k=>k.startsWith('entry:')).map(k=>k.slice(6));setSelectedEntries(entries);setEntryId(entries[0]??null);setFit(n=>n+1);}
   function copyOrganization(keys:ObjectKey[],policy:import('../shared').CopyPolicy='preserve',offset=1){if(keys.some(k=>!organizationAllowed(k))){setError('分组包含锁定或不能复制的物件');return;}const w=clone(current.current!),p=view==='world'?w.map:w.levels.find(l=>l.id===view)!.project;let id=nextId();const used=reservedIds();const copies=keys.filter(k=>k.startsWith('entity:')).map(k=>{while(used.has(id))id++;const newId=id++;used.add(newId);return{id:Number(k.slice(7)),newId};});const map=new Map<ObjectKey,ObjectKey>(copies.map(c=>[entityKey(c.id),entityKey(c.newId)]));if(copies.length){const op:EditOp={kind:'duplicate',id:copies[0].id,copies,offset:[offset,0,0],copyPolicy:policy};if(view==='world'){w.map.objects??=[];w.map.objects.push(op);}else w.levels.find(l=>l.id===view)!.project.operations.push(op);}for(const k of keys.filter(k=>k.startsWith('entry:'))){const old=w.map.entries.find(e=>entryKey(e.id)===k)!;if(!worldContains(w.map,old.x+offset,old.y)){setError('入口副本超出地图范围');return;}const next={...old,id:uid('entry'),x:old.x+offset};w.map.entries.push(next);map.set(k,entryKey(next.id));}p.editor??={groups:[]};p.editor.groups.push(...copyGroups(p.editor,map,uid('copy')));update(w);selectOrganization([...map.values()]);}
   function openArray(){if(!selected.length||selected.some(e=>!canModify(e,display,layer)||!designObject(e)||['Wall_Set','Ocean_Map','Level_Entry'].includes(e.type)||protectedCameraIds.has(e.id))){setError('先选择可复制的玩法物件');return;}window.dispatchEvent(new Event('sstar:cancel-gesture'));setPlacing(null);setTool('select');setWorkshop('array');}
@@ -1097,7 +1150,7 @@ function StudioWorkbench(_props:{onViewportProbe?:(state:any)=>void}={}){
     "display":<div className="s-inspector-scroll"><DisplayPanel value={display} layer={layer} onChange={changeDisplay}/></div>,
     "relations":<div className="s-inspector-scroll"><div className="s-workshop"><div className="s-channel-tabs"><button aria-pressed={relationTab==='channels'} onClick={()=>setRelationTab('channels')}>{uiText("频道")}</button><button aria-pressed={relationTab==='references'} onClick={()=>setRelationTab('references')}>{uiText("对象引用")}</button></div>{temporaryDisplay.current&&<button onClick={()=>{setDisplay(temporaryDisplay.current!);temporaryDisplay.current=null;viewport.current?.highlightCandidate();}}>{uiText("恢复显示过滤")}</button>}{relationTab==='channels'&&<ChannelPanel members={channelMembers} selection={selection} busy={busy||nativeWorld&&!nativeAssociationRows&&!!api.nativeAssociations} locate={target=>focusAssociation(target,false)} highlight={referenceControls.hover} focusGroup={focusChannel} apply={commitChannelOperations} confirm={setChannelConfirmation}/>}</div>{relationTab==='references'&&<><label className="s-field">{uiText("关系范围")}<select value={relationScope} onChange={e=>setRelationScope(e.target.value as typeof relationScope)}><option value="selected">{uiText("选中相关")}</option><option value="channel">{uiText("当前频道")}</option><option value="all">{uiText("全部关系")}</option></select></label><button onClick={()=>{if(!level)return;const graph=relationsFor(level,selection,relationScope),ids=[...new Set([...graph.channels.flatMap(c=>c.members.map(e=>e.id)),...graph.references.flatMap(r=>[r.source.id,...r.target?[r.target.id]:[]])])];locateIssue({severity:'warning',message:'关联物件',levelId:view==='world'?undefined:view,entityIds:ids},true);}}>{uiText("临时显示关联物件")}</button><RelationsPanel scope={relationScope} level={level} selection={selection} onLocate={id=>{const key=Object.entries(level?.managedEntryIds??{}).find(([,value])=>value===id)?.[0];const target=targetIndex.get(key?entryKey(key):entityKey(id));if(target)focusAssociation(target);}} onClear={changeReference} onPick={startAssociation}/></>}</div>,
     "region":<div className="s-inspector-scroll"><RegionPanel bundle={clipboard} onBundle={setClipboard} min={copyRange[0]} max={copyRange[1]} onRange={(a,b)=>setCopyRange([a,b])} onCapture={startRegion} selected={Boolean(regionBox)} onCopy={()=>void capture()} allHeights={allCopyHeights} onAllHeights={setAllCopyHeights} onPaste={()=>pasteBundle()} onSave={()=>void saveAssembly()}/></div>,
-    "library":<div className="s-inspector-scroll"><AssemblyPanel items={assemblies} onPlace={pasteBundle} onImport={()=>void task(async()=>{await api.assemblyImport();setAssemblies(await api.assemblyList());})} onRemove={id=>void task(async()=>{await api.assemblyRemove(id);setAssemblies(await api.assemblyList());})} onExport={b=>void task(()=>api.assemblyExport(b))} onRename={(item,name)=>void task(async()=>{const next=await api.assemblySave({...item.bundle,name});if(next.id!==item.id)await api.assemblyRemove(item.id);setAssemblies(await api.assemblyList());})}/></div>,
+    "library":<div className="s-inspector-scroll"><AssemblyPanel items={assemblies} onPlace={pasteBundle} onImport={()=>void task(async()=>{await api.assemblyImport();setAssemblies(await api.assemblyList());})} onRemove={id=>void task(async()=>{await api.assemblyRemove(id);setAssemblies(await api.assemblyList());})} onExport={b=>void task(()=>api.assemblyExport(b))} onRename={(item,name)=>void task(async()=>{await api.assemblyRename(item.id,name);setAssemblies(await api.assemblyList());})}/></div>,
     "recovery":<div className="s-inspector-scroll"><RecoveryPanel items={recoveries} onRefresh={()=>void refreshRecovery()} onRestore={id=>void restoreRecovery(id)}/></div>,
     "topology":<div className="s-dock-page">{view==='world'&&!native?<p>{uiText("请进入小关卡编辑循环与边界。")}</p>:<TopologyInspector level={level} config={editingProject?.topology} blank={selectedLevel?.project.base?.kind==='blank'} onChange={topologyParameters}/>}</div>,
     "placement":<div className="s-dock-page"><PlacementTools onMode={changePlacementMode} value={placementPrefs} onChange={setPlacementPrefs} active={Boolean(placing)||['floor','wall','erase'].includes(tool)} sample={sampling} onSample={startSample} onWorkplane={()=>setWorkplaneRequest(n=>n+1)} onOffset={offsetSelection}/></div>,

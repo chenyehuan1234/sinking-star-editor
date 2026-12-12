@@ -23,7 +23,7 @@ export interface LevelImportSource {choice:LevelImportChoice;title:string;levels
 export interface HomeApi {
   list():Promise<HomeProject[]>;
   levels(key:string):Promise<HomeLevel[]>;
-  catalog():Promise<{projects:HomeProject[];directories:Record<string,HomeDirectory>}>;
+  catalog():Promise<{projects:HomeProject[];directories:Record<string,HomeDirectory>;indexWarning?:string}>;
   addDirectory():Promise<boolean>;
   open(key:string, level?:string):Promise<void>;
   revealItem(key:string,source:ThumbnailSource):Promise<void>;

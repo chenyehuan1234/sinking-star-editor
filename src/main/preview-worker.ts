@@ -3,6 +3,8 @@ import {NativeMaterials} from '../core/materials';
 import {captureRegion} from '../core/regions';
 import {captureWorldRegion,pasteWorldRegion} from '../core/world-region';
 import {nativeDocument} from '../native-project';
+import {validateNativeWorld} from '../core/native-world';
+import {ValidationSnapshots} from './validation-snapshots';
 import {linkViewGiver} from '../core/view-giver';
 import {UnifiedNativeWorldEngine as NativeWorldEngine} from '../core/native-world-v5';
 import {sha256} from '../core/package';
@@ -18,7 +20,7 @@ import {parseEntities,type EntityFile} from '../core/entities';
 import {applyProject,levelView,projectSources,prepareProjectReplay,type ProjectReplayCheckpoint} from '../core/project';
 import {WorldCompiler,worldIssues} from '../core/world';
 import {validateReferences} from '../core/mechanisms';
-import {outOfScopeExits,runExitDependencies} from '../core/runs';
+import {outOfScopeExits,runExitDependencies,scopedWorld} from '../core/runs';
 import {mechanismIssues} from '../core/mechanism-check';
 import {diffPreview,missingPreviewProject,type PreviewRequest} from '../preview-delta';
 import {gameplayProject} from '../editor-organization';
@@ -254,7 +256,28 @@ function updateProjectPreview(request:PreviewRequest&{previewOwner?:string},star
 
 let native:NativeWorldEngine|undefined;
 function nativeEngine(meta:any){return native??=new NativeWorldEngine(pkg,codec!,sha256(pkg.buffer),meta.build,fs.readFileSync(path.join(workerData.root,'data/strings/s-cn.localization'),'utf8'));}
+const validationSnapshots=new ValidationSnapshots();
+async function checkSnapshot(world:WorldProject,single:boolean,build:string){
+  if(single){
+    // Match createWorkbenchApi.runValidate, including the synthetic selection map
+    // and the stricter exit checks used for a standalone level.
+    const {native,levelGroups,...ordinary}=world;
+    return validate(scopedWorld(ordinary,{mode:'single',levelIds:[ordinary.levels[0].id]}),true);
+  }
+  if(world.native){
+    const project=nativeDocument(world);
+    validateNativeWorld(project);
+    return nativeEngine({build}).validate(project);
+  }
+  return validateInBackground(world);
+}
 parentPort!.on('message',({id,method,value})=>{
+  if(method==='forget-validation'){validationSnapshots.drop(value);return;}
+  if(method==='validation-update'){
+    void validationSnapshots.check(value.owner,value.request,(world,single)=>checkSnapshot(world,single,value.build))
+      .then(result=>parentPort!.postMessage({id,value:result}),error=>parentPort!.postMessage({id,error:String(error)}));
+    return;
+  }
   if(method==='validate-background'){
     void validateInBackground(value).then(result=>parentPort!.postMessage({id,value:result}),error=>parentPort!.postMessage({id,error:String(error)}));
     return;

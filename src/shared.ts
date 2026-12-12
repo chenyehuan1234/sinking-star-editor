@@ -118,6 +118,7 @@ export interface EditorApi {
   regionObjectTurn?(bundle:RegionBundle,yaw:number,reverse:boolean,step?:import('./editor-math').QuickTurnStep):Promise<RegionBundle>;
   assemblyList():Promise<AssemblyItem[]>;
   assemblySave(bundle:RegionBundle):Promise<AssemblyItem>;
+  assemblyRename(id:string,name:string):Promise<void>;
   assemblyRemove(id:string):Promise<void>;
   assemblyImport():Promise<AssemblyItem|null>;
   assemblyExport(bundle:RegionBundle):Promise<void>;
@@ -145,6 +146,7 @@ export interface EditorApi {
   worldRecreations():Promise<WorldProject>;
   worldCreate():Promise<WorldProject>;
   worldValidate(w:WorldProject,background?:boolean):Promise<WorldIssue[]>;
+  validationUpdate?(request:import('./validation-delta').ValidationRequest):Promise<import('./validation-delta').ValidationResponse>;
   worldSave(w:WorldProject,saveAs?:boolean):Promise<{path:string;title?:string}|null>;
   worldStartup():Promise<WorldProject|null>;
   worldLoad():Promise<WorldProject|null>;

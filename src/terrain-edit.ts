@@ -7,7 +7,62 @@ export function planeNormal(plane:WorkPlane){const n=new Vector3();n.setComponen
 export function planeRectangle(a:Vec3,b:Vec3,plane:WorkPlane,limit=4096):Vec3[]{const[u,v,n]=axes[plane],loU=Math.min(Math.round(a[u]),Math.round(b[u])),hiU=Math.max(Math.round(a[u]),Math.round(b[u])),loV=Math.min(Math.round(a[v]),Math.round(b[v])),hiV=Math.max(Math.round(a[v]),Math.round(b[v]));if((hiU-loU+1)*(hiV-loV+1)>limit)throw Error(`一次最多编辑 ${limit} 格，请缩小区域`);const result:Vec3[]=[];for(let y=loV;y<=hiV;y++)for(let x=loU;x<=hiU;x++){const p=[...a]as Vec3;p[u]=x;p[v]=y;p[n]=Math.round(a[n]);result.push(p);}return result;}
 export class VoxelIndex{readonly cells=new Set<string>();readonly box=new Box3();constructor(cells:{x:number;y:number;z:number}[]){for(const p of cells){this.cells.add(`${p.x},${p.y},${p.z-1}`);this.box.expandByPoint(new Vector3(p.x-.5,p.y-.5,p.z-1));this.box.expandByPoint(new Vector3(p.x+.5,p.y+.5,p.z));}}
  has(p:Vec3){return this.cells.has(p.join(','));}
- hit(ray:Ray):{cell:Vec3;point:Vector3;normal:Vec3}|null{if(this.box.isEmpty())return null;const start=this.box.containsPoint(ray.origin)?ray.origin.clone():ray.intersectBox(this.box,new Vector3());if(!start)return null;const initial=start.distanceTo(ray.origin),p=ray.at(initial+1e-6,new Vector3()),cell:Vec3=[Math.floor(p.x+.5),Math.floor(p.y+.5),Math.floor(p.z)],step=ray.direction.toArray().map(n=>n>0?1:n<0?-1:0),delta=ray.direction.toArray().map(n=>n===0?Infinity:Math.abs(1/n)),next=cell.map((n,i)=>{const boundary=n+(i<2?-.5:0)+(step[i]>0?1:0);return step[i]===0?Infinity:(boundary-ray.origin.getComponent(i))/ray.direction.getComponent(i);});let t=initial,normal:Vec3=[0,0,0];let face=0,distance=Infinity;for(let i=0;i<3;i++)for(const edge of[this.box.min.getComponent(i),this.box.max.getComponent(i)])if(Math.abs(start.getComponent(i)-edge)<distance){distance=Math.abs(start.getComponent(i)-edge);face=i;}normal[face]=-step[face];for(let n=0;n<20000;n++){if(this.has(cell))return{cell:[...cell],point:ray.at(t,new Vector3()),normal};const axis=next[0]<=next[1]&&next[0]<=next[2]?0:next[1]<=next[2]?1:2;t=next[axis];if(!Number.isFinite(t))return null;cell[axis]+=step[axis];normal=[0,0,0];normal[axis]=-step[axis];next[axis]+=delta[axis];const at=ray.at(t+1e-6,new Vector3());if(!this.box.containsPoint(at))return null;}return null;}}
+ // Cells occupy half-open boxes. Touching only an edge/corner does not select it.
+ hit(ray:Ray):{cell:Vec3;point:Vector3;normal:Vec3}|null {
+  if(this.box.isEmpty())return null;
+  const origin=ray.origin.toArray(),dir=ray.direction.toArray();
+  if(![...origin,...dir].every(Number.isFinite)||!dir.some(Boolean))return null;
+  const lo=this.box.min.toArray(),hi=this.box.max.toArray();
+  let entry=-Infinity,exit=Infinity,face=0;
+  for(let a=0;a<3;a++){
+   if(dir[a]===0){if(origin[a]<lo[a]||origin[a]>=hi[a])return null;continue;}
+   const t0=(lo[a]-origin[a])/dir[a],t1=(hi[a]-origin[a])/dir[a];
+   const near=Math.min(t0,t1);
+   if(near>entry){entry=near;face=a;}
+   exit=Math.min(exit,Math.max(t0,t1));
+  }
+  let t=Math.max(0,entry);
+  if(t>=exit)return null;
+  // Starting inside a solid has no unique entry face. Use the backwards
+  // intersection with that cell, not the nearest face of the entire scene.
+  const start=ray.at(t,new Vector3()),cell:Vec3=[0,0,0];
+  const step=dir.map(Math.sign),next=[Infinity,Infinity,Infinity];
+  const offset=[.5,.5,0];
+  const crossing=(a:number)=>(cell[a]-offset[a]+(step[a]>0?1:0)-origin[a])/dir[a];
+  let cellEntry=-Infinity;
+  for(let a=0;a<3;a++){
+   const shifted=start.getComponent(a)+offset[a],nearest=Math.round(shifted);
+   // Computing origin + t*dir can lose precision near zero with a distant camera.
+   const tolerance=4*Number.EPSILON*Math.max(1,Math.abs(origin[a]),Math.abs(shifted));
+   const snap=step[a]!==0&&Math.abs(shifted-nearest)<=tolerance;
+   cell[a]=(snap?nearest-(step[a]<0?1:0):Math.floor(shifted))||0;
+   if(!step[a])continue;
+   next[a]=crossing(a);
+   if(entry<0){
+    const back=(cell[a]-offset[a]+(step[a]<0?1:0)-origin[a])/dir[a];
+    if(back>cellEntry){cellEntry=back;face=a;}
+   }
+  }
+  // A valid ±10000 project crosses at most 60003 grid planes. Keep a
+  // finite guard for malformed native bounds as well as degenerate numbers.
+  for(let visits=0;t<exit&&visits<65536;visits++){
+   if(this.has(cell)){
+    const normal:Vec3=[0,0,0];normal[face]=-step[face];
+    return {cell:[...cell],point:ray.at(t,new Vector3()),normal};
+   }
+   const boundary=Math.min(...next);
+   if(boundary>=exit||!Number.isFinite(boundary))break;
+   const tolerance=4*Number.EPSILON*Math.max(1,Math.abs(boundary));
+   let first=true;
+   for(let a=0;a<3;a++)if(Math.abs(next[a]-boundary)<=tolerance){
+    if(first){face=a;first=false;}
+    cell[a]+=step[a];next[a]=crossing(a);
+   }
+   t=boundary;
+  }
+  return null;
+ }
+}
 export function adjacentTerrainSide(index:VoxelIndex,ray:Ray,otherSurface?:Vector3):Vec3|undefined{
  const hit=index.hit(ray);
  if(!hit||hit.normal[2]||!hit.normal.some(Boolean))return;

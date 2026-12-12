@@ -236,7 +236,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
     for(const protectedRoot of [engine.gamePath,engine.campaigns.saves,engine.testRoot])if(protectedRoot&&directoriesOverlap(real,await fs.realpath(protectedRoot).catch(()=>protectedRoot)))throw Error('请选择游戏与存档目录之外的导入位置');
     const file=path.join(real,copy.id+(native?'.sstar-native-world.json':'.sstar-world.json'));
     await atomicWrite(file,json);
-    return (await library.inspect(await library.remember(file))).row;
+    return (await library.inspect(await library.rememberOpened(file))).row;
   }
   const handle=(name:string,fn:(host:ReturnType<ProjectWindows['homeOwner']>,...args:any[])=>unknown)=>ipcMain.handle('home:'+name,(event,...args)=>fn(windows.homeOwner(event),...args));
   async function worldForShare(document:WorldProject|Extract<ShareDesign,{format:'sinking-star-native-world'}>){
@@ -312,6 +312,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
   }
   async function removeProject(key:string,onlyLevel=false){
     const file=closedFile(key),previous=await recent();
+    await library.settings();
     const present=await fs.lstat(file).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
     if(present){
       if(!present.isFile()||present.isSymbolicLink())throw Error('工程文件已移动或替换，请先刷新列表');
@@ -999,7 +1000,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
       imageBytes(image,coverLimit);
       await downloads.thumbnailSave(key,{image},await downloads.signature(key));return;
     }
-    const key=await library.remember(tab.file),{row}=await library.inspect(key);
+    const key=await library.rememberOpened(tab.file),{row}=await library.inspect(key);
     await library.thumbnailSave(key,row.cover,{image});
   });
   ipcMain.handle('home:prepare',async(event,project:WorldProject,level?:string,image?:string|CommunityImage)=>{
@@ -1015,7 +1016,7 @@ export function registerHome(windows:ProjectWindows,library:HomeLibrary,service:
         replaySource={kind:'library',key};
         if(!cover)images.cover=(await downloads.thumbnail(key))?.image;
       }else{
-        const key=await library.remember(tab.file);
+        const key=await library.rememberOpened(tab.file);
         const row=(await library.inspect(key)).row;
         images=await projectImages(key,bundle.manifest,level??row.cover,cover);
         replaySource={kind:'project',key,level:row.singleLevel?undefined:level};

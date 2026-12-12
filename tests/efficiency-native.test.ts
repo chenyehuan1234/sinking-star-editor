@@ -1,5 +1,9 @@
 import {test} from 'node:test';
 import {PreviewSession} from '../src/renderer/preview-session';
+import {ValidationSession} from '../src/renderer/validation-session';
+import type {ValidationResponse} from '../src/validation-delta';
+import {withSceneParameters,withSceneCamera} from '../src/scene-project';
+import {nativeDocument} from '../src/native-project';
 import {createWorkbenchApi} from '../src/renderer/native-session';
 import {nativeWorkbench} from '../src/native-project';
 import type {NativeViewportPreviewRequest,NativeWorldIndex,NativeWorldProject} from '../src/v08-types';
@@ -159,6 +163,44 @@ test('native: 原版窗口合并后与同一范围的全量预览一致',{skip:!
       const expected:unknown=key==='terrain'?byCell(full.full.terrain):key==='entities'?byId(full.full.entities):full.full[key];
       assert.equal(sha256(stable(actual)??''),sha256(stable(expected)??''),key);
     }
+  }finally{await worker.dispose();}
+});
+
+test('native: 增量传输与独立完整校验逐项一致，单关保留严格出口检查，清理后恢复基线',{skip:!available||!fs.existsSync('dist/main/preview-worker.cjs')},async()=>{
+  const worker=new PreviewWorker(game,path.resolve('dist/main/preview-worker.cjs'));
+  try{
+    const w=exampleFixture('studio-v05',pkg,c),owner='qa';
+    const frames:string[]=[];
+    const unexpected=async()=>{throw Error('unexpected fallback');};
+    const session=new ValidationSession({runValidate:unexpected,worldValidate:unexpected,validationUpdate:request=>{
+      frames.push('world' in request?'full':'delta');
+      return worker.request<ValidationResponse>('validation-update',{owner,request,build:'native-test'});
+    }});
+    const first=w.levels[0];
+    const exit=applyProject(pkg!,first.project,c!).records.find(record=>record.type==='Door')!;
+    const a=withSceneParameters(w,first.id,[{kind:'properties',id:exit.id,values:{target_level:'missing_outside'}}]);
+    const b=withSceneCamera(a,first.id,{mode:'screens',screenSize:[10,10]},{columns:2,rows:2,start:[0,0]});
+    const edited={...b,map:{...b.map,entries:b.map.entries.map(entry=>({...entry,levelId:'missing'}))}};
+    for(const world of [w,a,b,edited,w]){
+      assert.deepEqual(await session.check(world,false),await worker.request('validate',world));
+    }
+    worker.dropValidation(owner);
+    assert.deepEqual(await session.check(w,false),await worker.request('validate',w));
+    for(const world of [w,a]){
+      const scoped=scopedWorld(world,{mode:'single',levelIds:[first.id]});
+      const issues=await session.check(world,true);
+      assert.deepEqual(issues,await worker.request('validate-run-scope',scoped));
+      if(world===a)assert.ok(issues.some(issue=>issue.message.includes('出口依赖范围外关卡 missing_outside')));
+    }
+    assert.deepEqual(frames,['full','delta','delta','delta','delta','delta','full','full','delta']);
+    const legacy:NativeWorldProject={format:'sinking-star-native-world',version:4,id:'0123456789ab',name:'audit',sourceHash:sha256(pkg!.buffer),sourceBuild:'native-test',base:'overworld',edits:{},levelEdits:{},assignments:[]};
+    const index=await worker.request<NativeWorldIndex>('native-index',{project:legacy,build:legacy.sourceBuild});
+    const native=nativeWorkbench(legacy,index);
+    for(const snapshot of [native,{...native,name:'updated'}]){
+      const reference=await worker.request('native-validate',{project:nativeDocument(snapshot),build:legacy.sourceBuild});
+      assert.deepEqual(await session.check(snapshot,false),reference);
+    }
+    assert.deepEqual(frames.slice(-2),['full','delta']);
   }finally{await worker.dispose();}
 });
 

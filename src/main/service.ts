@@ -1,4 +1,6 @@
 import {copyGameFiles} from './copy-progress';
+import {projectFileText} from './project-file-text';
+import type {ValidationRequest,ValidationResponse} from '../validation-delta';
 import {canReusePlaytestBuild,fileHash,type PlaytestAsset} from './playtest-reuse';
 import {PlaytestTiming} from './playtest-timing';
 import {registerMaterialResolver} from '../render-purpose';
@@ -175,9 +177,10 @@ export class EditorService {
     if(scoped.format==='sinking-star-world'){
       for(const l of scoped.levels){const file=applyProject(this.pkg,l.project,this.codec);for(const r of file.records.filter(r=>r.type==='Door'))for(const field of['target_level','switch_to_level_set']){const name=String(this.codec!.get(r,field,''));if(!name)continue;const match=source.format==='sinking-star-world'?source.levels.find(t=>name===`ed_${source.id}_${t.id}`||name===t.project.name):undefined;if(match&&!scoped.levels.some(t=>t.id===match.id))throw Error(`「${l.title}」的 ${field} 依赖未选关卡「${match.title}」，请一并导出`);if(match&&request.format==='runtime')l.project.operations.push({kind:'properties',id:r.id,values:{[field]:`ed_${scoped.id}_${match.id}`}});}}
     }
+    const designText=projectFileText(document,true);
     if(request.format==='project'){
       const file=await exportFilePath(parent,target);
-      await atomicWrite(file,JSON.stringify(document,null,2));return{path:file,files:1};
+      await atomicWrite(file,designText);return{path:file,files:1};
     }
     await this.verifySourceHash();let output:Buffer,resources:{source:string;target:string}[]=[],sceneData:Map<string,Buffer>|undefined;
     if(scoped.format==='sinking-star-world'){const result=this.compiler!.build(scoped);output=this.pkg.rebuild(result.changes);resources=[...result.resources];sceneData=result.sceneData;const pc=await fs.readdir(path.join(this.gamePath,'data-pc'));for(const l of scoped.levels){if(l.project.base?.kind==='blank')continue;const source=l.project.template,target=result.levelNames[l.id];for(const name of pc)if(name.startsWith(source+'_')&&name.endsWith('.texture'))resources.push({source:`data-pc/${name}`,target:`data-pc/${target}${name.slice(source.length)}`});}}
@@ -185,7 +188,7 @@ export class EditorService {
     const name=(source.name||'export').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,50)+'-'+Date.now(),out=path.join(parent,name),stage=out+'.tmp';await fs.mkdir(stage);
     try{const entries:{path:string;sha256:string}[]=[];const put=async(relative:string,data:Buffer|string)=>{if(relative.includes('..')||path.isAbsolute(relative))throw Error('导出资源路径无效');await atomicWrite(path.join(stage,relative),data);entries.push({path:relative,sha256:sha256(data)});};
       await put('data/levels.package',output);for(const [target,data] of sceneData??[])await put(target,data);for(const r of resources){const from=path.resolve(this.gamePath,r.source);if(!from.startsWith(this.gamePath+path.sep))throw Error('资源来源越界');try{await put(r.target,await fs.readFile(from));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
-      await put(document.format==='sinking-star-project'?'design.sstar.json':document.format==='sinking-star-world'?'design.sstar-world.json':'design.sstar-native-world.json',JSON.stringify(document,null,2));
+      await put(document.format==='sinking-star-project'?'design.sstar.json':document.format==='sinking-star-world'?'design.sstar-world.json':'design.sstar-native-world.json',designText);
       await put('README.txt','沉星之序编辑器原生运行数据\r\n需要匹配版本的原游戏资源。此文件夹不包含游戏程序或存档。请通过编辑器导入 design 工程并独立试玩，不要覆盖 Steam 原安装。\r\n单关表示本次自定义内容范围；levels.package 仍包含原生基础内容。\r\n');
       await atomicWrite(path.join(stage,'manifest.json'),JSON.stringify({format:'sstar-runtime-export',version:1,sourceHash:this.sourceHash,sourceBuild:this.build,scope:request.scope,files:entries},null,2));await fs.rename(stage,out);return{path:out,files:entries.length+1,hash:sha256(output)};
     }catch(e){await fs.rm(stage,{recursive:true,force:true});throw e;}
@@ -344,8 +347,9 @@ export class EditorService {
     const source=await fs.readFile(path.join(this.gamePath,'data/levels.package'));
     if(sha256(source)!==this.sourceHash)throw new Error('源包哈希已变化，构建停止');
     const output=this.pkg.rebuild(buildChanges(this.pkg,p,this.codec)),name=`${p.name}-${Date.now()}`;
+    const designText=projectFileText(p,true);
     const out=path.join(this.workspace,'exports',name+'.package');await atomicWrite(out,output);
-    await atomicWrite(path.join(this.workspace,'exports',name+'.sstar.json'),JSON.stringify(p,null,2));
+    await atomicWrite(path.join(this.workspace,'exports',name+'.sstar.json'),designText);
     return {path:out,hash:sha256(output)};
   }
   async assertStopped(){
@@ -592,7 +596,18 @@ export class EditorService {
     await (timing?timing.measure('buildAndDeploy',build):build());
     return '已部署完整世界到试玩副本';
   }
-  async nativeBuild(project:NativeWorldProject){await this.unchanged();await this.verifySourceHash();const worker=await this.previewWorker();if(!worker)throw Error('请先构建编辑器后台');validateNativeWorld(project);const result=project.version===5||Object.values(project.edits).some(ops=>ops.length)||Object.values(project.levelEdits).some(ops=>ops.length)?await worker.request<{buffer:Uint8Array;changed:string[]}>('native-build',{project,build:this.build}):{buffer:this.pkg.buffer,changed:[]},file=path.join(this.workspace,'exports','native-world-'+project.id+'-'+Date.now()+'.package');const buffer=Buffer.from(result.buffer.buffer,result.buffer.byteOffset,result.buffer.byteLength);await atomicWrite(file,buffer);await atomicWrite(path.join(path.dirname(file),path.basename(file,'.package')+'.sstar-native-world.json'),JSON.stringify(project,null,2));return{path:file,hash:sha256(buffer),changed:result.changed};}
+  async nativeBuild(project:NativeWorldProject){
+    await this.unchanged();await this.verifySourceHash();
+    const worker=await this.previewWorker();if(!worker)throw Error('请先构建编辑器后台');
+    validateNativeWorld(project);
+    const designText=projectFileText(project,true);
+    const result=project.version===5||Object.values(project.edits).some(ops=>ops.length)||Object.values(project.levelEdits).some(ops=>ops.length)?await worker.request<{buffer:Uint8Array;changed:string[]}>('native-build',{project,build:this.build}):{buffer:this.pkg.buffer,changed:[]};
+    const file=path.join(this.workspace,'exports','native-world-'+project.id+'-'+Date.now()+'.package');
+    const buffer=Buffer.from(result.buffer.buffer,result.buffer.byteOffset,result.buffer.byteLength);
+    await atomicWrite(file,buffer);
+    await atomicWrite(path.join(path.dirname(file),path.basename(file,'.package')+'.sstar-native-world.json'),designText);
+    return{path:file,hash:sha256(buffer),changed:result.changed};
+  }
   async worldCreate(){await this.unchanged();return newWorld(this.sourceHash,this.build);}
   async upgradeWorldEntries(w:WorldProject){if(w.native)return w;await this.checkWorld(w);if(!w.map.objects?.length||w.sourceEvidence?.history?.length)return w;return migrateEntrances(w,this.compiler!.previewMap(w),this.codec!);}
   private async exampleFile(name:string){await this.unchanged();if(!this.codec)throw Error('示例需要可解析的原游戏');const recipe=JSON.parse(await fs.readFile(path.join(path.dirname(this.workerFile),'../examples',name+'.recipe.json'),'utf8'));const w=materializeExample(recipe,this.pkg,this.codec,this.sourceHash,this.build);this.compiler!.build(w);return w;}
@@ -600,6 +615,15 @@ export class EditorService {
   async worldStudioExample(){return this.exampleFile('studio-v07');}
   async worldRecreations(){return this.exampleFile('native-replicas');}
   async worldPrefabs(){await this.unchanged();if(!this.codec)throw new Error('机关库需要反射信息');return prefabs(this.pkg,this.codec);}
+  dropValidation(owner:string){this.previews?.dropValidation(owner);}
+  async validationUpdate(request:ValidationRequest,owner:string):Promise<ValidationResponse>{
+    if(!request||typeof request.single!=='boolean'||!owner)throw Error('预览请求无效');
+    await this.unchanged();
+    if(!this.compiler||!this.codec)throw Error('当前游戏缺少已验证的类型信息');
+    const worker=await this.previewWorker();
+    if(!worker)return {needsWorld:true};
+    return worker.request('validation-update',{owner,request,build:this.build});
+  }
   async worldValidate(w:WorldProject,checkExits=false,background=false):Promise<WorldIssue[]>{if(w.native)return this.nativeValidate(nativeDocument(w));
     if(background&&!checkExits){
       await this.unchanged();
@@ -613,7 +637,14 @@ export class EditorService {
     for(const l of w.levels){try{const f=compatiblePreview(l.project,p=>applyProject(this.pkg,p,this.codec));if(allowed)issues.push(...outOfScopeExits(this.codec!,f,l,allowed));for(const message of f.replayIssues??[])issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});issues.push(...mechanismIssues(this.codec!,f).map(i=>({...i,levelId:l.id,message:l.title+'：'+i.message})));if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少主角`});if(l.project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:`${l.title}：缺少出口`});for(const error of validateReferences(this.codec!,f))issues.push({severity:'error',levelId:l.id,entityId:Number(error.match(/#(\d+)/)?.[1])||undefined,message:`${l.title}：${error}`});}catch(e){issues.push({severity:'error',levelId:l.id,message:`${l.title}：${String(e)}`});}}
     return issues;
   }
-  async worldBuild(w:WorldProject){await this.checkWorld(w);await this.verifySourceHash();const b=this.compiler!.build(w),output=this.pkg.rebuild(b.changes),name=`world-${w.id}-${Date.now()}`,out=path.join(this.workspace,'exports',name+'.package');await atomicWrite(out,output);await atomicWrite(path.join(this.workspace,'exports',name+'.sstar-world.json'),JSON.stringify(w,null,2));return{path:out,hash:sha256(output)};}
+  async worldBuild(w:WorldProject){
+    await this.checkWorld(w);await this.verifySourceHash();
+    const designText=projectFileText(w,true);
+    const b=this.compiler!.build(w),output=this.pkg.rebuild(b.changes),name=`world-${w.id}-${Date.now()}`,out=path.join(this.workspace,'exports',name+'.package');
+    await atomicWrite(out,output);
+    await atomicWrite(path.join(this.workspace,'exports',name+'.sstar-world.json'),designText);
+    return{path:out,hash:sha256(output)};
+  }
   async worldDeploy(w:WorldProject,quickEntry?:string,timing?:PlaytestTiming,playtest?:{checkExits:boolean;remember:boolean;validate?:()=>Promise<void>}){
     await this.checkWorld(w);
     await (timing?timing.measure('sourceCheck',()=>this.checkDeploymentSource()):this.checkDeploymentSource());

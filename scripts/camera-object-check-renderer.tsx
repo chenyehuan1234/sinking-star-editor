@@ -11,7 +11,7 @@ async function until(f:()=>unknown,label:string){for(let n=0;n<500;n++){if(f())r
 const count=()=>probe.level().camera.controls.length+probe.level().camera.regions.length;
 async function saved(){executeCommand('save');await wait(350);return(await window.uiCheck.saved()).levels.find((l:any)=>l.id==='camera_blank').project;}
 const control=(label:string)=>document.querySelector<HTMLButtonElement>('[aria-label="'+label+'"]')!;
-async function create(kind:string){const n=count();if(kind==='play'||kind==='overview'){control('新建镜头').click();await wait(50);control(kind==='play'?'新建正常游玩镜头':'新建地图总览镜头').click();}else{document.querySelector<HTMLDetailsElement>('[data-camera-section="regions"]')!.open=true;await wait(80);const select=document.querySelector<HTMLSelectElement>('[aria-label="新建控制区域类别"]')!;select.value=kind;select.dispatchEvent(new Event('change',{bubbles:true}));await wait(50);control('新建控制区域').click();}await until(()=>count()===n+1,'创建 '+kind);await wait(100);const p=await saved();return p.camera.edits.at(-1);}
+async function create(kind:string){const n=count();if(kind==='play'||kind==='overview'){control('新建镜头').click();await wait(50);control(kind==='play'?'新建正常游玩镜头':'新建地图总览镜头').click();}else{document.querySelector<HTMLDetailsElement>('[data-camera-section="regions"]')!.open=true;await wait(80);const select=document.querySelector<HTMLSelectElement>('[aria-label="新建控制区域类别"]')!;select.value=kind;select.dispatchEvent(new Event('change',{bubbles:true}));await wait(50);control('新建控制区域').click();}await until(()=>count()===n+1,'创建 '+kind);await wait(100);const p=await saved();return p.camera.edits.findLast((edit:any)=>edit.kind==='clone');}
 
 localStorage.clear();createRoot(document.getElementById('root')!).render(<StudioApp onViewportProbe={p=>{probe=p;}}/>);
 async function run(){
@@ -23,7 +23,7 @@ async function run(){
   const edit=await create(kind);for(const id of Object.values(edit.ids)as number[]){assert(!ids.has(id),kind+' 新建使用独立编号');ids.add(id);}
  }
  assert(count()===base+5,'五种对象通过真实新建按钮连续创建成功');
- const before=await saved(),last=before.camera.edits.at(-1),removed=last.ids[last.sourceId];
+ const before=await saved(),last=before.camera.edits.findLast((edit:any)=>edit.kind==='clone'),removed=last.ids[last.sourceId];
  control('删除控制区域').click();await wait(60);Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='删除并解除相机引用')!.click();await until(()=>count()===base+4,'删除区域');await wait(150);
  assert(!probe.level().camera.regions.some((r:any)=>r.id===removed),'删除区域后立即从列表和场景移除');
  const next=await create('overview-region');assert(next.ids[next.sourceId]!==removed,'删除再新建不会复用历史区域编号');
