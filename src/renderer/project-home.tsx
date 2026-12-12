@@ -21,7 +21,10 @@ import {communityImage} from './community-images';
 import {ShareSourcePicker} from './share-source-picker';
 import {renderCompactThumbnail,renderScenePreview,withDeadline} from './scene-preview';
 import {Icon} from './studio-ui';
+import {homeOverview} from '../home-overview';
+import {WorkshopIsland} from './workshop-island';
 import './workbench-home.css';
+import './desktop-home.css';
 
 type CommunityPage='community'|'published'|'suggestions';
 type Page='local'|'library'|CommunityPage;
@@ -67,6 +70,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
   const [playBusy,setPlayBusy]=useState(false),launching=useRef(false);
   const [picking,setPicking]=useState<{key:string;ids:string[]}|null>(null);
   const [collected,setCollected]=useState<{key:string;result:LibraryAddResult}|null>(null);
+  const moreTrigger=useRef<HTMLButtonElement>(null),searchInput=useRef<HTMLInputElement>(null);
   const [menu,setMenu]=useState(false),[draft,setDraft]=useState<ShareDraft|null>(null);
   const [workspaceSettings,setWorkspaceSettings]=useState(false);
   const [indexWarning,setIndexWarning]=useState('');
@@ -119,12 +123,15 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
     return ()=>window.clearTimeout(timer);
   },[playStatus,playBusy,playError]);
   useLayoutEffect(()=>{
-    if(!query&&page==='local'&&previousScroll.current!==null&&scroller.current){
+    if(!query.trim()&&page==='local'&&previousScroll.current!==null&&scroller.current){
       scroller.current.scrollTop=previousScroll.current;previousScroll.current=null;
     }
   },[query,page]);
   function changeQuery(value:string){
-    if(!query.trim()&&value.trim())previousScroll.current=scroller.current?.scrollTop??0;
+    if(!query.trim()&&value.trim()&&scroller.current){
+      previousScroll.current=scroller.current.scrollTop;
+      scroller.current.scrollTop=0;
+    }
     setSearchOpened({});setQuery(value);
   }
   async function action(cmd:()=>Promise<void>){
@@ -255,6 +262,11 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       <button type="button" aria-haspopup="dialog" onClick={()=>setSolution({source,title})}><Icon name="cube"/>{uiText('在编辑器预览解法')}</button>
     </>;
   }
+  const {latest,projects,standalone}=useMemo(()=>homeOverview(entries),[entries]);
+  const searching=Boolean(query.trim());
+  function clearSearch(){changeQuery('');searchInput.current?.focus();}
+  function showMyLevels(){setLibraryFilter('local');setDownloadQuery('');setPage('library');}
+  function addDirectory(){void action(async()=>{if(await api.addDirectory())await load();});}
   const filtered=useMemo(()=>entries.filter(entry=>!entry.singleLevel).map(entry=>({entry,match:matchDirectory(directories[entry.key]?.levels??[],directories[entry.key]?.groups,query,[entry.name])})).filter(({match})=>match.rootMatch||match.count),[entries,directories,query]);
   const {folders,membership}=libraryGroups.value;
   const folderNames=new Map(folders.map(folder=>[folder.id,folder.name]));
@@ -398,13 +410,15 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
         <div className="hub-empty"><Icon name="cube" size={30}/><h2>{downloadQuery?uiText('找不到匹配的关卡'):uiText('这里还没有关卡')}</h2></div>}
     </section>
     :<section className="hub-main hub-local-projects" aria-labelledby="my-projects-title">
-      <header className="hub-header"><div><h1 id="my-projects-title">{uiText("我的工程")}</h1><p>{entries.filter(entry=>!entry.missing&&!entry.singleLevel).length}{uiText(" 个本地工程")}</p></div><div className="hub-actions">
+      <header className="hub-header"><h1 id="my-projects-title">{uiText("我的工程")}</h1><div className="hub-actions">
         <button className="hub-button" onClick={()=>onAction('open')}><Icon name="folder"/>{uiText("打开")}</button>
         <HomeImportMenu disabled={busy||zipBusy} onAi={()=>setAiImport(true)} onZip={()=>void importZip()} onFile={()=>void action(async()=>{const item=await api.importFile();if(item){await load();if(item.singleLevel){setLibraryFilter('local');setPage('library');}else setSelected(item);}})}/>
         <button className="hub-button" onClick={()=>onAction('new-level')}><Icon name="plus"/>{uiText("新建单关")}</button>
         <button className="hub-primary" onClick={()=>onAction('new')}><Icon name="plus"/>{uiText("新建工程")}</button>
-        <div className="hub-menu"><button className="hub-icon" aria-label={uiText("更多工程操作")} title={uiText("更多工程操作")} aria-expanded={menu} onClick={()=>setMenu(v=>!v)}><Icon name="more"/></button>{menu&&<div className="hub-popover" onKeyDown={e=>{if(e.key==='Escape')setMenu(false);}}>
-          <button onClick={()=>{setMenu(false);void action(async()=>{if(await api.addDirectory())await load();});}}><Icon name="folder"/>{uiText("添加工程目录")}</button>
+        <div className="hub-menu" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setMenu(false);}}
+          onKeyDown={event=>{if(menu&&event.key==='Escape'){event.stopPropagation();setMenu(false);moreTrigger.current?.focus();}}}>
+          <button ref={moreTrigger} className="hub-icon" aria-label={uiText("更多工程操作")} title={uiText("更多工程操作")} aria-expanded={menu} onClick={()=>setMenu(v=>!v)}><Icon name="more"/></button>{menu&&<div className="hub-popover">
+          <button disabled={busy} onClick={()=>{setMenu(false);addDirectory();}}><Icon name="folder"/>{uiText("添加工程目录")}</button>
           <button onClick={()=>{setMenu(false);onAction('native');}}><Icon name="world"/>{uiText("导入原版世界")}</button>
           <button onClick={()=>{setMenu(false);void load();}}><Icon name="refresh"/>{uiText("刷新工程列表")}</button>
         </div>}</div>
@@ -414,21 +428,60 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
       {playback}
       {zipBusy&&<p className="hub-message" role="status">{uiText('正在导入 AI 压缩包…')}</p>}
       {selected&&<div className="hub-card hub-row"><strong>{uiText("已导入 ")}{selected.name}</strong><button className="hub-button" onClick={()=>void action(()=>api.openImported(selected.key))}>{uiText("打开工程 ")}<Icon name="chevron"/></button><button className="hub-icon" aria-label={uiText("关闭导入提示")} onClick={()=>setSelected(null)}><Icon name="close"/></button></div>}
-      <div className="hub-catalog-rail hub-local-rail"><label className="hub-search"><Icon name="search"/><input aria-label={uiText("搜索工程、分组或关卡")} placeholder={uiText("搜索工程、分组或关卡")} value={query} onChange={e=>changeQuery(e.target.value)}/></label><HubViewControl columns={columns} onChange={setColumns}/>{query&&<button className="hub-icon" aria-label={uiText("清除搜索")} onClick={()=>changeQuery('')}><Icon name="close"/></button>}</div>
+      {!searching&&(latest||(!loading&&!error&&!indexWarning&&!entries.length))&&
+        <section className="workshop-feature" aria-labelledby="workshop-title">
+          <WorkshopIsland/>
+          <div className="workshop-copy">
+            {latest?<><div className="workshop-kicker"><Icon name="clock"/>{uiText("最近修改")} · {new Date(latest.modified).toLocaleDateString(language)}</div>
+              <h2 id="workshop-title" title={latest.name}><span>{latest.name}</span><small>{latest.singleLevel?uiText("单关"):uiText("工程")}</small></h2>
+              <div className="hub-actions">
+                <button type="button" className="hub-primary" disabled={busy} onClick={()=>void action(()=>api.open(latest.key))}>{uiText("继续编辑")}<Icon name="chevron"/></button>
+                {latest.singleLevel&&<button type="button" className="workshop-link" onClick={showMyLevels}>{uiText("查看我的关卡")}</button>}
+              </div>
+            </>:<>
+              <div className="workshop-kicker"><Icon name="cube"/>{uiText("关卡工作台")}</div>
+              <h2 id="workshop-title">{uiText("从一个谜题开始")}</h2>
+              <p>{uiText("用单关试验机关，或在工程里把关卡连成世界。")}</p>
+              <button type="button" className="hub-primary" onClick={()=>onAction('new-level')}>{uiText("创建第一个单关")}<Icon name="chevron"/></button>
+            </>}
+          </div>
+        </section>}
+      <div className="hub-catalog-rail hub-local-rail">
+        <h2 aria-live="polite">{searching?uiText("搜索结果"):uiText("本地工程")}<span>{searching?filtered.length:projects}</span></h2>
+        <label className="hub-search"><Icon name="search"/><input ref={searchInput} aria-label={uiText("搜索工程、分组或关卡")} placeholder={uiText("搜索工程、分组或关卡")}
+          value={query} onChange={e=>changeQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing)clearSearch();}}/></label>
+        {query&&<button className="hub-icon" aria-label={uiText("清除搜索")} onClick={clearSearch}><Icon name="close"/></button>}
+        <HubViewControl columns={columns} onChange={setColumns}/>
+      </div>
       {loading&&!entries.length&&<p className="hub-message" role="status">{uiText("正在读取工程…")}</p>}
-      {!loading&&!filtered.length&&<div className="hub-empty"><Icon name="folder" size={30}/><h2>{query?uiText("找不到匹配的工程或关卡"):uiText("这里还没有工程")}</h2></div>}
+      {!loading&&!filtered.length&&(searching||(!error&&!indexWarning))&&<div className="hub-empty">
+        <Icon name={searching?'search':'folder'}/>
+        <div><h2>{searching?uiText("找不到匹配的工程或关卡"):uiText("这里还没有工程")}</h2>
+          {!searching&&<p>{standalone?uiText("独立单关保存在「关卡库 → 我的关卡」。"):uiText("已有工程？添加所在目录即可在这里管理。")}</p>}
+        </div>
+        {searching?<button className="hub-button" onClick={clearSearch}>{uiText("显示全部工程")}</button>
+          :<button className="hub-button" disabled={busy} onClick={addDirectory}><Icon name="plus"/>{uiText("添加工程目录")}</button>}
+      </div>}
       <div className="hub-projects">{filtered.map(({entry,match})=>{
-        const open=query.trim()?searchOpened[entry.key]??(!match.rootMatch&&match.count>0):opened.includes(entry.key);
+        const count=entry.directoryPending?directories[entry.key]?.levels.length||'…':entry.count;
+        const modified=new Date(entry.modified).toLocaleDateString(language);
+        const open=searching?searchOpened[entry.key]??(!match.rootMatch&&match.count>0):opened.includes(entry.key);
         const picked=picking?.key===entry.key?picking.ids:null;
         const result=collected?.key===entry.key?collected.result:null;
-        return <article className="hub-project" key={entry.key}>
+        return <article className="hub-project" key={entry.key} data-missing={entry.missing||undefined}>
           <div className="hub-project-row hub-project-with-cover">
             {entry.missing?<span className="hub-cover-grid hub-cover"><Icon name="warning" size={22}/></span>:<ProjectCover id={entry.key} level={entry.cover} revision={entry.modified+revision} alt={entry.name}/>}
-            <button className="hub-row-toggle" aria-expanded={open} disabled={entry.missing} onClick={()=>expand(entry,!open)}><span className="hub-project-text"><strong>{entry.name}</strong><small>{entry.missing?uiText("工程文件已移动或删除"):uiText("{0} 关 · {1}", entry.directoryPending?directories[entry.key]?.levels.length||'…':entry.count, new Date(entry.modified).toLocaleDateString(language))}{query&&!match.rootMatch&&uiText(" · {0} 个匹配", match.count)}</small></span><Icon name={open?'down':'chevron'} size={16}/></button>
+            <button className="hub-row-toggle" aria-expanded={open} disabled={entry.missing} onClick={()=>expand(entry,!open)}>
+              <span className="hub-project-text"><strong title={entry.name}>{entry.name}</strong>
+                <small>{entry.missing?uiText("工程文件已移动或删除"):count===1?uiText("1 关 · {0}",modified):uiText("{0} 关 · {1}",count,modified)}
+                  {searching&&!match.rootMatch&&uiText(" · {0} 个匹配",match.count)}</small>
+              </span>
+              {!entry.missing&&<Icon name={open?'down':'chevron'} size={16}/>}
+            </button>
             <div className="hub-actions hub-project-actions">
               {!entry.missing&&previewButton(entry.key,entry.singleLevel?entry.cover:'world',entry.singleLevel?entry.name:uiText('{0} · 大地图',entry.name),'project')}
               {!entry.missing&&projectPlayButton(entry.key,entry.singleLevel?entry.name:uiText('{0} · 大地图',entry.name))}
-              {!entry.missing&&<button className="hub-icon" title={entry.singleLevel?uiText("打开单关"):uiText("打开工程")} aria-label={(entry.singleLevel?uiText("打开单关 "):uiText("打开工程 "))+entry.name} onClick={()=>void action(()=>api.open(entry.key))}><Icon name="folder"/></button>}
+              {!entry.missing&&<button className="hub-button workshop-open" title={uiText("打开工程")} aria-label={uiText("打开工程 ")+entry.name} disabled={busy} onClick={()=>void action(()=>api.open(entry.key))}>{uiText("打开")}<Icon name="chevron"/></button>}
               <HubActionMenu title={entry.name}>
                 {!entry.missing&&publishButton({kind:'project',key:entry.key},entry.name)}
                 {managementButtons('project',entry)}
@@ -444,7 +497,7 @@ export function ProjectHome({active,onAction}:{active:boolean;onAction:(command:
             </div>}
             {result&&<div className="hub-message" role="status">
               <div className="hub-actions"><span>{result.saved>0?uiText("已收录 {0} 关", result.saved):uiText("本次没有关卡加入")}</span>
-                {result.saved>0&&<button className="hub-button" onClick={()=>{setLibraryFilter('local');setDownloadQuery('');setPage('library');}}>{uiText("查看我的关卡")}</button>}</div>
+                {result.saved>0&&<button className="hub-button" onClick={showMyLevels}>{uiText("查看我的关卡")}</button>}</div>
               {result.failed.length>0&&<ul>{result.failed.map(item=><li key={item.id}>{item.title}：{uiMessage(item.reason)}</li>)}</ul>}
             </div>}
             {match.sections.length?<GroupedLevels sections={match.sections} query={query} reveal={Boolean(query.trim()&&!match.rootMatch)} openKeys={groups[entry.key]}

@@ -1,0 +1,190 @@
+/* The public community shares the hub components, but not the desktop chrome. */
+.hub-shell.hub-desktop {
+  --hub-bg: #10181f;
+  --hub-panel: #18242d;
+  --hub-surface: #20303a;
+  --hub-line: #2d3d47;
+  --hub-text: #f0f2ec;
+  --hub-muted: #a3b5be;
+  --hub-accent: #86d1c6;
+  --hub-active: #223c40;
+  --workshop-nav: #141e26;
+  --workshop-gold: #f3c175;
+  --workshop-gold-hover: #ffd495;
+  --workshop-gold-ink: #2c2011;
+}
+[data-theme=light] .hub-shell.hub-desktop {
+  --hub-bg: #f4f3ed;
+  --hub-panel: #fffefa;
+  --hub-surface: #fffefa;
+  --hub-line: #d8dcd7;
+  --hub-text: #192f34;
+  --hub-muted: #51646c;
+  --hub-accent: #176861;
+  --hub-active: #dcece5;
+  --workshop-nav: #fbfaf6;
+}
+.hub-desktop .hub-nav { background: var(--workshop-nav); overflow-y: auto; }
+.hub-desktop .hub-brand-mark {
+  position: relative; color: var(--hub-accent); border: 0; background: transparent;
+}
+.hub-desktop .hub-brand-mark svg { width: 33px; height: 33px; }
+.hub-desktop .hub-brand-mark::after {
+  content: ""; position: absolute; top: 0; right: -1px;
+  width: 12px; height: 14px; background: #e9ae50;
+  clip-path: polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);
+}
+:lang(en).hub-desktop .hub-brand strong { letter-spacing: 0; font-size: 14px; line-height: 1.35; }
+.hub-desktop .hub-nav nav button { border-radius: 9px; gap: 13px; }
+.hub-desktop .hub-nav nav button:hover { background: var(--hub-surface); }
+.hub-desktop .hub-nav nav button[aria-current] {
+  background: var(--hub-active); color: var(--hub-accent); border-color: transparent; font-weight: 600;
+}
+.hub-desktop .hub-nav-footer { gap: 8px; }
+.hub-desktop .hub-appearance {
+  margin: 0; padding: 12px 6px 0; border-top: 1px solid var(--hub-line); justify-content: space-between;
+}
+.hub-desktop .hub-appearance .hub-icon {
+  border-color: transparent; background: transparent; color: var(--hub-muted);
+}
+.hub-desktop .hub-local-projects {
+  padding: clamp(22px,3.6vh,40px) clamp(24px,4vw,64px) 48px;
+  max-width: 1460px; gap: 18px; container-type: inline-size;
+}
+.hub-desktop .hub-local-projects .hub-header {
+  border: 0; padding: 0; gap: 14px; flex-wrap: wrap;
+}
+.hub-desktop .hub-local-projects .hub-header h1 {
+  font-size: clamp(24px,2.1vw,30px); letter-spacing: .005em;
+}
+.hub-desktop .hub-local-projects .hub-header .hub-actions { margin-inline-start: auto; }
+.hub-desktop .hub-local-projects .hub-header :is(.hub-button,.hub-icon,.hub-primary) {
+  min-height: 38px; border-radius: 9px;
+}
+.hub-desktop .hub-local-projects :is(.hub-header,.workshop-copy) .hub-primary {
+  font-weight: 650; border: 0; background: var(--workshop-gold); color: var(--workshop-gold-ink);
+  padding-inline: 17px; border-radius: 9px;
+}
+.hub-desktop .hub-local-projects :is(.hub-header,.workshop-copy) .hub-primary:hover {
+  background: var(--workshop-gold-hover); color: var(--workshop-gold-ink);
+}
+.hub-desktop .workshop-feature {
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 16px;
+  display: flex; align-items: center; min-height: clamp(174px,21cqw,230px);
+  padding: clamp(20px,2.6cqw,36px) clamp(24px,3.4cqw,52px);
+  color: #f4f5ee; box-shadow: inset 0 0 0 1px #88ccc02e;
+  background: radial-gradient(ellipse at 77% 65%,#245158 0%,transparent 49%),
+    linear-gradient(108deg,#1e3941,#162d36 62%,#132733);
+}
+.hub-desktop .workshop-feature::before {
+  content: ""; position: absolute; inset: 0; z-index: -2;
+  background: radial-gradient(#9fcece3b 1px,transparent 1.3px) 50% 50% / 21px 21px;
+  mask-image: linear-gradient(90deg,transparent 14%,black 55%,#0007);
+}
+.hub-desktop .workshop-island {
+  position: absolute; z-index: -1; top: 50%; right: 0; transform: translateY(-50%);
+  width: 60%; height: 106%; pointer-events: none;
+}
+.hub-desktop .workshop-copy { width: 52%; min-width: 0; }
+.hub-desktop .workshop-kicker {
+  display: flex; align-items: center; gap: 8px; color: #9fe1d6; font-size: 13px;
+  letter-spacing: .04em; font-weight: 500; font-variant-numeric: tabular-nums;
+}
+.hub-desktop .workshop-kicker svg { width: 16px; height: 16px; }
+.hub-desktop .workshop-copy h2 {
+  display: flex; align-items: center; gap: 14px; margin: 9px 0 21px;
+  font-size: clamp(25px,3cqw,38px); font-weight: 650; line-height: 1.28; letter-spacing: .01em;
+}
+.hub-desktop .workshop-copy h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-desktop .workshop-copy h2 small {
+  color: #b8e8df; font-weight: 500; font-size: 12px; padding: 3px 8px;
+  border: 1px solid #86d1c654; border-radius: 6px; white-space: nowrap;
+}
+.hub-desktop .workshop-copy p { color: #c6d8d9; margin: -12px 0 16px; }
+.hub-desktop .workshop-copy .hub-actions { gap: 8px 20px; }
+.hub-desktop .workshop-copy .hub-primary { min-height: 38px; gap: 14px; }
+.hub-desktop .workshop-link {
+  background: transparent; border: 0; color: #b8e8df; padding: 7px 0; cursor: pointer;
+}
+.hub-desktop .workshop-link:hover { color: white; text-decoration: underline; }
+.hub-desktop .workshop-feature button:focus-visible { outline-color: white; }
+
+.hub-desktop .hub-local-rail { border: 0; padding: 4px 0 0; gap: 10px; }
+.hub-desktop .hub-local-rail h2 {
+  display: flex; align-items: center; gap: 10px; margin: 0 auto 0 0; font-size: 18px; font-weight: 600;
+}
+.hub-desktop .hub-local-rail h2 span {
+  font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 500; color: var(--hub-accent);
+  background: var(--hub-active); border-radius: 7px; padding: 1px 8px;
+}
+.hub-desktop .hub-local-rail .hub-search {
+  width: clamp(300px,32cqw,380px); max-width: 100%; gap: 2px; border-radius: 9px;
+}
+.hub-desktop .hub-local-rail .hub-search:focus-within { box-shadow: 0 0 0 2px var(--hub-active); }
+.hub-desktop .hub-local-rail .hub-control-select {
+  min-height: 39px; border: 1px solid var(--hub-line); background: var(--hub-panel); border-radius: 9px;
+}
+.hub-desktop .hub-local-rail .hub-control-select:is(:hover,[aria-expanded=true]) { background: var(--hub-active); }
+.hub-desktop .hub-local-projects .hub-projects { gap: 10px; }
+.hub-desktop .hub-project { border-radius: 12px; }
+.hub-desktop .hub-project:has(.hub-row-toggle[aria-expanded=true]) { border-color: var(--hub-accent); }
+.hub-desktop .hub-project-row { gap: 18px; padding: 11px 16px 11px 11px; }
+.hub-desktop .hub-project-row > .hub-cover,
+.hub-desktop .hub-project-row > .hub-cover-holder .hub-cover {
+  width: clamp(106px,12cqw,144px); height: auto; aspect-ratio: 16/9; border-radius: 7px;
+}
+.hub-desktop .hub-project[data-missing] .hub-cover { background: var(--hub-active); color: var(--hub-muted); }
+.hub-desktop .hub-project[data-missing] .hub-row-toggle { opacity: 1; color: var(--hub-muted); }
+.hub-desktop .hub-row-toggle { padding-block: 8px; gap: 7px; }
+.hub-desktop .hub-row-toggle:not(:disabled):hover strong { color: var(--hub-accent); }
+.hub-desktop .hub-project-text { gap: 5px; }
+.hub-desktop .hub-project-text small { font-size: 13px; font-variant-numeric: tabular-nums; }
+.hub-desktop .hub-project-actions { gap: 5px; }
+.hub-desktop .hub-project-actions > .hub-icon,
+.hub-desktop .hub-project-actions > .hub-grid-menu > .hub-icon {
+  background: transparent; border-color: transparent; color: var(--hub-muted); width: 36px;
+}
+.hub-desktop .hub-project-actions .hub-icon:hover { background: var(--hub-active); color: var(--hub-accent); }
+.hub-desktop .workshop-open { margin-inline-start: 6px; background: var(--hub-active); color: var(--hub-accent); border-color: transparent; }
+.hub-desktop .workshop-open svg { width: 15px; height: 15px; }
+.hub-desktop .workshop-open:hover { border-color: var(--hub-accent); }
+.hub-desktop .hub-local-projects .hub-empty {
+  min-height: 126px; padding: 24px 28px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+}
+.hub-desktop .hub-local-projects .hub-empty h2 { font-size: 16px; }
+.hub-desktop .hub-local-projects .hub-empty p { margin: 5px 0 0; }
+.hub-desktop .hub-local-projects .hub-empty .hub-button { margin-inline-start: auto; }
+
+@media (min-width:781px) and (max-height:670px) {
+  .hub-desktop .hub-nav { padding-block: 16px; gap: 18px; }
+  .hub-desktop .hub-nav nav { gap: 2px; }
+  .hub-desktop .hub-nav nav button { min-height: 37px; padding-block: 6px; }
+  .hub-desktop .hub-local-projects { padding-block-start: 18px; gap: 13px; }
+  .hub-desktop .workshop-feature { min-height: 150px; padding-block: 16px; }
+  .hub-desktop .workshop-copy h2 { margin-block: 5px 16px; }
+}
+@media (max-width:780px) {
+  .hub-desktop .hub-nav { position: static; flex-wrap: wrap; overflow: visible; }
+  .hub-desktop .hub-nav > nav { order: 3; flex-wrap: wrap; flex-basis: 100%; }
+  .hub-desktop .hub-nav nav button { gap: 6px; padding-inline: 7px; }
+  .hub-desktop .hub-nav-footer { display: flex; flex-wrap: wrap; align-items: center; margin: 0; }
+  .hub-desktop .hub-appearance { border: 0; padding: 0; }
+  .hub-desktop .hub-local-projects { padding: 18px 14px 36px; }
+}
+@container (max-width: 660px) {
+  .hub-desktop .hub-local-projects .hub-header .hub-actions { margin: 0; }
+  .hub-desktop .hub-project-row { grid-template-columns: auto minmax(0,1fr); gap: 8px 14px; }
+  .hub-desktop .hub-project-row > .hub-project-actions { grid-column: 1/-1; justify-content: flex-end; }
+  .hub-desktop .hub-local-rail h2 { flex-basis: 100%; }
+  .hub-desktop .hub-local-rail .hub-search { width: auto; flex: 1; min-width: 145px; }
+  .hub-desktop .workshop-copy { width: 63%; }
+  .hub-desktop .workshop-island { right: -10%; width: 55%; }
+}
+@container (max-width: 490px) {
+  .hub-desktop .workshop-feature { padding: 20px; }
+  .hub-desktop .workshop-copy { width: 100%; }
+  .hub-desktop .workshop-island { opacity: .17; width: 80%; }
+  .hub-desktop .hub-project-row > .hub-cover,
+  .hub-desktop .hub-project-row > .hub-cover-holder .hub-cover { width: 80px; }
+  .hub-desktop .hub-local-projects .hub-header .hub-menu:first-of-type > .hub-popover { left: 0; right: auto; }
+}

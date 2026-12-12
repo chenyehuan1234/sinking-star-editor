@@ -5688,5 +5688,16 @@
   "显示逻辑标记": "Show Logic Markers",
   "宝石碗": "Gem Bowl",
   "蜥蜴路径点": "Lizard Waypoint",
-  "区域文字位置": "Map Label Anchor"
+  "区域文字位置": "Map Label Anchor",
+  "最近修改": "Last modified",
+  "继续编辑": "Continue editing",
+  "从一个谜题开始": "Start with a puzzle",
+  "用单关试验机关，或在工程里把关卡连成世界。": "Try a mechanic in one level, or build a world of connected levels in a project.",
+  "创建第一个单关": "Create your first level",
+  "搜索结果": "Search results",
+  "本地工程": "Local projects",
+  "独立单关保存在「关卡库 → 我的关卡」。": "Standalone levels are in Level Library → My Levels.",
+  "已有工程？添加所在目录即可在这里管理。": "Already have a project? Add its folder to manage it here.",
+  "显示全部工程": "Show all projects",
+  "1 关 · {0}": "1 level · {0}"
 }
