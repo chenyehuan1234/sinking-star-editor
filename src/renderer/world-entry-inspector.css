@@ -1,1 +1,3 @@
 .s-managed-entry-actions,.s-world-camera-actions{display:flex;gap:6px;flex-wrap:wrap}
+.s-entry-alternatives{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-block:6px;border-left:2px solid var(--tone-e9bd73,#e9bd73);padding-left:8px}
+.s-entry-alternatives button{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;text-align:left}

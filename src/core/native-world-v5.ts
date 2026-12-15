@@ -1,3 +1,4 @@
+import {overrideLevelGlyphs} from './level-sequences';
 import type {EditorProject,LevelView,RegionSelection,Vec3,WorldIssue,WorldProject} from '../shared';
 import {captureWorldRegion} from './world-region';
 import type {NativeWorldProject,NativeWorldIndex,NativeRegionRequest,NativeRegionResult} from '../v08-types';
@@ -109,7 +110,7 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
   for(const message of file.replayIssues??[])issues.push({severity:'error',message:'大世界：'+message});
   if(nativeOperations(p).length)for(const message of this.changedWorldReferences(file))issues.push({severity:'error',entityId:Number(message.match(/#(\d+)/)?.[1])||undefined,message:'大世界：'+message});
   for(const entry of index.entryLinks??[])if(!names.has(entry.target))issues.push({severity:'error',entityId:entry.id,message:'入口 #'+entry.id+' 关联的关卡不存在：'+entry.target});
-  if(p.version===5)for(const l of p.scenes!){const project=l.project;if(project.template===l.id&&project.base?.kind!=='blank'&&!project.operations.length&&!project.camera&&!project.topology)continue;
+  if(p.version===5)for(const l of p.scenes!){const project=l.project;if(project.template===l.id&&project.base?.kind!=='blank'&&!project.operations.length&&!project.camera&&!project.topology&&!project.presentation?.cues?.length)continue;
    try{const f=applyProject(this.pkg,project,this.codec);if(!f.records.some(r=>r.type==='Guy'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少主角'});if(project.base?.kind==='blank'&&!f.records.some(r=>r.type==='Door'))issues.push({severity:'error',levelId:l.id,message:l.title+'：缺少出口'});for(const message of validateReferences(this.codec,f))issues.push({severity:'error',levelId:l.id,message:l.title+'：'+message});}catch(e){issues.push({severity:'error',levelId:l.id,message:l.title+'：'+String(e)});}
   }
   return issues;
@@ -125,18 +126,27 @@ export class UnifiedNativeWorldEngine extends NativeWorldEngine {
  override build(p:NativeWorldProject):{buffer:Buffer;changed:string[];resources?:{source:string;target:string}[]} {
   if(p.version===4)return super.build(p);this.index(p);
   const changes=new Map<string,Buffer>(),removed=new Set<string>(),resources:{source:string;target:string}[]=[],base=super.index(),names=new Set(p.scenes!.map(l=>l.id));
-  const unchanged=(l:NonNullable<NativeWorldProject['scenes']>[number])=>base.levels.includes(l.id)&&l.project.template===l.id&&l.project.base?.kind!=='blank'&&!l.project.operations.length&&!l.project.camera&&!l.project.topology; if(!nativeOperations(p).length&&!p.camera&&!p.topology&&p.scenes!.every(unchanged)&&names.size===base.levels.length-1)return {buffer:this.pkg.buffer,changed:[],resources:[]};
+  const unchanged=(l:NonNullable<NativeWorldProject['scenes']>[number])=>base.levels.includes(l.id)&&l.project.template===l.id&&l.project.base?.kind!=='blank'&&!l.project.operations.length&&!l.project.camera&&!l.project.topology&&!l.project.presentation; if(!nativeOperations(p).length&&!p.camera&&!p.topology&&p.scenes!.every(unchanged)&&names.size===base.levels.length-1)return {buffer:this.pkg.buffer,changed:[],resources:[]};
   const file=this.snapshot(p);
   if(file.replayIssues?.length)throw Error('大世界：'+file.replayIssues.join('；'));
   const problems=this.changedWorldReferences(file);if(problems.length)throw Error('大世界无效引用：'+problems.slice(0,8).join('；'));
   for(const r of file.records)if(r.type==='Level_Entry'&&!names.has(String(this.codec.get(r,'level_name',''))))throw Error('入口 #'+r.id+' 关联的关卡不存在，请先处理入口');
   if(nativeOperations(p).length||p.camera||p.topology){changes.set('data-common/overworld.entities',writeRuntimeEntities(file,this.codec));const sources=projectSources(this.worldProject(p));const textures=terrainMaterialTextures(file);if(textures.length||sources.some(n=>n!=='overworld'))changes.set('data-common/overworld.level_manifest',mergeManifests(sources.map(n=>this.pkg.get('data-common/'+n+'.level_manifest').toString()),textures.length?['Shape_Plane_Square_1']:[],textures));}
-  for(const l of p.scenes!){const project=l.project,original=base.levels.includes(l.id);if(original&&project.template===l.id&&project.base?.kind!=='blank'&&!project.operations.length&&!project.camera&&!project.topology)continue;
+  for(const l of p.scenes!){const project=l.project,original=base.levels.includes(l.id);if(original&&project.template===l.id&&project.base?.kind!=='blank'&&!project.operations.length&&!project.camera&&!project.topology&&!project.presentation?.cues?.length)continue;
    const f=applyNamedProject(this.pkg,project,l.title,this.codec),before=original?new Set(validateReferences(this.codec,parseEntities(this.pkg.get('data-common/'+l.id+'.entities')),{transient:true})):new Set<string>();
    const issues=validateReferences(this.codec,f,{transient:true}).filter(v=>!before.has(v));if(issues.length)throw Error(l.title+' 无效引用：'+issues.slice(0,8).join('；'));
    const textures=terrainMaterialTextures(f);
    changes.set('data-common/'+l.id+'.entities',writeRuntimeEntities(f,this.codec));changes.set('data-common/'+l.id+'.level_manifest',mergeManifests(projectSources(project).map(n=>this.pkg.get('data-common/'+n+'.level_manifest').toString()),textures.length?['Shape_Plane_Square_1']:[],textures));
    if(!original){changes.set('data/level_sets/'+l.id+'.level_set',Buffer.from('[1]\n'+l.id+'\n'));for(const ext of ['all_paint_data','all_lightmap_data'])resources.push({source:'data-common/'+project.template+'.'+ext,target:'data-common/'+l.id+'.'+ext});}
+  }
+  const glyphs=new Map<string,string>();
+  for(const l of p.scenes!)if(l.project.presentation?.glyph){
+    if(base.levels.includes(l.id))glyphs.set(l.id,l.project.presentation.glyph);
+    else changes.set('data/level_sets/'+l.id+'.level_set',Buffer.from('[1]\n*glyphs '+l.project.presentation.glyph+'\n'+l.id+'\n'));
+  }
+  if(glyphs.size)for(const entry of this.pkg.entries)if(entry.name.endsWith('.level_set')){
+    const data=entry.data,updated=overrideLevelGlyphs(data,glyphs);
+    if(updated!==data)changes.set(entry.name,updated);
   }
   const deleted=new Set(p.deletedScenes);
   for(const name of base.levels)if(name!=='overworld'&&!names.has(name)&&(!p.sourceEvidence?.history?.length||deleted.has(name))){for(const entry of this.pkg.entries)if(entry.name.endsWith('.level_set')&&entry.data.toString().split(/\r?\n/).some(line=>line.split('#')[0].trim()===name))throw Error('关卡 '+name+' 仍被原生序列 '+entry.name+' 引用，不能删除');for(const file of ['data-common/'+name+'.entities','data-common/'+name+'.level_manifest','data/level_sets/'+name+'.level_set'])removed.add(file);}

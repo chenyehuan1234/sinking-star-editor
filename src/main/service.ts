@@ -1,3 +1,4 @@
+import {dialogueLibrary,storyAssets,isSubtitlePath} from './dialogues';
 import {copyGameFiles} from './copy-progress';
 import {projectFileText} from './project-file-text';
 import type {ValidationRequest,ValidationResponse} from '../validation-delta';
@@ -114,6 +115,8 @@ export class EditorService {
           if(name.startsWith('ed_')&&!byName.has(name))throw Error(`「${level.title}」的 ${field} 引用了未找到的关卡 ${name}`);
         }
       }
+      const chain=world.sequences?.find(s=>s.levelIds.includes(id));
+      if(chain)add(chain.levelIds[chain.levelIds.indexOf(id)+1],dependencies);
       dependencies.delete(id);
       if(dependencies.size)manifestById.get(id)!.requires=[...dependencies];
       if(wanted)for(const target of dependencies)wanted.add(target);
@@ -187,6 +190,8 @@ export class EditorService {
     else{const worker=await this.previewWorker();if(!worker)throw Error('请先构建后台');const result=await worker.request<{buffer:Uint8Array;resources?:{source:string;target:string}[]}>('native-build',{project:scoped,build:this.build});output=Buffer.from(result.buffer);resources=await this.nativeAliases(scoped,result.resources??[]);}
     const name=(source.name||'export').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,50)+'-'+Date.now(),out=path.join(parent,name),stage=out+'.tmp';await fs.mkdir(stage);
     try{const entries:{path:string;sha256:string}[]=[];const put=async(relative:string,data:Buffer|string)=>{if(relative.includes('..')||path.isAbsolute(relative))throw Error('导出资源路径无效');await atomicWrite(path.join(stage,relative),data);entries.push({path:relative,sha256:sha256(data)});};
+      const projects=scoped.format==='sinking-star-world'?scoped.levels:scoped.scenes??[];
+      for(const [rel,body] of await storyAssets(this.gamePath,projects.map(l=>l.project)))await put(rel,body);
       await put('data/levels.package',output);for(const [target,data] of sceneData??[])await put(target,data);for(const r of resources){const from=path.resolve(this.gamePath,r.source);if(!from.startsWith(this.gamePath+path.sep))throw Error('资源来源越界');try{await put(r.target,await fs.readFile(from));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
       await put(document.format==='sinking-star-project'?'design.sstar.json':document.format==='sinking-star-world'?'design.sstar-world.json':'design.sstar-native-world.json',designText);
       await put('README.txt','沉星之序编辑器原生运行数据\r\n需要匹配版本的原游戏资源。此文件夹不包含游戏程序或存档。请通过编辑器导入 design 工程并独立试玩，不要覆盖 Steam 原安装。\r\n单关表示本次自定义内容范围；levels.package 仍包含原生基础内容。\r\n');
@@ -458,6 +463,7 @@ export class EditorService {
     }
   }
 
+  async dialogueLibrary(language:'zh-CN'|'en'){await this.unchanged();return dialogueLibrary(this.gamePath,language);}
   private compilerSignature?:Promise<string>;
   private lastLaunchTiming?:PlaytestTiming;
   private async deploymentKey(design:unknown){
@@ -528,7 +534,7 @@ export class EditorService {
   private async restoreAux(s:TestState){
     for(const rel of s.aux){const source=path.join(this.gamePath,rel),target=path.join(this.testRoot,rel);
       await managedPath(this.workspace,target);
-      try{await fs.copyFile(source,target);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')await fs.rm(target,{force:true});else throw e;}
+      try{if(isSubtitlePath(rel))await atomicWrite(target,await fs.readFile(source),true);else await fs.copyFile(source,target);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')await fs.rm(target,{force:true});else throw e;}
     }
   }
   async deploy(p:EditorProject){
@@ -538,14 +544,18 @@ export class EditorService {
     const changes=buildChanges(this.pkg,p,this.codec);
     changes.set('data-common/intro.entities',writeEntities(f));changes.set('data-common/intro.level_manifest',changes.get(`data-common/${p.name}.level_manifest`)!);
     const output=this.pkg.rebuild(changes);
+    const subtitles=await storyAssets(this.gamePath,[p]);
     await this.restoreAux(s);
     // Preserve template paint/lightmap IDs; alias reflection probes to the test slot name.
     const copies:{source:string;target:string}[]=[];
     for(const ext of ['all_paint_data','all_lightmap_data'])copies.push({source:`data-common/${p.template}.${ext}`,target:`data-common/intro.${ext}`});
     for(const name of await fs.readdir(path.join(this.gamePath,'data-pc')))if(name.startsWith(p.template+'_')&&name.endsWith('-probe_array.texture'))copies.push({source:`data-pc/${name}`,target:`data-pc/intro${name.slice(p.template.length)}`});
-    s.aux=[...new Set([...s.aux,...copies.map(c=>c.target)])];s.pendingHash=sha256(output);delete s.playtestBuild;
+    s.aux=[...new Set([...s.aux,...copies.map(c=>c.target),...subtitles.keys()])];s.pendingHash=sha256(output);delete s.playtestBuild;
     // Persist recovery intent before touching test assets. Original Steam files are never a target.
     await this.writeTestState(s);
+    for(const [rel,body] of subtitles){
+      const target=path.join(this.testRoot,rel);await managedPath(this.workspace,target);await atomicWrite(target,body,true);
+    }
     for(const c of copies){try{await fs.copyFile(path.join(this.gamePath,c.source),path.join(this.testRoot,c.target));}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;await fs.rm(path.join(this.testRoot,c.target),{force:true});}}
     await atomicWrite(path.join(this.testRoot,'data/levels.package'),output,true);
     s.deployedHash=sha256(output);delete s.pendingHash;s.template=p.template;s.name=p.name;
@@ -582,7 +592,8 @@ export class EditorService {
   async nativeDeploy(project:NativeWorldProject,timing?:PlaytestTiming,validate?:()=>Promise<void>):Promise<string>{
     await this.nativeIndex(project);
     await (timing?timing.measure('sourceCheck',()=>this.checkDeploymentSource()):this.checkDeploymentSource());
-    const key=timing?await this.deploymentKey({kind:'native',project}):undefined;
+    const subtitles=await storyAssets(this.gamePath,project.scenes?.map(l=>l.project)??[]);
+    const key=timing?await this.deploymentKey({kind:'native',project,subtitles:[...subtitles].map(([file,data])=>[file,sha256(data)])}):undefined;
     const {state,reusable}=await this.prepareDeployment(key,validate,timing);
     if(reusable)return '已复用完整世界试玩包';
     const build=async()=>{
@@ -591,7 +602,7 @@ export class EditorService {
       const result=await worker.request<{buffer:Uint8Array;changed:string[];resources?:{source:string;target:string}[]}>('native-build',{project,build:this.build});
       const resources=await this.nativeAliases(project,result.resources??[]);
       const output=Buffer.from(result.buffer.buffer,result.buffer.byteOffset,result.buffer.byteLength);
-      await this.writeDeployment(state,output,key,resources);
+      await this.writeDeployment(state,output,key,resources,subtitles);
     };
     await (timing?timing.measure('buildAndDeploy',build):build());
     return '已部署完整世界到试玩副本';
@@ -648,7 +659,8 @@ export class EditorService {
   async worldDeploy(w:WorldProject,quickEntry?:string,timing?:PlaytestTiming,playtest?:{checkExits:boolean;remember:boolean;validate?:()=>Promise<void>}){
     await this.checkWorld(w);
     await (timing?timing.measure('sourceCheck',()=>this.checkDeploymentSource()):this.checkDeploymentSource());
-    const key=timing?await this.deploymentKey({kind:'world',world:w,quickEntry}):undefined;
+    const subtitles=await storyAssets(this.gamePath,w.levels.map(l=>l.project));
+    const key=timing?await this.deploymentKey({kind:'world',world:w,quickEntry,subtitles:[...subtitles].map(([file,data])=>[file,sha256(data)])}):undefined;
     let prepared:WorldBuild|undefined;
     const validate=playtest?async()=>{
       this.onPlaytestProgress?.('检查并构建试玩关卡…');
@@ -677,6 +689,7 @@ export class EditorService {
           resources.push({source:`data-pc/${name}`,target:`data-pc/${target}${name.slice(source.length)}`});
         }
       }
+      for(const [file,body] of subtitles)built.sceneData.set(file,body);
       await this.writeDeployment(state,output,key,resources,built.sceneData,{id:w.id,revision:built.revision,quickEntry});
       if(playtest?.remember!==false)await atomicWrite(path.join(this.workspace,'projects',`${w.id}.last-deployed.sstar-world.json`),JSON.stringify(w,null,2));
     };

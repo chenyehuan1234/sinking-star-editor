@@ -415,7 +415,7 @@ export function StudioViewport(props:Props){
     let cached=pickBoxes.get(g);
     if(!cached||cached.children!==g.children.length||!cached.position.equals(g.position)||!cached.rotation.equals(g.quaternion)||!cached.scale.equals(g.scale)){
       g.updateMatrixWorld(true);
-      const box=(cached?.box??new T.Box3()).setFromObject(g);
+      const box=(cached?.box??new T.Box3()).setFromObject(g.userData.logicMarker==='dialogue'?g.getObjectByName('logic-marker')??g:g);
       if(g.userData.logicMarker){
         const badge=g.getObjectByName('logic-marker');
         if(badge){
@@ -973,7 +973,7 @@ export function StudioViewport(props:Props){
    group.userData.support=modifiable&&(['Rock','Elevator_Platform','Lily','Rover'].includes(e.type)||e.type==='Inanimate'&&selectable);
    group.position.fromArray(e.position);group.quaternion.fromArray(e.rotation??[0,0,0,1]);group.scale.fromArray(e.scale??[1,1,1]);
    const water=waters.get(e.id);
-   const signature=JSON.stringify([lightMarker,logicMarker,e.mesh,e.materials,e.tint,e.type==='Promesst_Light'?beamEntityColor(e):undefined,e.nativeFlags,e.accessoryMask,e.nativeProperties?.find(p=>p.field.name==='inventory_flags')?.value,e.type==='Wall_Set'?terrainBoxes.get(e.id):null,water&&[water.id,water.x,water.y,water.z,water.width,water.height]]);
+   const signature=JSON.stringify([lightMarker,logicMarker,e.story?.size,e.mesh,e.materials,e.tint,e.type==='Promesst_Light'?beamEntityColor(e):undefined,e.nativeFlags,e.accessoryMask,e.nativeProperties?.find(p=>p.field.name==='inventory_flags')?.value,e.type==='Wall_Set'?terrainBoxes.get(e.id):null,water&&[water.id,water.x,water.y,water.z,water.width,water.height]]);
    if(group.userData.resource!==signature){
     group.userData.resource=signature;s.releaseGroup(group);
     const g=group;
@@ -983,6 +983,11 @@ export function StudioViewport(props:Props){
      g.add(marker);
     }else if(logicMarker){
      g.add(s.logicSprites.create(logicMarker));s.logicGroups.add(g);
+     if(logicMarker==='dialogue'&&e.story?.size){
+       const shape=new T.BoxGeometry(...e.story.size);
+       const outline=new T.LineSegments(new T.EdgesGeometry(shape),new T.LineBasicMaterial({color:0xf7be87,transparent:true,opacity:.8,depthWrite:false}));
+       shape.dispose();outline.userData.ownedMaterial=true;outline.raycast=()=>{};g.add(outline);
+     }
     }else if(e.mesh&&!['Wall_Set','Ocean_Map'].includes(e.type)){
      void s.assets.entity(e).then((mesh:T.Mesh)=>{
       if(s.groups.get(e.id)!==g||g.userData.resource!==signature)return;

@@ -1,3 +1,4 @@
+import {isSubtitlePath} from './dialogues';
 import fs from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -25,7 +26,7 @@ export async function fileHash(file:string,required=false):Promise<string|null>{
   }
 }
 
-const assetPath=(value:unknown):value is string=>typeof value==='string'&&/^data-(common|pc)\/[a-zA-Z0-9_.-]+$/.test(value);
+const assetPath=(value:unknown):value is string=>typeof value==='string'&&(/^data-(common|pc)\/[a-zA-Z0-9_.-]+$/.test(value)||isSubtitlePath(value));
 
 export async function canReusePlaytestBuild(build:PlaytestBuild|undefined,key:string,aux:string[],source:string,copy:string){
   if(build?.key!==key||!Array.isArray(build.assets)||build.assets.length!==aux.length)return false;

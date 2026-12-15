@@ -1,6 +1,6 @@
 import {beamMount,beamMountValues,nextBeamRotation} from '../beam-emitter';
 import {nativeQuaternion,type QuickTurnStep} from '../editor-math';
-import {isFreezerCondition} from '../association';
+import {entranceUnlockFields,isFreezerCondition} from '../association';
 import {resolveManagedEntry} from './entry-references';
 import{nativeWaterCells,waterLayout,waterView}from'./water';import{rotatedWaterValue}from'../water-edit';
 import{copiedControlValues}from'./character-control';
@@ -180,11 +180,13 @@ export function applyStamp(pkg:GamePackage,c:PropertyCodec,file:EntityFile,op:St
     const binding=op.entries?.[snap.id];
     if(!binding||typeof binding.level!=='string'||!Array.isArray(binding.externalUnlocks)||binding.externalUnlocks.length!==3)throw Error('复制入口缺少目标关卡');
     values.level_name=binding.level;
-    for(const [index,field] of ['unlocked_by_id','unlocked_by_id2','unlocked_by_id3'].entries()){
+    for(const [index,field] of entranceUnlockFields.entries()){
       const external=binding.externalUnlocks[index];
       if(!Number.isInteger(external)||external<0||external&&!file.records.some(e=>e.type==='Level_Entry'&&e.id===external))throw Error('复制入口的解锁目标不存在');
       if(external)values[field]=external;
     }
+    // Recompute after resolving internal and external links, including old stamps.
+    values.enabled_t_target=entranceUnlockFields.some(field=>Number(values[field]))?0:1;
   }if(channels.size&&['Switch','Gate'].includes(r.type))values.flavor=channels.get(String(c.get(r,'flavor')))!;
   const pos=['x','y','z'].map(a=>Number(c.get(r,'position.'+a)))as Vec3;
   if(r.type==='Ocean_Map'&&op.yaw%360)values.ocean_values=(c.get(r,'ocean_values',[])as number[]).map(v=>rotatedWaterValue(v,op.yaw));

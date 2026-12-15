@@ -15,8 +15,8 @@ export type ShareDesign = EditorProject | WorldProject | NativeWorldProject;
 export const digest = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
 const allowedFields: Record<string,ReadonlySet<string>> = Object.fromEntries(Object.entries({
-  'sinking-star-project':'format version sourceHash sourceBuild template base name title operations editor camera topology sourceEvidence',
-  'sinking-star-world':'format version id name sourceHash sourceBuild map levels levelGroups sourceEvidence',
+  'sinking-star-project':'format version sourceHash sourceBuild template base name title operations editor camera topology sourceEvidence presentation',
+  'sinking-star-world':'format version id name sourceHash sourceBuild map levels levelGroups sourceEvidence sequences',
   'sinking-star-native-world':'format version id name sourceHash sourceBuild base edits levelEdits assignments scenes operations directory editor camera topology deletedScenes sourceEvidence',
   'sstar-region':'format version sourceHash sourceBuild name sources records terrain warnings associations origin copyPolicy transfer terrainPaint terrainMaterials',
   'sstar-share':'format version scope title sourceBuild sourceHash editorVersion sha256 levels groups primaryId'

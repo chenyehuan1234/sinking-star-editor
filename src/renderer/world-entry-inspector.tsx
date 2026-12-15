@@ -1,7 +1,7 @@
 import {uiText, useEditorLanguage} from './language';
 import React,{useMemo,useState} from 'react';
 import {Euler,MathUtils,Quaternion} from 'three';
-import {nativeValue,type AssociationTarget} from '../association';
+import {entryUnlockCandidates,otherOpenEntrances,nativeValue,type AssociationTarget,type EntranceSlot} from '../association';
 import type {ObjectCatalog,ObjectPreset} from '../catalog-types';
 import {entryKey} from '../editor-organization';
 import type {EntityView,Vec3,WorldEntry,WorldProject} from '../shared';
@@ -24,15 +24,17 @@ function shape(p:ObjectPreset){
  return [points,state,size>0?displayNumber(size)+' 倍':''].filter(Boolean).join(' · ');
 }
 
-export function WorldEntryInspector({world,entry,entity,catalog,levels,targets,locked,onEdit,onTransform,onOpen,onDelete,onFolder,onEditorGroup,onGroups,locate,hover}:{
+export function WorldEntryInspector({world,entry,entity,catalog,levels,targets,locked,onEdit,onTransform,onOpen,onDelete,onFolder,onEditorGroup,onGroups,locate,hover,onUnlock,onPickUnlock,onTestUnlock}:{
  world:WorldProject;entry:WorldEntry;entity?:EntityView;catalog:ObjectCatalog|null;
  levels:AssociationTarget[];targets:AssociationTarget[];locked:boolean;
  onEdit:(change:(entry:WorldEntry)=>void)=>void;onTransform:(changes:Pick<Partial<WorldEntry>,'rotation'|'scale'>&{position?:Vec3})=>void;
  onOpen:()=>void;onDelete:()=>void;onFolder:(id:string)=>void;
  onEditorGroup:(id:string)=>void;onGroups:()=>void;
  locate:(target:AssociationTarget)=>void;hover:(target?:AssociationTarget)=>void;
+ onUnlock:(slot:EntranceSlot,key:string)=>void;onPickUnlock:(slot:EntranceSlot)=>void;
+ onTestUnlock?:()=>void;
 }){
- useEditorLanguage();
+ const en=useEditorLanguage()==='en';
  const [stylesOpen,setStylesOpen]=useState(false);
  const presets=useMemo(()=>catalog?.presets.filter(p=>p.type==='Level_Entry'&&p.parsed&&p.mesh)??[],[catalog]);
  const standard=presets.find(p=>p.mesh==='GAME_OVER_Entry_Locked_A'&&!Number(p.values.size??0))??presets.find(p=>p.mesh==='GAME_OVER_Entry_Locked_A');
@@ -41,7 +43,11 @@ export function WorldEntryInspector({world,entry,entity,catalog,levels,targets,l
  const rotation=angles(entry.rotation??baseRotation),scale=entry.scale??baseScale;
  const level=world.levels.find(l=>l.id===entry.levelId);
  const groups=world.map.editor?.groups??[],key=entryKey(entry.id),editorGroup=groups.find(group=>group.members.includes(key));
- const links=targets.filter(t=>t.key.startsWith('entry:')&&t.key!==key);
+ const links=entryUnlockCandidates(targets,entry.id);
+ const gated=entry.unlocks?.some(Boolean);
+ const alternatives=gated?otherOpenEntrances(world.map.entries,entry):[];
+ const slots=[0,1,2] as const;
+ const next=slots.find(i=>!entry.unlocks?.[i]);
  const nativeGroups=targets.filter(t=>t.type==='Group');
  function applyStyle(p?:ObjectPreset){
   onEdit(e=>{delete e.appearance;e.prototype=p?{template:p.template,sourceId:p.sourceId}:undefined;});
@@ -71,10 +77,28 @@ export function WorldEntryInspector({world,entry,entity,catalog,levels,targets,l
    <div className="s-field"><span>{uiText("编辑分组")}</span><div className="s-association-row"><select aria-label={uiText("入口编辑分组")} value={editorGroup?.id??''} onChange={e=>onEditorGroup(e.target.value)}><option value="">{uiText("未分组")}</option>{groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select><button type="button" onClick={onGroups}>{uiText("管理")}</button></div></div>
    <details><summary>{uiText("原生分组")}</summary><p className="s-muted">{uiText("关联后由这个原生分组控制入口的存在状态或变换。")}</p><AssociationPicker label={uiText("入口原生分组")} items={nativeGroups} value={entry.nativeGroupId?'entity:'+entry.nativeGroupId:''} onLocate={locate} onHover={hover} onChange={id=>onEdit(e=>{e.nativeGroupId=id?Number(id.slice(7)):undefined;})}/></details>
   </details>
-  <details className="s-inspector-section"><summary>{uiText("解锁条件")}</summary>
-   <label className="s-switch-row">{uiText("任一条件满足")}<input type="checkbox" checked={entry.unlockAny??false} onChange={event=>{const value=event.target.checked;onEdit(e=>{e.unlockAny=value;});}}/></label>
-   {[0,1,2].map(i=><AssociationPicker key={i} label={uiText("入口解锁条件 {0}", (i+1))} items={links} value={entry.unlocks?.[i]?entryKey(entry.unlocks[i]!):''}
-    onChange={id=>onEdit(e=>{const values:NonNullable<WorldEntry['unlocks']>=[...(e.unlocks??[])];values[i]=id?id.slice(6):null;e.unlocks=values;})} onLocate={locate} onHover={hover}/>)}
+  <details open className="s-inspector-section"><summary>{uiText("解锁条件")}</summary>
+   <label className="s-field">{uiText("满足方式")}<select value={entry.unlockAny?'any':'all'} onChange={event=>{const value=event.target.value==='any';onEdit(e=>{e.unlockAny=value;});}}>
+    <option value="all">{uiText("全部满足")}</option><option value="any">{uiText("任一满足")}</option>
+   </select></label>
+   {slots.filter(i=>entry.unlocks?.[i]||i===next).map(i=><AssociationPicker key={i} label={uiText("入口解锁条件 {0}",i+1)} items={links} value={entry.unlocks?.[i]?entryKey(entry.unlocks[i]!):''}
+    onPick={links.length?()=>onPickUnlock(i):undefined} disabled={locked} onChange={key=>onUnlock(i,key)} onLocate={locate} onHover={hover}/>)}
+   <small className="s-association-note">{gated
+     ?uiText("新存档中此入口初始锁定。继续试玩会沿用通关记录，已满足条件的入口会直接开放。")
+     :links.length?en?'Open from the start. Pick another entrance to require its completion.':'开局开放。点准星在画布上选择要先通关的入口。'
+     :en?'Open from the start. Add another entrance to set a prerequisite.':'开局开放。请先在大地图放置另一个入口。'}</small>
+   {alternatives.length>0&&<div className="s-entry-alternatives">
+    <small>{uiText("同一关还有未设条件的入口，点击定位")}</small>
+    {alternatives.map(e=>{
+     const target=links.find(t=>t.key===entryKey(e.id));
+     return <button type="button" key={e.id} disabled={!target} onClick={()=>target&&locate(target)}>
+      {e.title} ({e.x}, {e.y}, {e.z??0})
+     </button>;
+    })}
+   </div>}
+   {gated&&<button type="button" className="s-text-button" disabled={!onTestUnlock} onClick={onTestUnlock} title={uiText("使用空白试玩存档，保留继续试玩的进度")}>
+    <Icon name="play"/>{uiText("从头验证解锁")}
+   </button>}
   </details>
   <button className="s-text-button danger" onClick={onDelete}><Icon name="trash"/>{uiText("删除入口")}</button>
   {stylesOpen&&!locked&&<InspectorProfilePicker type="Level_Entry" catalog={catalog} onClose={()=>setStylesOpen(false)} onChoose={applyStyle}>

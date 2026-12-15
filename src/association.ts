@@ -1,4 +1,18 @@
-import type {EntityView, Vec3, WorldProject} from './shared';
+import type {EntityView, Vec3, WorldEntry, WorldProject} from './shared';
+
+export const entranceUnlockFields=['unlocked_by_id','unlocked_by_id2','unlocked_by_id3'] as const;
+export type EntranceSlot=0|1|2;
+export function entryUnlockCandidates(targets:AssociationTarget[],sourceId:string){
+  return targets.filter(t=>t.type==='Level_Entry'&&t.key.startsWith('entry:')&&t.key!=='entry:'+sourceId);
+}
+export function otherOpenEntrances(entries:readonly WorldEntry[],source:WorldEntry){
+  return entries.filter(e=>e.id!==source.id&&e.levelId===source.levelId&&!e.unlocks?.some(Boolean));
+}
+export function setEntryUnlock(entry:WorldEntry,slot:EntranceSlot,targetId:string|null){
+  const values:NonNullable<WorldEntry['unlocks']>=[...(entry.unlocks??[])];
+  values[slot]=targetId;
+  entry.unlocks=values.filter(Boolean) as WorldEntry['unlocks'];
+}
 
 export const freezerConditions=['unlocked_by_id','unlocked_by_id2','unlocked_by_id3','unlocked_by_id4'] as const;
 export type FreezerCondition=typeof freezerConditions[number];

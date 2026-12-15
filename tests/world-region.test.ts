@@ -74,6 +74,8 @@ test('区域可跨工程旋转、扩图和构建，分层入口共用导入关�
   const top=records.find(r=>r.type==='Level_Entry'&&position(r)?.[2]===3)!;
   assert.ok(top);
   assert.equal(codec.get(top,'unlocked_by_id'),bottom.id);
+  assert.equal(codec.get(bottom,'enabled_t_target'),1);
+  assert.equal(codec.get(top,'enabled_t_target'),0);
   assert.ok(records.some(r=>r.type==='Ocean_Map'&&position(r)?.[2]===3));
 });
 

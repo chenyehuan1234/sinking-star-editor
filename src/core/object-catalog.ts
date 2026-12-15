@@ -20,7 +20,7 @@ export function objectFields(codec:PropertyCodec,type:string):ObjectField[]{
     const deprecated=/deprecated/i.test(f.name),runtime=f.notes.includes('NoSerialize')||f.notes.includes('DoNotDisplay')||f.notes.includes('ReadOnly');
     const label=def?.fields[f.name]??COMMON[f.name]??f.name;
     const access:ObjectField['access']=deprecated?'deprecated':runtime?'runtime':def?.fields[f.name]||COMMON[f.name]?'design':'internal';
-    const targets=f.name==='group_id'?['Group']:type==='Freezer'&&isFreezerCondition(f.name)?freezerTargetTypes:type==='Teleporter'&&f.name==='target_id'?['Teleporter','Marker']:type==='Stairs'&&f.name==='other_end_id'?['Stairs']:type==='Stairs'&&f.name==='platform_id'?['Elevator_Platform']:type==='Activator'&&/^spawner_\d+$/.test(f.name)?['Spawner']:
+    const targets=f.name==='group_id'?['Group']:type==='Level_Entry'&&isFreezerCondition(f.name)?['Level_Entry']:type==='Freezer'&&isFreezerCondition(f.name)?freezerTargetTypes:type==='Teleporter'&&f.name==='target_id'?['Teleporter','Marker']:type==='Stairs'&&f.name==='other_end_id'?['Stairs']:type==='Stairs'&&f.name==='platform_id'?['Elevator_Platform']:type==='Activator'&&/^spawner_\d+$/.test(f.name)?['Spawner']:
       type==='Fence'&&f.name==='belongs_to_tree'?['Tree']:(type==='Fence'||type==='Tree')&&f.name==='transmute_spawner_source_id'?['Spawner']:undefined;
     return{name:f.name,label,kind,size:f.type.size,index:f.index,notes:[...f.notes],access,options:options.length?options:undefined,targets};
   });
@@ -90,6 +90,7 @@ export function validateNativeProperties(codec:PropertyCodec,type:string,values:
     if(f.kind==='boolean'){if(typeof value!=='boolean')throw new Error(`${f.label} 必须是布尔值`);}
     else if(f.kind==='string'||f.kind==='resource'){if(name==='materials'){if(!Array.isArray(value)||!value.every(v=>typeof v==='string'&&v.length<4096))throw new Error('材质列表无效');}else if(typeof value!=='string'||Buffer.byteLength(value)>4096)throw new Error(`${f.label} 文本无效`);}
     else if(f.kind==='number'){
+      if(type==='Marker'&&name.startsWith('props.box_extents.')&&(typeof value!=='number'||value<=0))throw Error('剧情区域尺寸必须大于零');
       const max=type==='Point_Light'&&name==='brightness'?pointLightBrightnessMax:100000;
       if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>max)throw new Error(`${f.label} 数值无效`);
     }

@@ -2,6 +2,7 @@ import * as T from 'three';
 import type {EntityView} from '../shared';
 
 const markerStyles={
+ dialogue:{label:'剧情区域',color:'#f7be87',glyph:'…'},
  gem:{label:'宝石碗',color:'#9dddcf',glyph:'◆'},
  path:{label:'蜥蜴路径点',color:'#f5cc83',glyph:'↝'},
  area:{label:'地图区域标记',color:'#a9cfef',glyph:'⌖'},
@@ -20,6 +21,7 @@ export function logicMarkerKind(entity:EntityView):LogicMarkerKind|undefined{
   case 'Fog_Of_War_Clear':return 'reveal';
   case 'Fog_Of_War_Z':return 'height';
   case 'Marker':{
+   if(entity.story?.area!==undefined)return 'dialogue';
    if(entity.areaLabelAnchor||entity.mesh==='GAME_EX_CamControl_Map_Pin_A')return 'label';
    const name=entity.nativeProperties?.find(property=>property.field.name==='entity_name')?.value;
    if(typeof name==='string'){

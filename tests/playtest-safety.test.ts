@@ -120,7 +120,8 @@ test('真实主进程的启动、部署与旧进度重置 IPC 均被拦截，未
       plugins:[{name:'mock-electron',setup(b){b.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'mock'}));
         b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'module.exports = globalThis.__electron;',loader:'js'}));}}]});
     const context=vm.createContext({__electron:electron,require:createRequire(import.meta.url),module:{exports:{}},exports:{},
-      __dirname:root,__filename:path.join(root,'main.cjs'),process:{...process,env:{}},Buffer,console,setTimeout,clearTimeout,URL});
+      __dirname:root,__filename:path.join(root,'main.cjs'),process:{...process,env:{}},Buffer,console,setTimeout,clearTimeout,URL,
+      fetch:async()=>{throw Error('Network disabled in playtest IPC test');}});
     vm.runInContext(output.outputFiles[0].text,context);await ready;
     assert.equal(handlers.has('home:list'),true);
     const editorView=()=>view;

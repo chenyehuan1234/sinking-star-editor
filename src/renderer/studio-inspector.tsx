@@ -91,7 +91,7 @@ export function InspectorProfilePicker({type,catalog,onChoose,onClose,children}:
 function common(entities:EntityView[],get:(e:EntityView)=>unknown){const values=entities.map(get);return values.every(v=>JSON.stringify(v)===JSON.stringify(values[0]))?(typeof values[0]==='number'&&!Number.isInteger(values[0])?String(Number(values[0].toFixed(3))):String(values[0]??'')):'';}
 const profileCache=new WeakMap<ObjectCatalog,Map<string,ObjectPreset[]>>();
 export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,entities,all,catalog,onApply,onDraft,onPick,picking,busy,onSelectGroup,onCloneControl,onEditWater}:{level?:LevelView|null;references?:ReferenceControls;onLinkView?:(r:ViewGiverLinkRequest)=>void;onEditLinkedCamera?:(id:number)=>void;entities:EntityView[];all:EntityView[];catalog:ObjectCatalog|null;onApply:(ops:EditOp[])=>void;onDraft:(ops:EditOp[])=>void;onPick:(field:string,ids:number[])=>void;picking:string|null;busy:boolean;onSelectGroup?:(ids:number[])=>void;onCloneControl?:()=>void;onEditWater?:()=>void}){
- useEditorLanguage();
+ const english=useEditorLanguage()==='en';
   const live=useRef(entities);useEffect(()=>{live.current=entities;},[entities]);const[profileOpen,setProfileOpen]=useState(false),[referenceOptions,setReferenceOptions]=useState(false),[showProfiles,setShowProfiles]=useState(false);const entity=entities[0],sameType=entities.every(e=>e.type===entity?.type),key=entities.map(e=>e.id).join(',');
   useEffect(()=>{setProfileOpen(false);setReferenceOptions(false);setShowProfiles(false);},[key]);
   const presets=useMemo(()=>{if(!catalog||!sameType||!entity)return[];let byType=profileCache.get(catalog);if(!byType)profileCache.set(catalog,byType=new Map());const cached=byType.get(entity.type);if(cached)return cached;const result=scopedAssetFamilies(catalog,'type:'+entity.type,preset=>preset.type===entity.type).flatMap(f=>f.variants.map(v=>v.preset));byType.set(entity.type,result);return result;},[catalog,entity?.type,sameType]);
@@ -99,8 +99,15 @@ export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,
   function values(name:string){return common(entities,e=>e.nativeProperties?.find(p=>p.field.name===name)?.value??'');}
   function property(name:string,value:NativeValue,preview=false){const ops:EditOp[]=entities.map(e=>({kind:'properties',id:e.id,values:{[name]:value}}));if(preview)onDraft(ops);else onApply(ops);}
   function vector(kind:'position'|'rotation'|'scale',axis:number,value:string,preview=false){if(value===''||!Number.isFinite(Number(value)))return;const ops:EditOp[]=entities.map(original=>{const e=live.current.find(e=>e.id===original.id)??original;if(kind==='rotation'){const angles=new T.Euler().setFromQuaternion(new T.Quaternion(...(e.rotation??[0,0,0,1])),'XYZ');const v=[angles.x,angles.y,angles.z];v[axis]=Number(value)*Math.PI/180;return{kind:'transform',id:e.id,rotation:new T.Quaternion().setFromEuler(new T.Euler(...v as Vec3,'XYZ')).toArray()as[number,number,number,number]};}const v=[...(kind==='position'?e.position??[0,0,0]:e.scale??[1,1,1])]as Vec3;v[axis]=Number(value);return{kind:'transform',id:e.id,[kind]:v};});live.current=live.current.map(e=>{const op=ops.find(o=>o.id===e.id);return op?.kind==='transform'?{...e,...(op.position?{position:op.position}:{}),...(op.rotation?{rotation:op.rotation}:{}),...(op.scale?{scale:op.scale}:{})}:e;});if(preview)onDraft(ops);else onApply(ops);}
-  const fields=entity.nativeProperties?.map(p=>p.field).filter(f=>entities.every(e=>e.nativeProperties?.some(p=>p.field.name===f.name&&p.field.kind===f.kind)))??[];
+  const fields=entity.nativeProperties?.map(p=>p.field).filter(f=>!(entity.story?.area!==undefined&&['script_name','string_parameter','is_point_marker'].includes(f.name))&&entities.every(e=>e.nativeProperties?.some(p=>p.field.name===f.name&&p.field.kind===f.kind)))??[];
   function renderField(f:ObjectField){const current=values(f.name),label=uiLabel(f.name==='group_id'?'原生分组':f.label);if(profileField(entity.type,f.name)&&!(entity.type==='Gate'&&f.name==='notted'))return null;
+    if(f.name.startsWith('props.box_extents.')){
+      const axis='xyz'.indexOf(f.name.slice(-1));
+      const sizeLabel=(english?'Zone size ':'触发范围 ')+'XYZ'[axis];
+      return <label key={f.name} className="s-field">{sizeLabel}<BufferInput type="number" label={sizeLabel}
+        value={common(entities,e=>e.story?.size?.[axis])} step="1"
+        onCommit={v=>{if(Number(v)>0)property(f.name,Number(v)/2);}}/></label>;
+    }
     if(f.kind==='reference'&&references)return <ReferenceField key={f.name} label={label} field={f} entities={entities} level={level} controls={references} busy={busy}/>;
     if(entity.type==='Door'&&f.name==='target_level'&&references)return <AssociationPicker key={f.name} label={uiText("目标关卡")} items={references.levels} value={current||''} onChange={key=>property(f.name,key)} disabled={busy}/>;
     if(f.kind==='array'||f.kind==='resource')return <div className="s-resource" key={f.name}><span>{label}</span><code title={current}>{current||uiText("原生默认")}</code></div>;
@@ -117,7 +124,7 @@ export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,
   const beamColor=beam?common(entities,beamEntityColor):'';
   const freezer=sameType&&entity.type==='Freezer'&&!!references;
   const freezerFields=new Set(['unlock_is_or_gate','fast_unfreeze','disappear_to_nothing','hide_requirements','partial_solve_count','judge_unlock_level']);
-  const ref=fields.filter(f=>f.kind==='reference'&&f.name!=='group_id'&&(!freezer||!isFreezerCondition(f.name))&&!(entity.type==='Guy'&&f.name==='turn_order_id')&&!(entity.type==='View_Giver'&&['group_id','map_overview_id','map_overview_id_2'].includes(f.name))),normal=fields.filter(f=>f.kind!=='reference'&&!['entity_name','mesh','materials'].includes(f.name)&&(!profileField(entity.type,f.name)||entity.type==='Gate'&&f.name==='notted')&&(!freezer||!freezerFields.has(f.name))&&!['string','resource','array'].includes(f.kind)),advanced=fields.filter(f=>f.kind!=='reference'&&['string','resource','array'].includes(f.kind)&&f.name!=='entity_name'&&!(entity.type==='Door'&&f.name==='target_level'&&references)&&!(entity.type==='Level_Entry'&&f.name==='level_name'&&references)&&!profileField(entity.type,f.name));
+  const ref=fields.filter(f=>f.kind==='reference'&&f.name!=='group_id'&&(!freezer||!isFreezerCondition(f.name))&&!(entity.type==='Guy'&&f.name==='turn_order_id')&&!(entity.type==='View_Giver'&&['group_id','map_overview_id','map_overview_id_2'].includes(f.name))),normal=fields.filter(f=>(!f.name.startsWith('props.box_extents.')||entities.every(e=>e.story?.area!==undefined))&&f.kind!=='reference'&&!['entity_name','mesh','materials'].includes(f.name)&&(!profileField(entity.type,f.name)||entity.type==='Gate'&&f.name==='notted')&&(!freezer||!freezerFields.has(f.name))&&!['string','resource','array'].includes(f.kind)),advanced=fields.filter(f=>f.kind!=='reference'&&['string','resource','array'].includes(f.kind)&&f.name!=='entity_name'&&!(entity.type==='Door'&&f.name==='target_level'&&references)&&!(entity.type==='Level_Entry'&&f.name==='level_name'&&references)&&!profileField(entity.type,f.name));
   const currentPreset=presets.find(p=>p.mesh===entity.mesh&&(PROFILE_FIELDS[entity.type]??[]).every(k=>String(entity.nativeProperties?.find(f=>f.field.name===k)?.field.kind==='boolean'?Boolean(p.signature[k]??p.values[k]??0):p.signature[k]??p.values[k]??0)===String(entity.nativeProperties?.find(f=>f.field.name===k)?.value??0)));
   let shownPreset=currentPreset;if(currentPreset?.type==='Gate'&&catalog&&entity.tint){try{const d=gateDraft(currentPreset);shownPreset=configureGate(catalog,currentPreset,{...d,colors:[...entity.tint,d.colors![3],...d.colors!.slice(4)]});}catch{}}
   if(entities.some(e=>e.id===level?.managedSpawnId))return <InspectorObject key={key} icon="user" title={uiText("大地图主角")} detail="出生位置">
@@ -128,7 +135,13 @@ export function StudioInspector({level,references,onLinkView,onEditLinkedCamera,
     direction={null}/>
   </InspectorObject>;
   return <InspectorObject key={key} icon={entity.type==='Guy'?'user':'cube'} title={entities.length>1?uiText("{0} 个物件", entities.length):typeLabel(entity.type)} detail={entities.length===1?'#'+entity.id:sameType?typeLabel(entity.type):'多种类型'}>
-  {entities.length===1&&fields.some(f=>f.name==='entity_name')&&<label className="s-field">{uiText("名称")}<BufferInput type="text" label={uiText("物件名称")} value={values('entity_name')} onCommit={v=>property('entity_name',v)}/></label>}
+  {entity.type==='Sign'&&entities.length===1&&<div className="s-story-tools">
+    {['unlock_freezers_with_rank','tower_id','gold_room_connection_unlocker'].some(key=>values(key)==='true'||Boolean(Number(values(key))))?
+      <><span>{english?'Conditional sign · requires the original rank or link':'原生条件标牌 · 需要满足等级或关联条件'}</span>
+        <button type="button" disabled={busy} onClick={()=>onApply([{kind:'properties',id:entity.id,values:{unlock_freezers_with_rank:0,tower_id:0,gold_room_connection_unlocker:false}}])}>{english?'Remove conditions':'改为普通展示'}</button></>:
+      <span>{english?'Standard sign':'普通展示标牌'}</span>}
+  </div>}
+  {entities.length===1&&fields.some(f=>f.name==='entity_name')&&!(entity.story?.area!==undefined&&values('entity_name').startsWith('editor_dialogue_zone_'))&&<label className="s-field">{uiText("名称")}<BufferInput type="text" label={uiText("物件名称")} value={values('entity_name')} onCommit={v=>property('entity_name',v)}/></label>}
   <InspectorTransform value={(kind,axis)=>common(entities,e=>{
    if(kind==='rotation'){
     const rotation=new T.Euler().setFromQuaternion(new T.Quaternion(...(e.rotation??[0,0,0,1])),'XYZ');

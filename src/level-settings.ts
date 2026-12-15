@@ -1,4 +1,7 @@
 export const levelSettingsFields = {
+  introDistance:{native:'intro_distance_override',label:'入场距离',unit:'',defaultValue:-1,min:.1,max:10},
+  introTime:{native:'intro_time_override',label:'入场时长',unit:'秒',defaultValue:-1,min:.1,max:15},
+  introFov:{native:'intro_fov_override',label:'入场视野',unit:'°',defaultValue:-1,min:5,max:120},
   fallingRate: {native:'falling_rate', label:'下落速率', unit:'×', defaultValue:1, min:.01, max:10},
   lilyInterval: {native:'time_per_lily_update', label:'荷叶移动间隔', unit:'秒', defaultValue:.4, min:.01, max:10},
   skipInterval: {native:'time_per_skip', label:'飞石跳跃间隔', unit:'秒', defaultValue:.12, min:.01, max:10},

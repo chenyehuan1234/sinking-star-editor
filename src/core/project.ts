@@ -1,4 +1,4 @@
-import {isFreezerCondition} from '../association';
+import {entranceUnlockFields,isFreezerCondition} from '../association';
 import {copyMissingEntryReferences,entryReferenceKey,resolveManagedEntry} from './entry-references';
 import {resolveEntityAppearance} from '../render-purpose';
 import{applyWater,waterView,validateWaterOp,WATER_TEMPLATE}from'./water';
@@ -13,6 +13,8 @@ import{PropertyCodec}from'./properties';
 import{MECHANISM_TYPES,REMOVABLE_TYPES,mechanismProperties,validateProperties,transform,rotationValues}from'./mechanisms';
 import {editableType,placeNative} from './placement';
 import {objectFields,validateNativeProperties,nativeFieldDefault} from './object-catalog';
+import {validatePresentation} from '../presentation';
+import {applyStory,nativeStory} from './story';
 import {applyLevelSettings,levelSettingsView} from './level-settings';
 import {validateLevelSettings,type LevelSettings} from '../level-settings';
 import {applyTerrainPaint,generatedTerrainName,paintSurfaceTemplate,terrainMaterialTextures,type TerrainPaintReplay} from './terrain-paint';
@@ -30,6 +32,7 @@ export function validateProject(value: unknown): asserts value is EditorProject 
   if(!p||p.format!=='sinking-star-project'||![1,2,3].includes(p.version)||!/^[a-f0-9]{64}$/.test(p.sourceHash)||typeof p.sourceBuild!=='string'||!validName(p.template)||!validName(p.name)||!Array.isArray(p.operations)||p.operations.length>10000)throw new Error('无效的编辑工程');
   if(p.title!==undefined&&(typeof p.title!=='string'||!p.title.trim()||p.title.length>100))throw Error('关卡标题须为 1–100 字');
   if(p.base){if(![2,3].includes(p.version)||!['blank','template'].includes(p.base.kind))throw new Error('无效的场景基础');if(p.base.kind==='blank'&&![p.base.width,p.base.height].every(n=>Number.isInteger(n)&&n>=4&&n<=128))throw new Error('空白场景尺寸无效');if(p.base.kind==='template'&&p.base.template!==p.template)throw new Error('模板基础与资源模板不一致');}
+  validatePresentation(p.presentation);
   validateEditor(p.editor);validateCamera(p.camera);validateTopology(p.topology);
   if(p.editor?.solution!==undefined)validateSolution(p.editor.solution);
   for(const o of p.operations){
@@ -135,6 +138,9 @@ function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:Prop
         if(!f.prismPresets.has(r.id))f.prismPresets.set(r.id,Number(codec.get(r,'p3_wand_flags',defaultPrismColors)));
       }
       const values={...o.values};
+      if(r.type==='Level_Entry'&&entranceUnlockFields.some(k=>Object.hasOwn(values,k))&&!Object.hasOwn(values,'enabled_t_target')){
+        values.enabled_t_target=entranceUnlockFields.some(k=>Number(values[k]??codec.get(r,k,0)))?0:1;
+      }
       for(const field of Object.keys(values))f.missingEntryTargets?.delete(entryReferenceKey(r.id,field));
       if(o.entryTargets){
         if(r.type!=='Freezer')throw Error('入口条件仅应用于冰封屏障');
@@ -161,6 +167,7 @@ function applyValidatedProject(pkg:GamePackage,project:EditorProject,codec?:Prop
   if(project.base?.kind==='blank'&&codec&&!project.topology)updateBlankBounds(codec,f);
   if(!codec&&(paint.size||materials.size||Object.keys(palette).length))throw Error('地形配色需要原生类型信息');
   if(codec){
+    if(project.presentation?.cues?.length)applyStory(codec,f,project.presentation.cues);
     try{applyLevelSettings(codec,f,settings);}catch(error){throw new ReplayError('levelSettings',error);}
     try{applyTopology(codec,f,project.topology);}catch(error){throw new ReplayError('topology',error);}
     try{applyCamera(codec,f,project.camera,pkg);}catch(error){throw new ReplayError('camera',error);}
@@ -232,7 +239,7 @@ export function levelView(pkg:GamePackage,name:string,file?:EntityFile,codec?:Pr
     const vector=(n:string,d:number)=>['x','y','z'].map(a=>Number(raw[n+'.'+a]??d))as[number,number,number];
     const prism=r.type==='Artifact'&&Number(raw.kind)===2;
     const nativeProperties=codec&&editable?objectFields(codec,r.type).filter(f=>f.access==='design'&&!/^(position|orientation|scale|visual_position|tint_color_[ab])\./.test(f.name)).map(field=>({field,value:raw[field.name]??(prism&&field.name==='p3_wand_flags'?defaultPrismColors:nativeFieldDefault(r.type,field.name,field.kind)),defaulted:raw[field.name]===undefined})):undefined;
-    return resolveEntityAppearance(pkg,{...(areaLabelAnchor?{areaLabelAnchor}:{}),nativeFlags:String(raw.entity_flags??0),id:r.id,type:r.type,position:position(r),yaw:yawOf(r),editable,bytes:r.diff.length,mesh:codec?String(raw.mesh??''):field?r.diff.toString('utf8',field.value,field.end):'',cloneable:r.id!==f.managedSpawnId&&editable&&(codec?editableType(r.type):['Mirror','Rock'].includes(r.type)),properties:codec?mechanismProperties(codec,r):[],scale:vector('scale',1),rotation:[...vector('orientation',0),Number(raw['orientation.w']??1)]as[number,number,number,number],tint:vector('tint_color_a',1),materials:Array.isArray(raw.materials)?raw.materials as string[]:[],accessoryMask:r.type==='Monster'?Number(raw.accessory_mask??0):undefined,generatedSurface:['Inanimate','Wall_Set'].includes(r.type)&&String(raw.entity_name??'').startsWith('editor_voxel_'),nativeProperties,prismPreset:prism?(f.prismPresets?.get(r.id)??Number(raw.p3_wand_flags??defaultPrismColors)):undefined});
+    return resolveEntityAppearance(pkg,{story:nativeStory(r.type,raw),...(areaLabelAnchor?{areaLabelAnchor}:{}),nativeFlags:String(raw.entity_flags??0),id:r.id,type:r.type,position:position(r),yaw:yawOf(r),editable,bytes:r.diff.length,mesh:codec?String(raw.mesh??''):field?r.diff.toString('utf8',field.value,field.end):'',cloneable:r.id!==f.managedSpawnId&&editable&&(codec?editableType(r.type):['Mirror','Rock'].includes(r.type)),properties:codec?mechanismProperties(codec,r):[],scale:vector('scale',1),rotation:[...vector('orientation',0),Number(raw['orientation.w']??1)]as[number,number,number,number],tint:vector('tint_color_a',1),materials:Array.isArray(raw.materials)?raw.materials as string[]:[],accessoryMask:r.type==='Monster'?Number(raw.accessory_mask??0):undefined,generatedSurface:['Inanimate','Wall_Set'].includes(r.type)&&String(raw.entity_name??'').startsWith('editor_voxel_'),nativeProperties,prismPreset:prism?(f.prismPresets?.get(r.id)??Number(raw.p3_wand_flags??defaultPrismColors)):undefined});
   })};
 }
 

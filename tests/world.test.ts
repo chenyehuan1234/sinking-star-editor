@@ -12,6 +12,28 @@ test('大地图检查出生点、地形、重复入口、缺失目标与可达�
   w.map.spawn=[31,31];w.map.tiles[31*32+31]=1;assert.ok(worldIssues(w).some(i=>i.severity==='warning'&&i.entryId));
   w.map.width=200;assert.throws(()=>validateWorld(w));
 });
+test('工程入口按实际前置条件锁定，兼容空槽、任一满足与解除条件',{skip:!available},()=>{
+  const w=fixture(),compiler=new WorldCompiler(pkg!,c!);
+  const [a,b,d]=w.map.entries;
+  b.unlocks=[null,a.id];
+  d.unlocks=[a.id,null,b.id];
+  d.unlockAny=true;
+  const preview=compiler.previewMap(w);
+  const data=parseEntities(compiler.build(w).changes.get('data-common/overworld.entities')!);
+  for(const f of [preview,data]){
+    const read=(id:string,field:string)=>c!.get(f.records.find(r=>r.id===preview.managedEntryIds!.get(id))!,field,0);
+    assert.deepEqual(w.map.entries.map(e=>read(e.id,'enabled_t_target')),[1,0,0]);
+    assert.equal(read(b.id,'unlocked_by_id'),preview.managedEntryIds!.get(a.id));
+    assert.equal(read(d.id,'unlocked_by_id2'),preview.managedEntryIds!.get(b.id));
+    assert.equal(read(d.id,'unlock_is_or_gate'),true);
+  }
+  b.unlocks=[null,null,null];
+  d.unlockAny=false;
+  const refreshed=compiler.previewMap(w);
+  const entries=refreshed.records.filter(r=>r.type==='Level_Entry');
+  assert.deepEqual(entries.map(r=>c!.get(r,'enabled_t_target')),[1,1,0]);
+  assert.equal(c!.get(entries[2],'unlock_is_or_gate',false),false);
+});
 test('真实机关与地形属性无损往返，材质名称数组正确读取',{skip:!available},()=>{
   for(const n of['mirror_1','intro','overworld','make_thief_goblin_maze_v2']){const f=parseEntities(pkg!.get(`data-common/${n}.entities`));for(const r of f.records.filter(r=>['Guy','Settings','Wall_Set','Level_Entry','Switch','Gate','Teleporter','Gem','Gem_Slot'].includes(r.type))){const p=c!.parse(r);assert.ok(p.complete,`${n} ${r.type} #${r.id}`);assert.deepEqual(c!.patch(r,{}).diff,r.diff);}}
   const f=parseEntities(pkg!.get('data-common/mirror_1.entities')),r=f.records.find(r=>r.id===23068690)!;assert.equal(c!.parse(r).complete,true);assert.deepEqual(c!.get(r,'materials'),['Island_Mirror_1~mirror_1']);

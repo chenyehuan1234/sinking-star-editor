@@ -1,3 +1,5 @@
+import {levelSets} from './level-sequences';
+import {validateSequences} from '../presentation';
 import {nativeDocument,validateFolders} from '../native-project';
 import {validateNativeWorld} from './native-world';
 import {validateEditor,gameplayWorld,gameplayProject} from '../editor-organization';
@@ -49,6 +51,7 @@ export function validateWorld(w:WorldProject){
   if(m.objects||m.camera)validateProject(mapProject(w));
   const point=(p:unknown)=>Array.isArray(p)&&p.length===2&&p.every(coordinate)&&worldContains(m,p[0],p[1]);
   if(!point(m.spawn)||!coordinate(m.spawnZ??0)||!Array.isArray(m.entries)||m.entries.length>5000||!Array.isArray(w.levels)||w.levels.length>5000)throw new Error('地图出生点或关卡数量无效');
+  validateSequences(w.sequences,w.levels);
   const ids=new Set<string>(),names=new Set<string>();for(const l of w.levels){if(!validName(l.id)||ids.has(l.id)||typeof l.title!=='string')throw new Error('小关卡标识无效或重复');ids.add(l.id);validateProject(l.project);if(l.project.sourceHash!==w.sourceHash||l.project.sourceBuild!==w.sourceBuild)throw new Error('合集内关卡的源版本不一致');}
   for(const e of m.entries){
     if(!validName(e.id)||names.has(e.id)||typeof e.title!=='string'||typeof e.levelId!=='string'||!point([e.x,e.y])||!coordinate(e.z??0))throw Error('入口标识或位置无效');
@@ -162,9 +165,11 @@ export class WorldCompiler {
         if(!preview||!w.sourceEvidence?.history?.length)throw Error(message);
         entryIssues.push(message+'，预览使用默认样式');proto=entryProto;
       }
-      const [first,second,third]=(e.unlocks??[]).map(key=>key?entryIds.get(key)??0:0);
+      // Native entries start disabled when gated. Keep conditions contiguous
+      // even in older designs where removing a prerequisite left an empty slot.
+      const [first,second,third]=(e.unlocks??[]).flatMap(key=>key?[entryIds.get(key)??0]:[]);
       let r=this.move(this.stripGroup(proto),[e.x,e.y,e.z??0]);
-      r=c.patch(r,{level_name:e.levelId?`ed_${w.id}_${e.levelId}`:'',unlocked_by_id:first??0,unlocked_by_id2:second??0,unlocked_by_id3:third??0,unlock_is_or_gate:e.unlockAny??false,tower_flags:0,dropdown:false,currently_broken:false,currently_disfavored:false,can_move:false,riding_on_id:0,enabled_t_target:1});
+      r=c.patch(r,{level_name:e.levelId?`ed_${w.id}_${e.levelId}`:'',unlocked_by_id:first??0,unlocked_by_id2:second??0,unlocked_by_id3:third??0,unlock_is_or_gate:e.unlockAny??false,tower_flags:0,dropdown:false,currently_broken:false,currently_disfavored:false,can_move:false,riding_on_id:0,enabled_t_target:first===undefined?1:0});
       const fields:Record<string,number>={};
       e.rotation?.forEach((value,i)=>fields['orientation.'+'xyzw'[i]]=value);
       e.scale?.forEach((value,i)=>fields['scale.'+'xyz'[i]]=value);
@@ -206,6 +211,11 @@ export class WorldCompiler {
       for(const field of ['target_level','switch_to_level_set']){
         const target=String(this.codec.get(record,field,''));
         const destination=w.levels.find(row=>row.id===target||row.project.name===target);
+        if(field==='switch_to_level_set'&&target){
+          const id=destination?.id??w.levels.find(l=>levelNames[l.id]===target)?.id;
+          const sequence=id&&w.sequences?.find(s=>s.levelIds.indexOf(id)>0);
+          if(sequence)throw Error('「'+title+'」出口 #'+record.id+' 指向序列「'+sequence.title+'」的中间关卡组，请改用目标关卡或选择序列首关');
+        }
         if(destination)values[field]=levelNames[destination.id];
       }
       return Object.keys(values).length?this.codec.patch(record,values):record;
@@ -236,7 +246,7 @@ export class WorldCompiler {
     const selected=quickEntry?w.map.entries.find(e=>e.id===quickEntry):undefined;if(quickEntry&&!selected)throw new Error('快速选关入口不存在');
     playtest?.validateMap();
     // Door aliases use directory order. Scoped exit validation also accepts template names.
-    const bindings=playtest?sha256(JSON.stringify([w.id,playtest.checkExits,w.levels.map(l=>[l.id,l.project.name,l.project.template])])):undefined;
+    const bindings=playtest?sha256(JSON.stringify([w.id,playtest.checkExits,w.sequences?.map(s=>s.levelIds),w.levels.map(l=>[l.id,l.project.name,l.project.template])])):undefined;
     const spawn:Vec3=selected?[selected.x,selected.y,selected.z??0]:mapSpawn(w.map);
     const revision=(Number.parseInt(sha256('world-compiler-6'+JSON.stringify(gameplayWorld(w))).slice(0,7),16)%0x3fffffff)+1000;
     const changes=new Map<string,Buffer>(),resources:WorldBuild['resources']=[],levelNames:Record<string,string>={};
@@ -247,6 +257,7 @@ export class WorldCompiler {
       sceneData.set(`data-common/${name}.all_lightmap_data`,light);
     };
     for(const l of w.levels)levelNames[l.id]=`ed_${w.id}_${l.id}`;
+    for(const [key,body] of levelSets(w,levelNames))changes.set(key,body);
     for(const l of w.levels){
       const name=levelNames[l.id];
       const key=bindings?sha256(JSON.stringify([bindings,l.id,l.project])):undefined;
@@ -261,7 +272,7 @@ export class WorldCompiler {
       }
       changes.set(`data-common/${name}.entities`,compiled.entities);
       changes.set(`data-common/${name}.level_manifest`,compiled.manifest);
-      changes.set(`data/level_sets/${name}.level_set`,Buffer.from(`[1]\n${name}\n`));
+
       if(l.project.base?.kind==='blank')emptySceneData(name);
       else for(const ext of['all_paint_data','all_lightmap_data'])resources.push({source:`data-common/${l.project.template}.${ext}`,target:`data-common/${name}.${ext}`});
     }

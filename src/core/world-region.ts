@@ -1,4 +1,4 @@
-import {freezerConditions,isFreezerCondition} from '../association';
+import {entranceUnlockFields,freezerConditions,isFreezerCondition} from '../association';
 import type {EditorProject,RegionBundle,RegionEntrance,RegionLevelLink,RegionPasteRequest,RegionSelection,StampOp,Vec3,WorldEntry,WorldLevel,WorldProject} from '../shared';
 import type {EntityFile} from './entities';
 import type {PropertyCodec} from './properties';
@@ -9,7 +9,7 @@ import {cellKey,upgradeSpatialWorld,worldContains,worldExpansion,worldTerrain,wo
 import {waterLayout,waterView} from './water';
 import {rotatedWaterValue} from '../water-edit';
 
-export const entranceUnlockFields=['unlocked_by_id','unlocked_by_id2','unlocked_by_id3'] as const;
+export {entranceUnlockFields};
 
 export function captureWorldRegion(codec:PropertyCodec,file:EntityFile,world:WorldProject,scene:string,project:EditorProject,selection:RegionSelection,sources:string[],loadLevel:(project:EditorProject)=>EntityFile,progress:(phase?:string)=>void=()=>{}){
   progress('读取区域边界与入口');
@@ -201,7 +201,7 @@ export function pasteWorldRegion(codec:PropertyCodec,file:EntityFile,request:Reg
       stamp.bundle.records.push({id:e.id,type:'Level_Entry',diff:codec.patch({id:e.id,type:'Level_Entry',typeIndex:file.types.indexOf('Level_Entry'),diff:Buffer.from(e.appearance,'base64')},{
         'position.x':e.position[0],'position.y':e.position[1],'position.z':e.position[2],
         'visual_position.x':e.position[0],'visual_position.y':e.position[1],'visual_position.z':e.position[2],
-        tower_flags:0,dropdown:false,currently_broken:false,currently_disfavored:false,can_move:false,riding_on_id:0,enabled_t_target:1
+        tower_flags:0,dropdown:false,currently_broken:false,currently_disfavored:false,can_move:false,riding_on_id:0
       }).diff.toString('base64')});
     }
   }

@@ -11,7 +11,7 @@ import {encodeShare,parseShare} from '../core/share';
 import {validateReferences} from '../core/mechanisms';
 import {upgradeProject} from '../core/migrate';
 
-export type ImportDesign={title:string;levels:WorldLevel[];directory:SharedLevel[];primary:string;sourceWorldId?:string};
+export type ImportDesign={title:string;levels:WorldLevel[];directory:SharedLevel[];primary:string;sequences?:WorldProject['sequences'];sourceWorldId?:string};
 
 export function shareImport(bytes:Buffer,selected?:string):ImportDesign{
   const {manifest,design}=parseShare(bytes);
@@ -23,7 +23,7 @@ export function shareImport(bytes:Buffer,selected?:string):ImportDesign{
   if(design.format!=='sinking-star-world')throw Error('分享包内没有可导入的小关');
   const primary=selected&&design.levels.some(row=>row.id===selected)?selected:manifest.primaryId??design.levels.find(row=>row.title===manifest.title)?.id??design.levels[0]?.id;
   if(!primary)throw Error('分享包内没有可导入的小关');
-  return {title:manifest.title,levels:design.levels,directory:manifest.levels,primary,sourceWorldId:design.id};
+  return {title:manifest.title,levels:design.levels,sequences:design.sequences,directory:manifest.levels,primary,sourceWorldId:design.id};
 }
 
 export async function fileImport(file:string):Promise<ImportDesign>{
@@ -103,6 +103,13 @@ export async function appendImportedLevels(engine:EditorService,target:WorldProj
     added.push({id,title:source.title,folderId:folderId||undefined,project:level});
   }
   next.levels.push(...added);
+  if(!next.native&&input.sequences?.length){
+    for(const group of input.sequences){
+      const levelIds=group.levelIds.map(id=>assigned.get(id));
+      if(levelIds.length>1&&levelIds.every((id):id is string=>!!id))
+        (next.sequences??=[]).push({id:randomUUID(),title:group.title,levelIds});
+    }
+  }
   validateWorld(next);
   return {project:next,primary:assigned.get(input.primary)!,count:added.length};
 }

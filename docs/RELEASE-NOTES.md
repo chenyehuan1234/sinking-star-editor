@@ -1,3 +1,63 @@
+# v0.14.17 · 剧情对话、进场动画与连续关卡
+
+## 中文
+
+这次可以把多关串成一段有对白和转场的流程。想快速试一遍，可以先做两关，给第一关加开场对白，再把两关放进同一序列，从大地图进入第一关。
+
+### 给关卡加对白
+
+进入小关，取消物件选择，打开右侧「属性 → 关卡设置 → 剧情与对话」。
+
+1. 在「触发时机与对象」里选择目标。开局、过关对白绑定角色。也可以选择存档点，或先在关卡设置中点「绘制剧情区域」，在当前高度拖框，等角色走进区域时触发。
+2. 选「原版对白」可按台词、角色或编号检索，多个关键词用空格隔开。勾选「有配音」可筛出带原声的片段。对白和录音由本机游戏提供。
+3. 选「自写字幕 · 实验」可逐句指定说话人和文字，支持 1–100 句，没有配音。每个触发点可绑定一段对白。
+4. 点「应用对话」并保存。要修改已有对白，可按台词、触发时机或对象编号查找。绘制的区域标记可以在画布中选中、移动或删除。
+
+### 调整进场动画
+
+打开小关的「属性 → 关卡设置 → 进场与转场」。如果看到的是物件属性，先取消选择。
+
+- **转场图案**可选英雄、镜子、光束、飞石、星形、六种双图案组合和三种终章图案。
+- **入场镜头**可分别设置距离（0.1–10）、时长（0.1–15 秒）和视野（5–120°）。留空沿用游戏默认值，右侧重置按钮可恢复模板设置。
+- 要检查完整的过场效果，选择整个工程试玩，从大地图进入小关。
+
+### 通关后自动进入下一关
+
+在自制工程左侧关卡列表点「连续关卡 → 新建序列」，搜索关卡或分组，添加小关，拖动调整顺序，再点「应用序列」并保存。
+
+- 从序列第一关开始，完成后依次进入下一关，最后一关结束后返回大地图。未加入序列的关卡仍可独立游玩。
+- 每关只能加入一个序列。编排顺序不会改变原有目录分组。已指定目的地的出口仍按原设置跳转，如未按预期进入下一关，请先检查出口目标。
+
+### 在画布设置入口解锁条件
+
+选中大地图上的**待解锁入口**，在右侧「解锁条件」点准星，再到画布点选需要先通关的入口。最多可选三个，支持「全部满足」和「任一满足」。清空条件后开局开放。
+
+- **为什么刚进游戏就开了？** 「整个工程 · 继续」会读取之前的通关记录。条件已满足时，入口会直接开放。新放一个入口不会清除目标关卡的通关记录。
+- **怎么验证初始上锁？** 在入口属性点「从头验证解锁」，或选「整个工程 · 从头」。这会重置独立的从头试玩存档，保留继续试玩的进度和正式游戏存档。添加前置条件时，顶栏若选中整工程继续试玩，会切到从头模式，可以手动改回。
+- **同一关可以有多个入口。** 每个入口单独设置条件。若同关还有未设置条件的入口，属性面板会列出坐标，点击即可定位。
+- 修复带前置条件的入口仍写入初始启用状态的问题。移除前置入口后，剩余条件会自动前移。
+
+### 素材与工程修复
+
+- 修复从素材库独立放置部分女王、玻璃薄地板、栅栏和标牌后，仍受原场景分组状态影响、只显示模型或无法正常生效的问题。
+- 工程保存与分享保留对白、转场图案和连续关卡配置。自写字幕在试玩副本中生成，不修改原游戏安装目录。
+
+## English
+
+- **Story & dialogue.** Open a level, clear the selection and choose **Level Settings → Story & dialogue**. Bind lines to a character at start or victory, a checkpoint, or a zone drawn on the canvas. Search original conversations by text, speaker or ID and filter by voice availability. Custom subtitles are experimental and have no audio.
+- **Entrance & transition.** Choose a transition glyph and set camera distance, duration and field of view. Enter from the world map to check the complete transition.
+- **Level sequences.** In the project level list, choose **Level sequences → New sequence**, add levels, drag to reorder and apply. The last level returns to the map. Each level can belong to one sequence. Folders and explicit exit destinations are preserved.
+- **Entrance prerequisites.** Pick up to three prerequisite entrances on the map and require any or all of them. Resume keeps previous clears. Use **Test unlocks from scratch** for a blank playtest save without losing resume progress. The inspector also identifies other ungated entrances to the same level.
+- **Fixes.** Gated entrances now start disabled in the exported map. Standalone placement no longer carries over inappropriate source-group flags for affected queens, glass floors, fences and signs.
+
+## 本次检查
+
+TypeScript 类型检查及 62 项相关自动测试全部通过，覆盖对白检索、连续关卡、原生关卡编译读回、入口关联和试玩存档隔离。发布前未另做整版游戏实机回归。
+
+Windows x64 可下载 `Setup.exe` 安装，或将 `x64.zip` 完整解压后运行。两种包均需本机已有原游戏。可用 `SHA256SUMS.txt` 校验下载文件。
+
+---
+
 # v0.14.16 · 大工程编辑提速与本地文件保护
 
 ## 中文

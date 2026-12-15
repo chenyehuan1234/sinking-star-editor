@@ -9,8 +9,52 @@ import {levelView} from '../src/core/project';
 import {newWorld,validateWorld,WorldCompiler} from '../src/core/world';
 import {EditorService} from '../src/main/service';
 import {upgradeSpatialWorld} from '../src/world-space';
+import {entryUnlockCandidates,setEntryUnlock,otherOpenEntrances} from '../src/association';
+import {playRequest} from '../src/renderer/play-scope';
+import {freshWorldRun,scopedWorld} from '../src/core/runs';
+import type {WorldEntry} from '../src/shared';
+import {removeMapEntries} from '../src/editor-organization';
 
 const root=process.env.SINKING_STAR_GAME??'';
+test('从头验证保留大地图条件，只提示通往同一关的其他无条件入口',()=>{
+ const world=newWorld('a'.repeat(64),'test');
+ const first:WorldEntry={id:'a',title:'第一关',levelId:'first',x:7,y:5};
+ const gate:WorldEntry={id:'b',title:'第二关',levelId:'second',x:9,y:5,unlocks:['a']};
+ const open:WorldEntry={...gate,id:'c',x:10,y:7,unlocks:[null]};
+ world.map.entries=[first,gate,open,{...gate,id:'d',x:11,unlocks:[null,'a']}];
+ assert.deepEqual(otherOpenEntrances(world.map.entries,gate),[open]);
+ assert.deepEqual(otherOpenEntrances(world.map.entries,open),[]);
+ const fresh=playRequest('fresh','first',['first']);
+ assert.equal(freshWorldRun(fresh),true);
+ assert.deepEqual(fresh.levelIds,[]);
+ assert.deepEqual(scopedWorld(world,fresh),world);
+ assert.deepEqual(playRequest('world','world',[]),{mode:'world',levelIds:[]});
+ assert.deepEqual(playRequest('single','first',[]),{mode:'single',levelIds:['first']});
+ assert.deepEqual(playRequest('subset','world',['second']),{mode:'subset',levelIds:['second']});
+});
+test('画布解锁条件只选其他入口，解除条件时剩余槽位前移',()=>{
+ const source:WorldEntry={id:'src',title:'待解锁',levelId:'room',x:1,y:1};
+ const links=entryUnlockCandidates([
+  {key:'entry:src',title:'自己',type:'Level_Entry'},
+  {key:'entry:a',title:'入口 A',type:'Level_Entry'},
+  {key:'entity:3',title:'普通物件',type:'Rock'},
+  {key:'entity:4',title:'原生引用',type:'Level_Entry'},
+  {key:'entry:b',title:'入口 B',type:'Level_Entry'},
+ ],source.id);
+ assert.deepEqual(links.map(t=>t.key),['entry:a','entry:b']);
+ setEntryUnlock(source,0,'a');setEntryUnlock(source,1,'b');
+ setEntryUnlock(source,0,null);
+ assert.deepEqual(source.unlocks,['b']);
+ setEntryUnlock(source,0,null);
+ assert.deepEqual(source.unlocks,[]);
+ const world=newWorld('a'.repeat(64),'test');
+ world.map.entries=[...['a','b','c'].map(id=>({...source,id})),source];
+ source.unlocks=['a','b','c'];
+ removeMapEntries(world,new Set(['a','b']));
+ assert.deepEqual(source.unlocks,['c']);
+ removeMapEntries(world,new Set(['c']));
+ assert.deepEqual(source.unlocks,[]);
+});
 test('自制大地图入口属性、镜头与分屏保存重开后写入原生地图',{skip:!root},async()=>{
  const service=new EditorService(fs.mkdtempSync(path.join(os.tmpdir(),'sstar-custom-world-')));
  const catalog=await service.connect(root);
@@ -61,6 +105,8 @@ test('自制大地图入口属性、镜头与分屏保存重开后写入原生�
  assert.equal(codec.get(entry,'scale.y'),2);
  assert.ok(Math.abs(Number(codec.get(entry,'orientation.z'))-rotation[2])<1e-6);
  assert.equal(codec.get(entry,'unlocked_by_id'),view.managedEntryIds?.first);
+ assert.equal(codec.get(entry,'enabled_t_target'),0);
+ assert.equal(codec.get(map.records.find(r=>r.id===view.managedEntryIds?.first)!,'enabled_t_target'),1);
  assert.deepEqual(cameraView(codec,map).screenSize,[8,9]);
  for(const name of ['overworld','intro'])assert.ok(built.changes.get('data-common/'+name+'.entities'));
  assert.deepEqual(reopened.map.editor?.groups[0].members,['entry:second']);

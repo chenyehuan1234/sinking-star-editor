@@ -1,3 +1,4 @@
+import {isSubtitlePath} from './dialogues';
 import fs from'node:fs/promises';import path from'node:path';import{sha256}from'../core/package';
 import {SOURCE_EXE} from './save-isolation';
 import {randomUUID} from 'node:crypto';
@@ -6,7 +7,7 @@ import type {PlaytestBuild} from './playtest-reuse';
 export interface TestState {version:1;sourceHash:string;sourceBuild?:string;exeHash?:string;deployedHash:string;pendingHash?:string;playtestBuild?:PlaytestBuild;aux:string[];template?:string;name?:string;world?:{id:string;revision:number;quickEntry?:string}}
 export interface CopySource {workspace:string;gamePath:string;testRoot:string;sourceHash:string;sourceBuild:string;exeHash:string}
 const markerName='_editor-test-copy.json',hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
-export function validTestState(value:unknown):value is TestState {const s=value as TestState;return !!s&&s.version===1&&hash(s.sourceHash)&&hash(s.deployedHash)&&(s.pendingHash===undefined||hash(s.pendingHash))&&(s.exeHash===undefined||hash(s.exeHash))&&(s.sourceBuild===undefined||typeof s.sourceBuild==='string')&&Array.isArray(s.aux)&&s.aux.every(s=>typeof s==='string'&&/^data-(common|pc)\/[a-zA-Z0-9_.-]+$/.test(s));}
+export function validTestState(value:unknown):value is TestState {const s=value as TestState;return !!s&&s.version===1&&hash(s.sourceHash)&&hash(s.deployedHash)&&(s.pendingHash===undefined||hash(s.pendingHash))&&(s.exeHash===undefined||hash(s.exeHash))&&(s.sourceBuild===undefined||typeof s.sourceBuild==='string')&&Array.isArray(s.aux)&&s.aux.every(s=>typeof s==='string'&&(/^data-(common|pc)\/[a-zA-Z0-9_.-]+$/.test(s)||isSubtitlePath(s)));}
 export const freshTestState=(s:CopySource):TestState=>({version:1,sourceHash:s.sourceHash,sourceBuild:s.sourceBuild,exeHash:s.exeHash,deployedHash:s.sourceHash,aux:[]});
 export const testStatePath=(s:CopySource)=>path.join(s.workspace,'playtest-state.json');
 const missing=(e:unknown)=>(e as NodeJS.ErrnoException).code==='ENOENT';

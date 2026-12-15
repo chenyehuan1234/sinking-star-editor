@@ -314,6 +314,7 @@ if(lock)app.whenReady().then(async()=>{
   handle('cameraObject',(p,r)=>service.cameraObject(p,r));handle('viewGiverLink',(p,r)=>service.viewGiverLink(p,r));
   handle('previewUpdate',r=>service.previewUpdate(r,tab().id));handle('openLevel',n=>service.openLevel(n));handle('preview',p=>service.preview(p));
   handle('validationUpdate',request=>service.validationUpdate(request,tab().id));
+  handle('dialogueLibrary',language=>service.dialogueLibrary(language==='en'?'en':'zh-CN'));
   handle('objectCatalog',()=>service.objectCatalog());handle('worldPreview',w=>service.worldPreview(w));
   handle('levelCreateBlank',(w,h)=>service.levelCreateBlank(w,h));handle('presetPreview',k=>service.presetPreview(k));handle('thumbnailRead',k=>service.thumbnailRead(k));handle('thumbnailWrite',(k,p)=>service.thumbnailWrite(k,p));
   handle('worldExample',()=>service.worldExample());

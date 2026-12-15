@@ -1,5 +1,6 @@
 import {uiText, uiMessage, useEditorLanguage} from './language';
 import React from 'react';
+import {glyphChoices,type Glyph} from '../presentation';
 import {levelSettingsFields,timingFields,type LevelSetting,type LevelSettings,type LevelSettingsView} from '../level-settings';
 import {roomBoundaryOpacity} from '../room-power';
 import {BufferInput} from './studio-inspector';
@@ -94,4 +95,44 @@ export function RoomPowerControls({screens,...props}:LevelSettingsProps&{screens
     <p className="s-muted s-room-rule-note">{uiText("改动每屏格数或网格起点，可能改变宝石槽与发射器的房间归属。可在「布局分屏」选中一屏查看供电预览。")}</p>
     {(mode==='on'||mode==='template'&&templateOn)&&<details className="s-level-setting-advanced"><summary>{uiText("地下高亮")}</summary><SettingField field="lowerRoomDimming" {...props}/></details>}
   </div>;
+}
+
+type IntroField='introDistance'|'introFov'|'introTime';
+const introLabels={introDistance:'Distance',introFov:'Field of view',introTime:'Duration'};
+const introDefaults={introDistance:1,introTime:1,introFov:45};
+function IntroFieldControl({field,values,overrides,change,disabled}:LevelSettingsProps&{field:IntroField}){
+  const en=useEditorLanguage()==='en',d=levelSettingsFields[field];
+  const [draft,setDraft]=React.useState<number>();
+  const current=overrides[field]??values?.[field];
+  const label=en?introLabels[field]:d.label;
+  if(current===undefined)return null;
+  const value=draft??(current<0?introDefaults[field]:current);
+  function commit(n:number){
+    setDraft(undefined);
+    if(Number.isFinite(n)&&n>=d.min&&n<=d.max&&n!==current)change(field,n);
+  }
+  return <div className="s-story-line">
+    <label>{label}</label>
+    <input aria-label={label} type="range" min={d.min} max={d.max} step={field==='introFov'?1:.1}
+      value={value} disabled={disabled} onChange={e=>setDraft(+e.target.value)} onPointerUp={e=>commit(+e.currentTarget.value)}
+      onPointerCancel={()=>setDraft(undefined)} onKeyUp={e=>commit(+e.currentTarget.value)} onBlur={()=>{if(draft!==undefined)commit(draft);}}/>
+    <BufferInput label={label} step=".1" value={current<0&&draft===undefined?'':String(Number(value.toFixed(2)))} disabled={disabled} onCommit={s=>{if(!s.trim())change(field);else commit(Math.max(d.min,Math.min(d.max,Number(s))));}}/>
+    <small>{en&&d.unit==='秒'?'s':d.unit}</small>
+    <IconButton label={(en?'Reset ':'恢复')+label} icon="refresh" disabled={disabled||overrides[field]===undefined} onClick={()=>change(field)}/>
+  </div>;
+}
+
+export function IntroControls(props:LevelSettingsProps&{glyph?:Glyph;setGlyph?:(glyph?:Glyph)=>void}){
+  const en=useEditorLanguage()==='en';
+  return <details className="s-inspector-section s-story-settings">
+    <summary>{en?'Entrance & transition':'进场与转场'}</summary>
+    {props.setGlyph&&<label className="s-story-line">{en?'Transition glyph':'转场图案'}
+      <select value={props.glyph??''} disabled={props.disabled} onChange={e=>props.setGlyph?.((e.target.value||undefined) as Glyph|undefined)}>
+        <option value="">{en?'Default':'保持默认'}</option>
+        {Object.entries(glyphChoices).map(([value,label])=><option key={value} value={value}>{en?value.split(' ').join(' + '):label}</option>)}
+      </select>
+    </label>}
+    {(['introDistance','introTime','introFov'] as const).map(field=><IntroFieldControl key={field} {...props} field={field}/>)}
+    <small>{en?'Blank fields use the native defaults. Reset restores the original camera settings.':'空白项沿用游戏默认值。点击右侧重置按钮，可恢复模板的进场设置。'}</small>
+  </details>;
 }
