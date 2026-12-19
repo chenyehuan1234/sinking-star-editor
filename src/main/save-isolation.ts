@@ -12,11 +12,32 @@ import type {TestContext} from '../v08-types';
 const formalFolder='Order of the Sinking Star';
 const originalName=Buffer.from(formalFolder);
 const legacyProgram='978b302fd0952e4ea8d869553aec875d9c635278a7d0f8cdb752f5a797a370aa';
-const fastTimeBuild='69ddb71fb6768a097f9bff204201f3a9ce960f1a325f5ed3a5c9160dc64a6ae8';
-// Build 26825502 tests the same world-progress condition in the action
-// callback and in the controller polling path. Keep both later input checks.
-const fastTimeBranches=[{offset:0xa974e,instruction:'7e38'},{offset:0x265d1e,instruction:'0f8e02010000'}];
-const victoryHistory={offset:0x25efe1,before:'4084ed0f8484000000488d3d',branch:'90e984000000'};
+// Only verified game builds can opt into these two independent playtest features.
+type GameEdit={offset:number;before:string;after:string};
+interface PlaytestProfile {
+ fastTime:GameEdit[];
+ history:GameEdit;
+}
+const profiles=new Map<string,PlaytestProfile>([
+ ['69ddb71fb6768a097f9bff204201f3a9ce960f1a325f5ed3a5c9160dc64a6ae8',{
+  fastTime:[{offset:0xa974e,before:'7e38',after:'9090'},{offset:0x265d1e,before:'0f8e02010000',after:'909090909090'}],
+  history:{offset:0x25efe1,before:'0f8484000000',after:'90e984000000'}
+ }],
+ ['7d7b2fcf7f8001771252d6d928be591018a360fa80374da7046f0504543a613e',{
+  // Same progress field in action callback and both controller paths.
+  // The second controller path jumps to the input handler on positive progress.
+  fastTime:[{offset:0xb0cbe,before:'7e22',after:'9090'},
+   {offset:0x271b82,before:'0f8efb000000',after:'909090909090'},
+   {offset:0x271c7d,before:'0f8f05ffffff',after:'90e905ffffff'}],
+  // 27506648 queues deletion on victory. In a fresh recording only, ask
+  // the game's autosave writer to commit each turn, including the winning
+  // turn after deletion. Normal playtests keep the stock interval of 250.
+  history:{offset:0x8192a4,before:'fa000000',after:'01000000'}
+ }]
+]);
+function matches(source:Buffer,{offset,before,after}:GameEdit){
+ return before.length===after.length&&source.toString('hex',offset,offset+before.length/2)===before;
+}
 export const SOURCE_EXE='_editor-source.exe.disabled';
 export const RUNTIME_EXE='SinkingStarPlaytest.exe';
 export function isolationSupported(source:Buffer){return Boolean(locateNativeSavePath(source))||sha256(source)===legacyProgram;}
@@ -24,7 +45,8 @@ export const isolationUnavailable='无法识别当前游戏的存档路径结构
 export function isolatedFolder(id:string){if(!/^[a-f0-9]{12}$/.test(id))throw Error('测试存档标识无效');return 'SStar_Editor_'+id;}
 
 export function solutionRecordingSupported(source:Buffer){
- return sha256(source)===fastTimeBuild&&source.toString('hex',victoryHistory.offset-3,victoryHistory.offset+9)===victoryHistory.before;
+ const profile=profiles.get(sha256(source));
+ return !!profile&&matches(source,profile.history);
 }
 
 export function patchSaveDirectory(source:Buffer,id:string,allowFastTime=false,recordSolution=false){
@@ -40,15 +62,16 @@ export function patchSaveDirectory(source:Buffer,id:string,allowFastTime=false,r
  replacement.copy(buffer,offset);
  const changes=[{offset,length:replacement.length}];
  if(layout)changes.push({offset:layout.displacement,length:4},{offset:layout.virtualSizeOffset,length:4});
- const fastTime=allowFastTime&&sourceHash===fastTimeBuild&&fastTimeBranches.every(({offset,instruction})=>source.toString('hex',offset,offset+instruction.length/2)===instruction);
- if(fastTime)for(const {offset,instruction} of fastTimeBranches){
-  const length=instruction.length/2;buffer.fill(0x90,offset,offset+length);changes.push({offset,length});
- }
+ const profile=profiles.get(sourceHash);
+ const apply=({offset,after}:GameEdit)=>{
+  const data=Buffer.from(after,'hex');
+  data.copy(buffer,offset);changes.push({offset,length:data.length});
+ };
+ const fastTime=allowFastTime&&!!profile&&profile.fastTime.every(edit=>matches(source,edit));
+ if(fastTime)profile.fastTime.forEach(apply);
  if(recordSolution){
-  if(!solutionRecordingSupported(source))throw Error('当前游戏版本尚未验证通关记录，暂时无法录制解法。');
-  // Use the ordinary serializer on victory. The fresh isolated campaign still records completion normally.
-  const branch=Buffer.from(victoryHistory.branch,'hex');branch.copy(buffer,victoryHistory.offset);
-  changes.push({offset:victoryHistory.offset,length:branch.length});
+  if(!profile||!matches(source,profile.history))throw Error('当前游戏版本尚未验证通关记录，暂时无法录制解法。');
+  apply(profile.history);
  }
  return {buffer,folder,offset,changes,sourceHash,hash:sha256(buffer),fastTime};
 }

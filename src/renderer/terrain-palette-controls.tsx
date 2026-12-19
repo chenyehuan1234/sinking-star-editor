@@ -21,6 +21,7 @@ export interface TerrainCardColors {
 export function TerrainMaterialSelect({value,onChange,disabled,label}:{value:TerrainMaterial|null;onChange:(v:TerrainMaterial|null)=>void;disabled?:boolean;label:string}) {
   return <select aria-label={label} value={value??''} disabled={disabled} onChange={e=>onChange(validTerrainMaterial(e.target.value)?e.target.value:null)}>
     <option value="">{uiText('纯色（无纹理）')}</option>
+    <option value="editor_hidden">{uiText('空白（整格隐藏）')}</option>
     {terrainMaterialOptions.map(option=><option value={option.material} key={option.material}>{uiText(option.label)}</option>)}
   </select>;
 }

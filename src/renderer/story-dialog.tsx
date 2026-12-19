@@ -104,6 +104,8 @@ function CueEditor({target,trigger,cue,clips,save,onClose}:{target:EntityView;tr
     (!voiced||clip.audio)&&dialogueMatches(search,terms));
   const filtered=!!(query||speaker||voiced);
   function resetSearch(){setQuery('');setSpeaker('');setVoiced(false);searchField.current?.focus();}
+  let elapsed=0;
+  const starts=lines.map(line=>{const start=elapsed;elapsed+=line.seconds||0;return start;});
   function patch(i:number,values:Partial<DialogueLine>){setLines(lines.map((l,j)=>i===j?{...l,...values}:l));}
   function apply(){
     try{
@@ -122,6 +124,7 @@ function CueEditor({target,trigger,cue,clips,save,onClose}:{target:EntityView;tr
       <p>{t('无配音。每行一句，按顺序播放。需要在游戏中开启字幕，显示和时长仍待实机验证。','No voiceover. One line at a time. Enable in-game subtitles. Timing and display are experimental.')}</p>
       <div className="s-story-list">
         {lines.map((line,i)=><div className="s-story-line" key={i}>
+          <small>{+starts[i].toFixed(3)} s</small>
           <select aria-label={t('说话人','Speaker')} value={line.speaker} onChange={e=>patch(i,{speaker:e.target.value as DialogueLine['speaker']})}>
             {Object.entries(speakers).map(([key,title])=><option value={key} key={key}>{en?key:title}</option>)}
           </select>
@@ -130,6 +133,7 @@ function CueEditor({target,trigger,cue,clips,save,onClose}:{target:EntityView;tr
           <button title={t('删除此句','Remove line')} disabled={lines.length===1} onClick={()=>setLines(lines.filter((_,j)=>i!==j))}>×</button>
         </div>)}
       </div>
+      <small>{t('预计总时长','Estimated duration')} {+elapsed.toFixed(3)} s</small>
       <button disabled={lines.length>=100} onClick={()=>setLines([...lines,blankLine()])}>{t('＋ 添加台词','+ Add line')}</button>
     </section>:<>
       <div className="s-story-line s-dialogue-search" role="search">

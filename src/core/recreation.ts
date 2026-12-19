@@ -25,7 +25,7 @@ export function recreateLevel(pkg:GamePackage,c:PropertyCodec,base:Omit<EditorPr
   if(records.some(r=>!c.parse(r).complete))throw new Error('测试关卡有未完整解析的玩法对象');
   const ids=new Map(records.map((r,i)=>[r.id,900*0x100000+i+1]));
   const project:EditorProject={...base,operations:[]},unsupportedReferences:string[]=[];
-  const place=(r:EntityRecord)=>{const position=['x','y','z'].map(a=>Number(c.get(r,'position.'+a)))as[number,number,number];const name=String(c.get(r,'entity_name',''));project.operations.push({kind:'prefab',id:ids.get(r.id)!,template:base.template,sourceId:r.id,position,...name?{values:{entity_name:name}}:{}});};
+  const place=(r:EntityRecord)=>{const position=['x','y','z'].map(a=>Number(c.get(r,'position.'+a)))as[number,number,number];const name=String(c.get(r,'entity_name',''));project.operations.push({kind:'prefab',id:ids.get(r.id)!,template:base.template,sourceId:r.id,position,...r.type==='Fence'&&Number(c.get(r,'group_id',0))?{assembly:true}:{},...name?{values:{entity_name:name}}:{}});};
   // Add the new actors before deleting the originals so the editor's last-actor
   // safeguard remains active throughout the operation sequence.
   records.filter(r=>r.type==='Guy').forEach(place);

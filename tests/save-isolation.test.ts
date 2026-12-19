@@ -129,10 +129,19 @@ test('真实游戏程序按隔离检验结果处理，源程序字节保持不�
  assert.deepEqual(source,original);
  assert.equal(r.buffer.length,source.length);
  const playtest=patchSaveDirectory(source,'0123456789ab',true);
- const hasConfirmedGate=r.sourceHash==='69ddb71fb6768a097f9bff204201f3a9ce960f1a325f5ed3a5c9160dc64a6ae8';
+ const current=r.sourceHash==='7d7b2fcf7f8001771252d6d928be591018a360fa80374da7046f0504543a613e';
+ const hasConfirmedGate=current||r.sourceHash==='69ddb71fb6768a097f9bff204201f3a9ce960f1a325f5ed3a5c9160dc64a6ae8';
  assert.equal(playtest.fastTime,hasConfirmedGate);
  const expected=Buffer.from(r.buffer);
- if(hasConfirmedGate){
+ if(current){
+  assert.equal(source.toString('hex',0xb0cb7,0xb0cc0),'83b82c010000007e22');
+  assert.equal(source.toString('hex',0x271b82,0x271b88),'0f8efb000000');
+  assert.equal(source.toString('hex',0x271c7d,0x271c83),'0f8f05ffffff');
+  expected.fill(0x90,0xb0cbe,0xb0cc0);
+  expected.fill(0x90,0x271b82,0x271b88);
+  expected.write('90e905ffffff',0x271c7d,'hex');
+  assert.equal(0x271c83+expected.readInt32LE(0x271c7f),0x271b88);
+ }else if(hasConfirmedGate){
   expected.fill(0x90,0xa974e,0xa9750);
   expected.fill(0x90,0x265d1e,0x265d24);
  }

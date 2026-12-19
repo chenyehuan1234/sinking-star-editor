@@ -28,6 +28,7 @@ test('native imported flow survives no-op build and region rotation rotates its 
 
 test('original water uses local XY and entity height with the native default inset',{skip:!available},()=>{
  const threeAreaBuilds=[
+  '8f3d018e3b951db2b8c536385731ac7447b9e2655bf5ac2413e1b5ebce8c3a3f', // 27506648
   'a736bb1c2b6d44b80fb6de5b30a1f93308ebac0d3ead0e7c022b58a0eee47314', // 26466613
   'b78c8cb3796fd0bf370461b267a299dc107d90d407f4fd59c75778d98f778653', // 26787118
  ];

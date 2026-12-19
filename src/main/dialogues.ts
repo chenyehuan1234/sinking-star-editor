@@ -63,8 +63,19 @@ export async function storyAssets(root:string,projects:EditorProject[]){
   const extra=['',''];
   for(const [id,cue] of custom){
     extra.push('::: '+id);
-    for(const line of cue.lines!){
-      extra.push('= '+line.speaker+' +0.0   '+line.seconds.toFixed(3),line.text.trim(),'');
+    // Each speaker turn starts a new clock. Continuation lines use offsets
+    // relative to that turn, whose first line carries the total duration.
+    const lines=cue.lines!;
+    for(let i=0;i<lines.length;){
+      const first=i;
+      let total=0;
+      while(i<lines.length&&lines[i].speaker===lines[first].speaker)total+=lines[i++].seconds;
+      let offset=0;
+      for(let j=first;j<i;j++){
+        const line=lines[j];
+        extra.push('= '+line.speaker+' '+(j===first?'+0.0   '+total.toFixed(3):'+'+offset.toFixed(3)),line.text.trim(),'');
+        offset+=line.seconds;
+      }
     }
     extra.push('= _ +0.0','','');
   }

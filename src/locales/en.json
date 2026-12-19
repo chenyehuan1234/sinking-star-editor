@@ -5696,5 +5696,15 @@
   "显示逻辑标记": "Show Logic Markers",
   "宝石碗": "Gem Bowl",
   "蜥蜴路径点": "Lizard Waypoint",
-  "区域文字位置": "Map Label Anchor"
+  "区域文字位置": "Map Label Anchor",
+  "空白（整格隐藏）": "Blank (hide entire cell)",
+  "地形块": "Terrain blocks",
+  "逐格选择": "Select cells",
+  "按块选择": "Select blocks",
+  "整格（六面）": "Entire cell (6 faces)",
+  "单面": "Single face",
+  "单击或拖框选地形，Shift 加选": "Click or drag to select terrain. Shift adds to selection.",
+  "Shift 加选 · XYZ 为移动或复制的偏移量": "Shift adds to selection · XYZ sets the move or copy offset",
+  "目标有其他地形，请调整偏移": "Destination occupied. Adjust the offset.",
+  "合并": "Merge"
 }

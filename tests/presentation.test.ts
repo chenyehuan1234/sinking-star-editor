@@ -89,6 +89,12 @@ test('自写对白仅生成副本数据，原版语音别名及恢复路径白�
   assert.ok(data.startsWith(original));assert.equal(data.split(dialogueId(custom)).length,2);
   assert.equal(parseSubtitles(data,new Set())[1].text,'第一行\n第二行');
   assert.equal(assets.size,1);
+  const consecutive:StoryCue={trigger:'start',target:blankHeroId,lines:[
+    {speaker:'warrior',seconds:2,text:'一'},{speaker:'warrior',seconds:1.5,text:'二'},{speaker:'wizard',seconds:3,text:'三'}]};
+  const timed=(await storyAssets(root,[{...p,presentation:{cues:[consecutive]}}])).get(name)!.toString();
+  assert.ok(timed.includes('= warrior +0.0   3.500'));
+  assert.ok(timed.includes('= warrior +2.000'));
+  assert.ok(timed.includes('= wizard +0.0   3.000'));
   const hash='1'.repeat(64),state={version:1,sourceHash:hash,deployedHash:hash,aux:[name]};
   assert.ok(validTestState(state));
   for(const unsafe of ['data/strings/subtitles/../en.subtitles','data/strings/subtitles/test.subtitles','data/levels.package']){

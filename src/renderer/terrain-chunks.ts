@@ -28,7 +28,7 @@ export class TerrainChunks {
     const surfaces=new Map<TerrainMaterial,TexturedFace[]>();
     for(const cell of cells)if(cell.materials)faceNormals.forEach((_,face)=>{
      const material=cell.materials?.[face];
-     if(!material)return;
+     if(!material||material==='editor_hidden')return;
      const entries=surfaces.get(material)??[];
      entries.push({cell,face});
      surfaces.set(material,entries);
@@ -41,7 +41,7 @@ export class TerrainChunks {
   const style=JSON.stringify([d.mode,d.min,d.max,d.follow,d.upper,layer,level?.overview]);
   const showNativeArt=!design&&d.categories.terrainArt.visible&&nativeArt.length>0&&!level?.overview;
   const put=(key:string,cells:unknown[],waterPositions:T.Vector3[]|undefined,faded:boolean,solid=true)=>{keep.add(key);const water=waterPositions!==undefined,old=this.cached.get(key),signature=style+':'+water+':'+faded+':'+solid+(water?':'+this.waterCover.revision:'');let mesh=old?.mesh;
-   if(!old||old.style!==signature||old.cells.length!==cells.length||cells.some((c,i)=>c!==old.cells[i]&&(water||!sameTerrainCell(c as TerrainCell,old.cells[i] as TerrainCell)))){if(old)this.remove(key);const terrainCells=water?[]:cells as TerrainCell[],painted=terrainCells.some(c=>c.colors);const material=water?waterSurfaceMaterial(faded):new T.MeshStandardMaterial({color:painted?0xffffff:0x84978b,roughness:.95,transparent:faded,opacity:faded?.14:1,depthWrite:!faded,wireframe:!solid,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});const geometry=water?new T.PlaneGeometry(1,1):new T.BoxGeometry(level?.overview?4:1,level?.overview?4:1,level?.overview?.3:1);
+   if(!old||old.style!==signature||old.cells.length!==cells.length||cells.some((c,i)=>c!==old.cells[i]&&(water||!sameTerrainCell(c as TerrainCell,old.cells[i] as TerrainCell)))){if(old)this.remove(key);const terrainCells=water?[]:cells as TerrainCell[],painted=terrainCells.some(c=>c.colors);const material=water?waterSurfaceMaterial(faded):new T.MeshStandardMaterial({color:painted?0xffffff:0x84978b,roughness:.95,transparent:faded||key.startsWith('hidden:'),opacity:faded?.14:key.startsWith('hidden:')?.32:1,depthWrite:!faded&&!key.startsWith('hidden:'),wireframe:!solid,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});const geometry=water?new T.PlaneGeometry(1,1):new T.BoxGeometry(level?.overview?4:1,level?.overview?4:1,level?.overview?.3:1);
    if(painted)faceNormals.forEach((_,face)=>{
     const colors=new Float32Array(terrainCells.length*3);
     terrainCells.forEach((cell,index)=>colors.set(terrainTint(cell.colors?.[face]??'#84978b'),index*3));
@@ -50,7 +50,7 @@ export class TerrainChunks {
    if(water&&(cells[0] as WaterView).kind===1)material.color.setHex(0x627183);
    const positions=waterPositions??terrainCells;
    mesh=new T.InstancedMesh(geometry,material instanceof T.MeshStandardMaterial?terrainGridMaterial(material,painted):material,positions.length);const matrix=new T.Matrix4();for(let i=0;i<positions.length;i++){const p=positions[i];mesh.setMatrixAt(i,matrix.makeTranslation(p.x,p.y,water?p.z:p.z-.5));}mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();this.root.add(mesh);this.cached.set(key,{cells,style:signature,mesh});}
-   mesh!.visible=water?d.categories.water.visible:(solid||collision)&&d.categories.terrain.visible;mesh!.userData.support=!faded&&!(water?d.categories.water.locked:d.categories.terrain.locked);mesh!.userData.faded=faded;
+   mesh!.visible=water?d.categories.water.visible:(solid||collision||key.startsWith('hidden:'))&&d.categories.terrain.visible;mesh!.userData.support=!faded&&!(water?d.categories.water.locked:d.categories.terrain.locked);mesh!.userData.faded=faded;
   };
   for(const [key,cells] of this.terrainChunks){
    const nearby=showNativeArt?nativeArt.filter(box=>{
@@ -63,7 +63,10 @@ export class TerrainChunks {
    const covered=(cell:TerrainCell)=>!cell.paintable&&nearby.some(box=>
     box.min.x<=cell.x-.48&&box.max.x>=cell.x+.48&&box.min.y<=cell.y-.48&&box.max.y>=cell.y+.48&&
     box.min.z<=cell.z+.03&&box.max.z>=cell.z-1.03);
-   const solid=nearby.length?shown.filter(cell=>!covered(cell)):shown;
+   const hidden=(cell:TerrainCell)=>cell.materials&&Object.values(cell.materials).includes('editor_hidden');
+   const invisible=shown.filter(hidden);
+   if(invisible.length)put('hidden:'+key+':'+faded,invisible,undefined,faded,false);
+   const solid=shown.filter(cell=>!hidden(cell)&&!covered(cell));
    if(solid.length)put(key+':'+faded,solid,undefined,faded);
    if(nearby.length&&collision){
     const wire=shown.filter(covered);

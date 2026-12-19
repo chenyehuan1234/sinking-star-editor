@@ -252,7 +252,7 @@ export function renameSettings(file:EntityFile,from:string,to:string):void {
   const settings=file.records.filter(r=>r.type==='Settings');
   if(settings.length!==1)throw new Error('Settings 数量异常，不能另存为');
   const r=settings[0],hits:{start:number;end:number}[]=[];
-  for(const member of [0x1060,0x1054]){
+  for(const member of [0x1061,0x1060,0x1054]){
     const prefix=Buffer.alloc(19);prefix[0]=0xfd;prefix.writeUInt16LE(member,1);prefix.writeBigUInt64LE(BigInt(Buffer.byteLength(from)),11);
     const needle=Buffer.concat([prefix,Buffer.from(from),Buffer.from([0xfd])]);
     let p=r.diff.indexOf(needle);while(p>=0){hits.push({start:p,end:p+needle.length-1});p=r.diff.indexOf(needle,p+1);}

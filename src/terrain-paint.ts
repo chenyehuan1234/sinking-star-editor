@@ -1,6 +1,7 @@
 import type {Vec3} from './shared';
 
 export const plainTerrainMaterial='White';
+export const hiddenTerrain='editor_hidden';
 export const terrainMaterialOptions=[
   {material:'Floor_Tile_A',label:'石砖',textures:['Floor_Tile_A-DIFFR','Floor_Tile_A-normal']},
   {material:'Floor_Tile_B',label:'花纹地砖',textures:['Floor_Tile_B-DIFFR','Floor_Tile_B-normal']},
@@ -9,8 +10,8 @@ export const terrainMaterialOptions=[
   {material:'ARCH_THAI_Floor_WoodBoards',label:'木板',textures:['Arch_Thai_WoodFloor_A-DIFFR','Arch_Thai_WoodFloor_A-normal']},
   {material:'Metal_Simple_Iron',label:'铁板',textures:['Metal_Generic_A-diffuse','Metal_Generic_A-normal']},
 ] as const;
-export type TerrainMaterial = typeof terrainMaterialOptions[number]['material'];
-export const validTerrainMaterial=(value:unknown):value is TerrainMaterial=>terrainMaterialOptions.some(option=>option.material===value);
+export type TerrainMaterial = typeof hiddenTerrain|typeof terrainMaterialOptions[number]['material'];
+export const validTerrainMaterial=(value:unknown):value is TerrainMaterial=>value===hiddenTerrain||terrainMaterialOptions.some(option=>option.material===value);
 
 // Faces are indexed in the same order as Three.js BoxGeometry.
 export const faceNormals:readonly Vec3[] = [
@@ -43,7 +44,7 @@ export function terrainPlacementFaces(cells:Vec3[],kind:TerrainPlacementKind,col
 }
 
 export function terrainPlacementMaterials(cells:Vec3[],kind:TerrainPlacementKind,material:TerrainMaterial):TerrainFaceMaterial[] {
-  return cells.flatMap(cell=>(kind==='floor'?[floorFace]:[0,1,2,3]).map(face=>({cell,face,material})));
+  return cells.flatMap(cell=>(material===hiddenTerrain?[0,1,2,3,4,5]:kind==='floor'?[floorFace]:[0,1,2,3]).map(face=>({cell,face,material})));
 }
 
 export function validateTerrainPalette(palette:TerrainPalette) {

@@ -3,7 +3,7 @@ import type {Vec3} from '../shared';
 import {cellKey} from '../world-space';
 import {plainTerrainMaterial} from '../terrain-paint';
 
-export function appendVoxelTerrain(c:PropertyCodec,file:EntityFile,cells:Vec3[],proto:EntityRecord,id:()=>number){
+export function appendVoxelTerrain(c:PropertyCodec,file:EntityFile,cells:Vec3[],proto:EntityRecord,id:()=>number,slab=false){
   const {records,types}=file;
   const move=(r:EntityRecord,p:Vec3)=>c.patch(r,{'position.x':p[0],'position.y':p[1],'position.z':p[2],'visual_position.x':p[0],'visual_position.y':p[1],'visual_position.z':p[2]});
   const surface=()=>({id:id(),type:'Inanimate',typeIndex:types.indexOf('Inanimate'),diff:Buffer.from([0xfd])});
@@ -21,12 +21,14 @@ export function appendVoxelTerrain(c:PropertyCodec,file:EntityFile,cells:Vec3[],
       [0,1,0,-Math.SQRT1_2,0,0,Math.SQRT1_2],[0,-1,0,Math.SQRT1_2,0,0,Math.SQRT1_2]
     ];
     for(const [dx,dy,dz,qx,qy,qz,qw] of faces){
-      if(occupied.has(cellKey([x+dx,y+dy,z+dz])))continue;
+      // Newly painted slabs use native side faces. Keep their top plane even
+      // under a second layer, so removing the upper layer reveals it again.
+      if(slab?dz!==1:occupied.has(cellKey([x+dx,y+dy,z+dz])))continue;
       records.push(c.patch(move(surface(),[x+dx/2,y+dy/2,z+.5+dz/2]),{entity_name:`editor_voxel_${x},${y},${z}`,mesh:'Shape_Plane_Square_1',materials:material,'orientation.x':qx,'orientation.y':qy,'orientation.z':qz,'orientation.w':qw}));
     }
   }
   for(const {corner,slots} of chunks.values()){
-    const record=c.patch(move(proto,corner),{group_id:0,entity_name:'editor_voxel_chunk','wall_data.corner.x':0,'wall_data.corner.y':0,'wall_data.corner.z':0,'wall_data.dimensions.x':16,'wall_data.dimensions.y':16,'wall_data.dimensions.z':1,'wall_data.bits.slots':slots.map(String),'wall_data.bits.count':256});
+    const record=c.patch(move(proto,corner),{group_id:0,entity_name:slab?'editor_voxel_slab':'editor_voxel_chunk','wall_data.corner.x':0,'wall_data.corner.y':0,'wall_data.corner.z':0,'wall_data.dimensions.x':16,'wall_data.dimensions.y':16,'wall_data.dimensions.z':1,'wall_data.bits.slots':slots.map(String),'wall_data.bits.count':256});
     records.push({...record,id:id(),typeIndex:types.indexOf('Wall_Set')});
   }
 }
@@ -203,6 +205,12 @@ function eraseWallCells(c:PropertyCodec,r:EntityRecord,data:TerrainWall,cells:Te
 
 function addTerrainCells(c:PropertyCodec,types:string[],proto:EntityRecord,cells:TerrainCells,next:()=>number,push:(record:EntityRecord)=>void){
   const placed=[...cells.values()].filter(cell=>cell.solid);
+  if(placed.length>1&&placed.some(({x,y,z})=>cells.get(cellKey([x-1,y,z]))?.solid||cells.get(cellKey([x,y-1,z]))?.solid)){
+    const batch:EntityRecord[]=[];
+    appendVoxelTerrain(c,{records:batch,types} as EntityFile,placed.map(p=>[p.x,p.y,p.z]),proto,next,true);
+    for(const record of batch)push(record);
+    return;
+  }
   const bare=(type:string):EntityRecord=>({id:next(),type,typeIndex:types.indexOf(type),diff:Buffer.from([0xfd])});
   for(const p of placed){const name=`editor_voxel_${p.x},${p.y},${p.z}`;
     const wall=c.patch(proto,{entity_name:name,group_id:0,'position.x':p.x,'position.y':p.y,'position.z':p.z,'visual_position.x':p.x,'visual_position.y':p.y,'visual_position.z':p.z,'wall_data.corner.x':0,'wall_data.corner.y':0,'wall_data.corner.z':0,'wall_data.dimensions.x':1,'wall_data.dimensions.y':1,'wall_data.dimensions.z':1,'wall_data.bits.slots':['1'],'wall_data.bits.count':1});push({...wall,id:next(),typeIndex:types.indexOf('Wall_Set')});
@@ -219,7 +227,9 @@ export function applyTerrain(pkg:GamePackage,c:PropertyCodec,f:EntityFile,op:Ter
     const wall=r.type==='Wall_Set'?terrainWall(c,r):null;
     const key=voxelName(c,r);
     if(key!==null&&cells.has(key))continue;
-    retained.push(wall?eraseWallCells(c,r,wall,cells,bounds):r);
+    const after=wall?eraseWallCells(c,r,wall,cells,bounds):r;
+    if(after!==r&&key==='slab'&&!terrainWall(c,after)?.slots.some(Boolean))continue;
+    retained.push(after);
   }
   f.records=retained;
   if(op.cells.some(cell=>cell.solid))addTerrainCells(c,f.types,terrainTemplate(pkg,c),cells,terrainIdAllocator(f),r=>retained.push(r));
@@ -240,7 +250,7 @@ export class TerrainReplay {
     this.records.push(record);
     if(record.id>=firstTerrainId)this.ids.set(record.id,(this.ids.get(record.id)??0)+1);
     const name=voxelName(this.codec,record);
-    if(name!==null){
+    if(name!==null&&name!=='chunk'&&name!=='slab'){
       const group=this.named.get(name);
       if(group)group.push(index);
       else this.named.set(name,[index]);
@@ -255,6 +265,10 @@ export class TerrainReplay {
     if(!indices)return;
     this.named.delete(name);
     for(const index of indices){
+      this.drop(index);
+    }
+  }
+  private drop(index:number){
       const {id}=this.records[index]!;
       this.records[index]=undefined;
       this.walls.delete(index);
@@ -263,7 +277,6 @@ export class TerrainReplay {
         this.ids.delete(id);
         this.cursor=Math.min(this.cursor,id);
       }else if(remaining!==undefined)this.ids.set(id,remaining-1);
-    }
   }
   apply(op:TerrainOp){
     const cells=new Map(op.cells.map(p=>[cellKey([p.x,p.y,p.z]),p]));
@@ -273,6 +286,7 @@ export class TerrainReplay {
       const before=this.records[index]!;
       const after=eraseWallCells(this.codec,before,wall,cells,bounds);
       if(before!==after){
+        if(voxelName(this.codec,before)==='slab'&&!terrainWall(this.codec,after)?.slots.some(Boolean)){this.drop(index);continue;}
         this.records[index]=after;
         this.walls.set(index,terrainWall(this.codec,after)!);
       }

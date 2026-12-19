@@ -92,6 +92,19 @@ test('仅已通关的录制会覆盖该关的已有解法',async t=>{
   assert.equal(await store.get('different library entry',project),undefined);
   assert.deepEqual(await store.nativeHistory(levelKey,project),raw);
 
+  // The autosave writer can leave a pre-victory snapshot on disk during exit.
+  const timeline=path.join(dir,name+'.history');
+  await fs.writeFile(timeline,history(3));
+  const staleTime=new Date((await fs.stat(status)).mtimeMs-10000);
+  await fs.utimes(timeline,staleTime,staleTime);
+  await assert.rejects(store.observe(session,()=>assert.fail('过期记录不能触发退出'))(true),/还没有保存/);
+  assert.deepEqual(await store.get(levelKey,project),replay);
+  // A fresh commit after undo must replace the previous timeline, not append to it.
+  await fs.writeFile(timeline,history(3));
+  const afterUndo=await store.observe({...session,levelKey:'undo'},()=>{})(true);
+  assert.deepEqual(afterUndo.steps,replay.steps.slice(0,2));
+  assert.deepEqual(await store.get('undo',project),afterUndo);
+
   const malformed=Buffer.from(history());malformed.writeUInt32LE(74);
   await fs.writeFile(path.join(dir,name+'.history'),malformed);
   const requestExit=new Promise<void>(resolve=>{ready=resolve;});
@@ -131,11 +144,30 @@ test('本机关卡使用固定可编辑文件，保存后的名称和内容用�
 test('录制保留通关记录的改动只应用于受支持的独立试玩副本',
   {skip:!process.env.SINKING_STAR_GAME},async()=>{
     const buffer=await fs.readFile(path.join(process.env.SINKING_STAR_GAME!,'sinking_star.exe'));
+    const ordinary=patchSaveDirectory(buffer,'123456789abc');
+    if(ordinary.sourceHash==='7d7b2fcf7f8001771252d6d928be591018a360fa80374da7046f0504543a613e'){
+      assert.equal(solutionRecordingSupported(buffer),true);
+      const combined=patchSaveDirectory(buffer,'123456789abc',true,true);
+      assert.equal(combined.fastTime,true);
+      const fastOnly=patchSaveDirectory(buffer,'123456789abc',true);
+      assert.equal(fastOnly.buffer.readUInt32LE(0x8192a4),250);
+      const expected=Buffer.from(fastOnly.buffer);
+      expected.writeUInt32LE(1,0x8192a4);
+      assert.ok(combined.buffer.equals(expected));
+      const recording=patchSaveDirectory(buffer,'123456789abc',false,true);
+      assert.equal(recording.fastTime,false);
+      assert.equal(recording.buffer.readUInt32LE(0x8192a4),1);
+      assert.equal(recording.changes.length,ordinary.changes.length+1);
+      const changed=Buffer.from(buffer);changed[2]^=1;
+      assert.equal(solutionRecordingSupported(changed),false);
+      assert.throws(()=>patchSaveDirectory(changed,'123456789abc',true,true),/尚未验证/);
+      return;
+    }
     if(!solutionRecordingSupported(buffer)){
       assert.throws(()=>patchSaveDirectory(buffer,'123456789abc',false,true),/尚未验证|存档路径/);
       return;
     }
-    const ordinary=patchSaveDirectory(buffer,'123456789abc'),recording=patchSaveDirectory(buffer,'123456789abc',false,true);
+    const recording=patchSaveDirectory(buffer,'123456789abc',false,true);
     assert.equal(recording.changes.length,ordinary.changes.length+1);
     const {offset,length}=recording.changes.at(-1)!;
     assert.equal(ordinary.buffer.subarray(offset,offset+length).toString('hex'),'0f8484000000');

@@ -1,4 +1,4 @@
-import {faceKey,faceNormals,floorFace,paletteColor,plainTerrainMaterial,terrainMaterialOptions,terrainTint,type TerrainFaceColors,type TerrainFaceMaterial,type TerrainFaceMaterials,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
+import {hiddenTerrain,faceKey,faceNormals,floorFace,paletteColor,plainTerrainMaterial,terrainMaterialOptions,terrainTint,type TerrainFaceColors,type TerrainFaceMaterial,type TerrainFaceMaterials,type TerrainFacePaint,type TerrainPalette} from '../terrain-paint';
 import type {Vec3} from '../shared';
 import {position,type EntityFile,type EntityRecord} from './entities';
 import type {PropertyCodec} from './properties';
@@ -33,7 +33,7 @@ function generatedFace(codec:PropertyCodec,record:EntityRecord) {
   return face>=0?{cell,face}:undefined;
 }
 
-function forEachSolid(codec:PropertyCodec,record:EntityRecord,visit:(cell:Vec3)=>void) {
+function forEachSolid(codec:PropertyCodec,record:EntityRecord,visit:(cell:Vec3,index:number)=>void) {
   const raw=new Map(codec.parse(record).fields.map(f=>[f.schema.name,f.value]));
   if(Number(raw.get('kind')??0)!==0)return;
   const dims=['x','y','z'].map(a=>Number(raw.get('wall_data.dimensions.'+a)??0));
@@ -49,7 +49,7 @@ function forEachSolid(codec:PropertyCodec,record:EntityRecord,visit:(cell:Vec3)=
     for(let b=0;b<64;b++){
       const bit=i*64+b;
       if(bit>=volume)break;
-      if(bits&(1n<<BigInt(b)))visit([corner[0]+bit%sx,corner[1]+Math.floor(bit/sx)%sy,corner[2]+Math.floor(bit/(sx*sy))]);
+      if(bits&(1n<<BigInt(b)))visit([corner[0]+bit%sx,corner[1]+Math.floor(bit/sx)%sy,corner[2]+Math.floor(bit/(sx*sy))],bit);
     }
   });
 }
@@ -86,15 +86,38 @@ function terrainSurfaceIds(records:EntityRecord[]) {
   };
 }
 
+// Split only generated collision data. The editor keeps the original wall IDs
+// and placement history. A hidden cell remains solid in the game.
+function splitHidden(codec:PropertyCodec,records:EntityRecord[],hidden:Set<string>){
+  const next=terrainSurfaceIds(records);
+  return records.flatMap(record=>{
+    if(record.type!=='Wall_Set'||!generatedTerrainName(String(codec.get(record,'entity_name',''))))return [record];
+    const slots=(codec.get(record,'wall_data.bits.slots',[]) as string[]).map(BigInt);
+    const mask=slots.map(()=>0n);
+    let changed=false;
+    forEachSolid(codec,record,(cell,index)=>{
+      if(hidden.has(cell.join(','))){mask[index>>6]|=1n<<BigInt(index%64);changed=true;}
+    });
+    if(!changed)return [record];
+    const visible=slots.map((v,i)=>v&~mask[i]);
+    const flags=BigInt(String(codec.get(record,'entity_flags',0)))|invisibleFlag;
+    const invisible=codec.patch(record,{entity_flags:String(flags),'wall_data.bits.slots':mask.map(String)});
+    if(!visible.some(Boolean))return [invisible];
+    return [codec.patch(record,{'wall_data.bits.slots':visible.map(String)}),{...invisible,id:next()}];
+  });
+}
+
 export function runtimeTerrainFaces(codec:PropertyCodec,file:EntityFile):EntityRecord[] {
   const {showWhitebox}=file;
-  const records=showWhitebox===undefined?file.records:file.records.map(record=>{
+  let records=showWhitebox===undefined?file.records:file.records.map(record=>{
     if(!whiteboxRecord(codec,record))return record;
     const flags=BigInt(codec.get(record,'entity_flags',0) as string|number);
     const next=showWhitebox?flags&~invisibleFlag:flags|invisibleFlag;
     return next===flags?record:codec.patch(record,{entity_flags:next.toString()});
   });
   if(showWhitebox===false)return records;
+  const hidden=new Set(file.terrainMaterials?.filter(row=>row.material===hiddenTerrain).map(row=>row.cell.join(',')));
+  if(hidden.size)records=splitHidden(codec,records,hidden);
   const faces=new Map<EntityRecord,{cell:Vec3;face:number;neighbor:string;nativeSide:boolean}>();
   for(const record of records){
     if(record.type!=='Inanimate'||!record.diff.includes('editor_voxel_'))continue;
@@ -119,7 +142,7 @@ export function runtimeTerrainFaces(codec:PropertyCodec,file:EntityFile):EntityR
   for(const record of walls){
     forEachSolid(codec,record,cell=>{
       const key=cell.join(',');
-      if(wanted.delete(key))occupied.add(key);
+      if(wanted.delete(key)&&!hidden.has(key))occupied.add(key);
     });
     if(!wanted.size)break;
   }
@@ -129,7 +152,7 @@ export function runtimeTerrainFaces(codec:PropertyCodec,file:EntityFile):EntityR
     if(!face)return [record];
     // Wall_Set already draws the unpainted sides and their native grid lines.
     const key=faceKey(face.cell,face.face);
-    if(face.nativeSide||!occupied.has(face.cell.join(','))||occupied.has(face.neighbor)||seen.has(key))return [];
+    if(hidden.has(face.cell.join(','))||face.nativeSide||!occupied.has(face.cell.join(','))||occupied.has(face.neighbor)||seen.has(key))return [];
     seen.add(key);
     return [record];
   });
@@ -139,7 +162,7 @@ export function runtimeTerrainFaces(codec:PropertyCodec,file:EntityFile):EntityR
   // Restore the cap in the runtime copy without changing replay record IDs.
   for(const cell of chunkCells)for(const face of [floorFace,5]){
     const key=faceKey(cell,face);
-    if(seen.has(key)||occupied.has(neighborKey(cell,faceNormals[face])))continue;
+    if(hidden.has(cell.join(','))||seen.has(key)||occupied.has(neighborKey(cell,faceNormals[face])))continue;
     next??=terrainSurfaceIds(records);
     rendered.push(newTerrainSurface(codec,typeIndex,next(),cell,face,.5,plainTerrainMaterial));
     seen.add(key);
@@ -181,6 +204,7 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
   }
   const patched=retain?new Map<EntityRecord,EntityRecord>():undefined;
   const originalCount=file.records.length;
+  const hidden=new Set([...materials.values()].filter(m=>m.material===hiddenTerrain).map(m=>m.cell.join(',')));
   const chosen=new Set([...changes.values(),...materials.values()].map(item=>item.cell.join(',')));
   const occupied=new Set<string>(),editable=new Map<string,Vec3>(),art=new Map<string,number[]>();
   file.records.forEach((record,index)=>{
@@ -188,7 +212,7 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
       const generated=generatedTerrainName(String(codec.get(record,'entity_name','')));
       forEachSolid(codec,record,cell=>{
         const key=cell.join(',');
-        occupied.add(key);
+        if(!hidden.has(key))occupied.add(key);
         if(generated&&(paintAll||chosen.has(key)))editable.set(key,cell);
       });
     }else if(record.type==='Inanimate'&&record.diff.includes('editor_voxel_')){
@@ -210,7 +234,12 @@ export function applyTerrainPaint(codec:PropertyCodec,file:EntityFile,palette:Te
       const id=faceKey(cell,face);
       const color=changes.get(id)?.color??paletteColor(palette,face);
       const material=materials.get(id)?.material;
-      if((!color&&!material)||occupied.has(neighborKey(cell,normal)))return;
+      if(!color&&!material)return;
+      if(material===hiddenTerrain||occupied.has(neighborKey(cell,normal))){
+        if(color){const row=faces.get(key)??{};row[face]=color;faces.set(key,row);transfers.push({cell,face,color});}
+        if(material){const row=faceMaterials.get(key)??{};row[face]=material;faceMaterials.set(key,row);materialTransfers.push({cell,face,material});}
+        return;
+      }
       const [red,green,blue]=color?terrainTint(color):[1,1,1];
       // Place the static visual surface above the voxel's own surface. The
       // visual transform also needs to be saved for Inanimate records.

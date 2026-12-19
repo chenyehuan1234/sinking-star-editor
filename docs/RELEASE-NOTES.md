@@ -1,3 +1,33 @@
+# v0.14.18 · 地形分块、整格刷色与新版试玩适配
+
+## 中文
+
+### 地板和墙壁可以整块编辑
+
+- 选择「地形块」，点击新框铺的地形可按块选择。切到「逐格选择」可以只取其中几格，按住 Shift 可加选。输入 X、Y、Z 偏移后可以移动或复制，也能删除、合并和拆分。目标已有其他地形时会提示，避免覆盖。
+- 想把旧关卡中的散格整理成块，可先逐格选取，再点「合并」。移动和复制会保留六面的颜色与材质。
+- 地形刷色和粉刷材质支持「单面」与「整格（六面）」。选「空白（整格隐藏）」后，编辑器以线框标记该格，游戏中隐藏白模并保留碰撞。重新刷普通材质即可恢复显示。
+
+### 大面积铺设提速
+
+同机单次框铺 100 × 100 格的开发测试中，地形对象从 10,000 个减少至 49 个，铺设处理从 2,160 ms 降至 643 ms，运行数据从 4.51 MB 减至 2.31 MB，随后删除单格从 119 ms 降至 25 ms。数据仅对应这组地形操作，不代表整个游戏启动时间。
+
+### 剧情与试玩
+
+- 修正同一角色连续多句自定义对白从同一时间开始的问题。按每句时长依次显示，并在编辑时提示时间安排。
+- 适配 Steam Build 27506648 的解法录制。录制使用独立临时存档，每回合自动保存，通关后读取包含终点动作的记录并自动退出。普通试玩保留原自动保存间隔。未通关或只有过期记录时，保留已有解法。
+- 恢复独立试玩中的时间加速，默认按住 Alt 或手柄左扳机。原游戏程序和正式存档保持独立。游戏内回放未适配，请使用「在编辑器预览解法」。
+- 改进新版模板另存和原生栅栏重建，修复移动原版大地图入口时可能额外改写其他记录的问题。
+
+## English
+
+- Use the terrain block tool to select a new rectangular placement, or select individual cells and Shift-select more. Move or copy by an XYZ offset, merge, split or delete. Copies retain face colors and materials.
+- Paint a single face or all six. The blank material hides a cell in game while keeping collision and a wireframe in the editor. Apply a regular material to restore it.
+- In one 100 × 100 placement benchmark, terrain processing fell from 2,160 to 643 ms and runtime data from 4.51 to 2.31 MB. These figures measure terrain work, not game startup.
+- Consecutive custom lines by the same speaker now use cumulative start times.
+- Steam Build 27506648 supports solution recording and fast time in isolated playtests. Hold Alt or the left trigger. Recordings autosave each turn and capture the winning move. Ordinary playtests keep the original autosave interval. Use the editor to preview solutions. In-game replay remains unsupported.
+- Improved template renaming, native fence reconstruction and preservation of unrelated records when moving original world entrances.
+
 # v0.14.17 · 剧情对话、进场动画与连续关卡
 
 ## 中文

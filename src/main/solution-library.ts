@@ -102,7 +102,9 @@ export class SolutionLibrary {
       victoryAt??=await this.status(session.folder,session.level);
       if(victoryAt===undefined)throw Error(incomplete);
       const history=await readRecordingFile(session.folder,session.level+'.history',8*1024*1024);
-      if(!history||!final&&history.stamp+2000<victoryAt)throw Error(pending);
+      // A previous autosave can survive if the winning write failed. Never
+      // promote an old snapshot merely because the game has now exited.
+      if(!history||history.stamp+2000<victoryAt)throw Error(pending);
       const signature=createHash('sha256').update(history.bytes).digest('hex');
       if(!final&&stable!==signature){stable=signature;return;}
       if(attempted===signature)throw lastError;
